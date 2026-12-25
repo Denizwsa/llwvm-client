@@ -1,0 +1,71 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+loom {
+    splitEnvironmentSourceSets()
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // NanoVG UI stack
+    implementation platform("org.lwjgl:lwjgl-bom:3.4.3")
+    implementation 'org.lwjgl:lwjgl-nanovg'
+    runtimeOnly 'org.lwjgl:lwjgl-nanovg::natives-windows'
+    runtimeOnly 'org.lwjgl:lwjgl-nanovg::natives-linux'
+    runtimeOnly 'org.lwjgl:lwjgl-nanovg::natives-macos'
+    runtimeOnly 'org.lwjgl:lwjgl-nanovg::natives-macos-arm64'
+    implementation 'org.lwjgl:lwjgl-stb'
+    runtimeOnly 'org.lwjgl:lwjgl-stb::natives-windows'
+    runtimeOnly 'org.lwjgl:lwjgl-stb::natives-linux'
+    runtimeOnly 'org.lwjgl:lwjgl-stb::natives-macos'
+    runtimeOnly 'org.lwjgl:lwjgl-stb::natives-macos-arm64'
+
+    // Microsoft / offline account manager
+    implementation 'org.apache.httpcomponents:httpclient:4.5.14'
+    implementation 'commons-io:commons-io:2.20.0'
+}
+
+def targetJavaVersion = 25
+
+tasks.withType(ProcessResources).configureEach {
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", project.minecraft_version
+    inputs.property "loader_version", project.loader_version
+    filteringCharset "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "minecraft_version": project.minecraft_version,
+                "loader_version": project.loader_version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.encoding = "UTF-8"
+    it.options.release.set(targetJavaVersion)
+}
+
+java {
+    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
+    if (JavaVersion.current() < javaVersion) {
+        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+    sourceCompatibility = javaVersion
+    targetCompatibility = javaVersion
+    withSourcesJar()
+}

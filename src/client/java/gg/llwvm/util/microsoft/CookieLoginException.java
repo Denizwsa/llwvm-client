@@ -1,0 +1,7 @@
+package gg.llwvm.util.microsoft;
+
+public final class CookieLoginException extends RuntimeException {
+   public CookieLoginException(String reason) {
+      super(reason);
+   }
+}

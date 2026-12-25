@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "llwvm",
+  "version": "${version}",
+  "name": "Llwvm Client",
+  "description": "Minecraft hacked client built from scratch for Fabric",
+  "authors": ["Llwvm"],
+  "license": "GPL-3.0",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "gg.llwvm.LlwvmClient"
+    ]
+  },
+  "mixins": [
+    "llwvm.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25"
+  }
+}
