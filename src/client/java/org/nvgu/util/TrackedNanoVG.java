@@ -1,6 +1,6 @@
 package org.nvgu.util;
 
-import gg.llwvm.utils.render.GraphicsApiCompatibility;
+import wsa.llwvm.utils.render.GraphicsApiCompatibility;
 import org.lwjgl.nanovg.NanoVG;
 
 import java.nio.ByteBuffer;

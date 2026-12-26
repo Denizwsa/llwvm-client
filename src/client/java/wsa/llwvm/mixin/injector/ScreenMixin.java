@@ -1,0 +1,58 @@
+package wsa.llwvm.mixin.injector;
+
+import wsa.llwvm.Client;
+import wsa.llwvm.utils.GuiInputBlocker;
+import net.minecraft.client.InputType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.nvgu.NVGU;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.function.Consumer;
+import org.spongepowered.asm.mixin.Mixin;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import org.spongepowered.asm.mixin.injection.At;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+
+@Mixin(Screen.class)
+public abstract class ScreenMixin {
+
+    @Unique
+
+    @Inject(method = "init(II)V", at = @At("RETURN"))
+    private void krs$resetKeyboardInputType(int width, int height, CallbackInfo ci) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.getLastInputType().isKeyboard() && GuiInputBlocker.shouldBlockKeyboardNavigation((Screen) (Object) this))
+            minecraft.setLastInputType(InputType.MOUSE);
+    }
+
+    @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
+    private void krs$blockKeyboardNavigation(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
+        if (event.isEscape() || !GuiInputBlocker.shouldBlockKeyboardNavigation((Screen) (Object) this))
+            return;
+
+        int shortcut = event.shortcutKey();
+        if (event.isSelection() || event.isCycleFocus() || event.isLeft() || event.isRight() || event.isUp() || event.isDown()
+                || shortcut == 9 || shortcut == 1073741903 || shortcut == 1073741904 || shortcut == 1073741905 || shortcut == 1073741906)
+            cir.setReturnValue(false);
+    }
+
+    @WrapMethod(method = "extractRenderStateWithTooltipAndSubtitles(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V")
+    private void blockRenderMouseWhenImguiCaptures(GuiGraphicsExtractor graphics, Operation<Void> original) {
+        if (GuiInputBlocker.shouldBlockMinecraftMouse())
+            graphics.extractWithoutMouse(() -> original.call(graphics));
+        else
+            original.call(graphics);
+    }
+
+    @ModifyReturnValue(method = "isMouseOver(DD)Z", at = @At("RETURN"))
+    private boolean blockScreenHoverWhenImguiCaptures(boolean original) {
+        return original && !GuiInputBlocker.shouldBlockMinecraftMouse();
+    }
+}

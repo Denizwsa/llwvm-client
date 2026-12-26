@@ -7,7 +7,7 @@ import java.util.List;
 
 /** Base class for every feature module. */
 public abstract class Module {
-    public enum Category { COMBAT, MOVEMENT, RENDER }
+    public enum Category { COMBAT, MOVEMENT, PLAYER, RENDER, EXPLOIT, WORLD }
 
     public final String name;
     public final Category category;

@@ -1,0 +1,17 @@
+{
+  "ui.click": {
+    "sounds": [
+      "wsamiaw:ui/click"
+    ]
+  },
+  "ui.module_on": {
+    "sounds": [
+      "wsamiaw:ui/module_on"
+    ]
+  },
+  "ui.module_off": {
+    "sounds": [
+      "wsamiaw:ui/module_off"
+    ]
+  }
+}

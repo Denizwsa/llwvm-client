@@ -46,7 +46,7 @@ public final class LlwvmAccounts {
    }
 
    private static File file() {
-      return new File(Path.of("run", "llwvm").toFile(), "accounts.json");
+      return new File(Path.of("llwvm").toFile(), "accounts.json");
    }
 
    public static List<LlwvmAccounts.Account> all() {

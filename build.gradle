@@ -11,16 +11,36 @@ base {
 
 loom {
     splitEnvironmentSourceSets()
+    accessWidenerPath = file('src/client/resources/krs.accesswidener')
+}
+
+configurations {
+    library
+    implementation.extendsFrom(library)
+    clientImplementation.extendsFrom(implementation)
 }
 
 repositories {
     mavenCentral()
+    maven { url = uri("repo") }
 }
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // wsa.llwvm core dependencies
+    include implementation("de.jcm:discord-game-sdk4j:1.0.0")
+    include implementation("org.luaj:luaj-jse:3.0.1")
+    library "io.github.spair:imgui-java-binding:1.86.12"
+    library("io.github.spair:imgui-java-lwjgl3:1.86.12") { exclude group: "org.lwjgl" }
+    library "io.github.spair:imgui-java-natives-windows:1.86.12"
+    library "io.github.spair:imgui-java-natives-linux:1.86.12"
+    library "io.github.spair:imgui-java-natives-macos:1.86.12"
+    library "org.json:json:20240303"
+    library "javazoom:jlayer:1.0.1"
+    library "com.twelvemonkeys.imageio:imageio-webp:3.12.0"
 
     // NanoVG UI stack
     implementation platform("org.lwjgl:lwjgl-bom:3.4.3")

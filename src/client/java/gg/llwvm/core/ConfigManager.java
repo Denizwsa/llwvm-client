@@ -13,7 +13,7 @@ import java.nio.file.Path;
 /** Persists module toggles and setting values to run/llwvm/config.json. */
 public final class ConfigManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    public static final Path FILE = Path.of("run", "llwvm", "config.json");
+    public static final Path FILE = Path.of("llwvm", "config.json");
 
     private ConfigManager() {}
 

@@ -16,30 +16,24 @@ public abstract class Setting<T> {
         this.value = defaultValue;
     }
 
-    public T get() {
-        return value;
-    }
-
-    public void set(T value) {
-        this.value = value;
-    }
-
-    public void reset() {
-        value = defaultValue;
-    }
+    public T get() { return value; }
+    public void set(T value) { this.value = value; }
+    public void reset() { value = defaultValue; }
 
     public abstract String serialize();
-
     public abstract void deserialize(String raw);
 
     public static final class Bool extends Setting<Boolean> {
-        public Bool(String name, boolean defaultValue) {
-            super(name, defaultValue);
-        }
-
+        public Bool(String name, boolean defaultValue) { super(name, defaultValue); }
         @Override public String serialize() { return Boolean.toString(value); }
         @Override public void deserialize(String raw) { value = Boolean.parseBoolean(raw); }
         public void toggle() { value = !value; }
+    }
+
+    public static final class Text extends Setting<String> {
+        public Text(String name, String defaultValue) { super(name, defaultValue); }
+        @Override public String serialize() { return value; }
+        @Override public void deserialize(String raw) { value = raw; }
     }
 
     public static final class Number extends Setting<Double> {
@@ -69,9 +63,7 @@ public abstract class Setting<T> {
 
         public void setClamped(double v) { value = clamp(v); }
 
-        private double clamp(double v) {
-            return Math.max(min, Math.min(max, v));
-        }
+        private double clamp(double v) { return Math.max(min, Math.min(max, v)); }
 
         public String display() {
             return step >= 1.0 ? String.format(Locale.US, "%.0f", value)
@@ -103,15 +95,9 @@ public abstract class Setting<T> {
     }
 
     public static final class Color extends Setting<Integer> {
-        public Color(String name, int argb) {
-            super(name, argb);
-        }
-
-        /** Returns RGB (alpha stripped) for gizmo/text coloring. */
+        public Color(String name, int argb) { super(name, argb); }
         public int rgb() { return value & 0x00FFFFFF; }
-
         @Override public String serialize() { return Integer.toHexString(value); }
-
         @Override public void deserialize(String raw) {
             try {
                 value = (int) Long.parseLong(raw, 16);
@@ -122,12 +108,8 @@ public abstract class Setting<T> {
     }
 
     public static final class Key extends Setting<Integer> {
-        public Key(String name, int glfwKey) {
-            super(name, glfwKey);
-        }
-
+        public Key(String name, int glfwKey) { super(name, glfwKey); }
         @Override public String serialize() { return Integer.toString(value); }
-
         @Override public void deserialize(String raw) {
             try {
                 value = Integer.parseInt(raw);
@@ -135,7 +117,6 @@ public abstract class Setting<T> {
                 reset();
             }
         }
-
         public boolean isDown() {
             return value > 0 && com.mojang.blaze3d.platform.InputConstants.isKeyDown(value);
         }

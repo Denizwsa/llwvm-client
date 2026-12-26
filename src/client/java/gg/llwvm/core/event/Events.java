@@ -2,6 +2,7 @@ package gg.llwvm.core.event;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.world.entity.Entity;
 
 /** Event types fired by Llwvm's mixins. */
 public final class Events {
@@ -51,6 +52,15 @@ public final class Events {
 
         public ReceivePacketEvent(Packet<?> packet) {
             this.packet = packet;
+        }
+    }
+
+    /** Fired right after an entity attack is sent. */
+    public static class AttackEvent extends Event {
+        public final Entity entity;
+
+        public AttackEvent(Entity entity) {
+            this.entity = entity;
         }
     }
 

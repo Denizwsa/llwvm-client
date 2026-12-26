@@ -1,5 +1,6 @@
 package gg.llwvm.module;
 
+import gg.llwvm.LlwvmClient;
 import gg.llwvm.core.Module;
 import gg.llwvm.core.RotationManager;
 import gg.llwvm.core.Setting;
@@ -110,6 +111,7 @@ public final class KillAura extends Module {
         if (blocking && readyToRelease()) releaseBlock();
 
         mc.gameMode.attack(player, target);
+        LlwvmClient.BUS.post(new Events.AttackEvent(target));
         lastHitTime = now;
         nextAttackTime = now + (long) (1000.0 / Math.max(1.0, cps.get()));
         attackedSinceBlock = true;

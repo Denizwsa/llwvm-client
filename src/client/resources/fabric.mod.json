@@ -3,16 +3,19 @@
   "id": "llwvm",
   "version": "${version}",
   "name": "Llwvm Client",
-  "description": "Minecraft hacked client built from scratch for Fabric",
+  "description": "Minecraft hacked client built on the wsa.llwvm core with NanoVG UI",
   "authors": ["Llwvm"],
   "license": "GPL-3.0",
   "environment": "client",
   "entrypoints": {
     "client": [
+      "wsa.llwvm.mixin.Initializer",
       "gg.llwvm.LlwvmClient"
     ]
   },
   "mixins": [
+    "wsa-core.mixins.json",
+    "wsa-client.mixins.json",
     "llwvm.mixins.json"
   ],
   "depends": {
@@ -20,5 +23,6 @@
     "fabric-api": "*",
     "minecraft": "~${minecraft_version}",
     "java": ">=25"
-  }
+  },
+  "accessWidener": "krs.accesswidener"
 }

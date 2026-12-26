@@ -1,0 +1,20 @@
+package wsa.llwvm.mixin.injector;
+
+import wsa.llwvm.hacks.features.world.CaveFinder;
+import wsa.llwvm.hacks.features.world.Xray;
+import net.minecraft.client.renderer.chunk.VisGraph;
+import net.minecraft.core.BlockPos;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(VisGraph.class)
+public abstract class VisGraphMixin {
+
+    @Inject(at = @At("HEAD"), method = "setOpaque(Lnet/minecraft/core/BlockPos;)V", cancellable = true)
+    private void chunkOcclusionHook(BlockPos pos, CallbackInfo ci) {
+        if (Xray.isActive() || CaveFinder.isActive())
+            ci.cancel();
+    }
+}

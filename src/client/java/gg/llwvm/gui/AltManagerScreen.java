@@ -2,8 +2,8 @@ package gg.llwvm.gui;
 
 import gg.llwvm.LlwvmClient;
 import gg.llwvm.feature.account.LlwvmAccounts;
-import gg.llwvm.utils.nanovg.NanoVGManager;
-import gg.llwvm.utils.render.LlwvmTheme;
+import wsa.llwvm.utils.nanovg.NanoVGManager;
+import wsa.llwvm.utils.render.WsaTheme;
 import java.awt.Color;
 import java.io.File;
 import java.util.ArrayList;
@@ -33,6 +33,12 @@ public final class AltManagerScreen extends Screen {
         super(Component.literal("Llwvm Alt Manager"));
     }
 
+    private void setInputFocused(boolean focused) {
+        if (inputFocused == focused) return;
+        inputFocused = focused;
+        if (minecraft != null) minecraft.onTextInputFocusChange(this, focused);
+    }
+
     @Override
     public boolean shouldCloseOnEsc() { return false; }
 
@@ -40,24 +46,24 @@ public final class AltManagerScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor context) {
         guiW = NanoVGManager.getScaledScreenWidth();
         guiH = NanoVGManager.getScaledScreenHeight();
-        if (LlwvmClient.nanoVgManager != null) {
-            LlwvmClient.nanoVgManager.load(this::render);
+        if (wsa.llwvm.Client.nanoVgManager != null) {
+            wsa.llwvm.Client.nanoVgManager.load(this::render);
         }
     }
 
     private void render(NVGU vg) {
         targets.clear();
-        LlwvmTheme.backdrop(vg, guiW, guiH, 14f, 120);
+        WsaTheme.backdrop(vg, guiW, guiH, 14f, 120);
 
         float pad = 24f;
         float headerH = 44f;
-        LlwvmTheme.panel(vg, pad, 20f, guiW - pad * 2f, headerH, LlwvmTheme.R_PANEL, 235, 20);
-        LlwvmTheme.topHighlight(vg, pad, 20f, guiW - pad * 2f, LlwvmTheme.VIOLET, 180);
-        LlwvmTheme.text(vg, "LLWVM", pad + 16f, 33f, LlwvmTheme.VIOLET, 255, 15f, true, Alignment.LEFT_TOP);
-        LlwvmTheme.text(vg, "/  ALT MANAGER", pad + 76f, 36f, LlwvmTheme.MUTED, 220, 12f,
+        WsaTheme.panel(vg, pad, 20f, guiW - pad * 2f, headerH, WsaTheme.R_PANEL, 235, 20);
+        WsaTheme.topHighlight(vg, pad, 20f, guiW - pad * 2f, WsaTheme.VIOLET, 180);
+        WsaTheme.text(vg, "LLWVM", pad + 16f, 33f, WsaTheme.VIOLET, 255, 15f, true, Alignment.LEFT_TOP);
+        WsaTheme.text(vg, "/  ALT MANAGER", pad + 76f, 36f, WsaTheme.MUTED, 220, 12f,
                 false, Alignment.LEFT_TOP);
         String current = MinecraftName.of();
-        LlwvmTheme.text(vg, current, guiW - pad - 36f, 35f, LlwvmTheme.OK, 230, 12f,
+        WsaTheme.text(vg, current, guiW - pad - 36f, 35f, WsaTheme.OK, 230, 12f,
                 true, Alignment.RIGHT_TOP);
         addButton(vg, guiW - pad - 28f, 28f, 20f, 28f, "×", () -> LlwvmClient.clientGuiClose(this), null, true);
 
@@ -72,26 +78,26 @@ public final class AltManagerScreen extends Screen {
     }
 
     private void renderAccountList(NVGU vg, float x, float y, float w, float h) {
-        LlwvmTheme.panel(vg, x, y, w, h, LlwvmTheme.R_PANEL, 240, 14);
-        LlwvmTheme.topHighlight(vg, x, y, w, LlwvmTheme.VIOLET, 170);
+        WsaTheme.panel(vg, x, y, w, h, WsaTheme.R_PANEL, 240, 14);
+        WsaTheme.topHighlight(vg, x, y, w, WsaTheme.VIOLET, 170);
         List<LlwvmAccounts.Account> accounts = LlwvmAccounts.all();
-        LlwvmTheme.label(vg, "ACCOUNTS (" + accounts.size() + ")", x + 14f, y + 12f, LlwvmTheme.MUTED, 220);
-        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, LlwvmTheme.line(180));
+        WsaTheme.label(vg, "ACCOUNTS (" + accounts.size() + ")", x + 14f, y + 12f, WsaTheme.MUTED, 220);
+        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, WsaTheme.line(180));
 
         float rowY = y + 40f;
         float listBottom = y + h - 108f;
         for (LlwvmAccounts.Account account : accounts) {
             if (rowY + 28f > listBottom) break;
             boolean active = LlwvmAccounts.isActive(account);
-            if (active) vg.roundedRectangle(x + 6f, rowY, w - 12f, 26f, 4f, LlwvmTheme.raised(190));
-            if (active) vg.roundedRectangle(x + 8f, rowY + 5f, 2f, 16f, 1f, LlwvmTheme.VIOLET);
-            LlwvmTheme.text(vg, account.name, x + 18f, rowY + 13f,
-                    active ? LlwvmTheme.TEXT : LlwvmTheme.MUTED, 235, 12.5f,
+            if (active) vg.roundedRectangle(x + 6f, rowY, w - 12f, 26f, 4f, WsaTheme.raised(190));
+            if (active) vg.roundedRectangle(x + 8f, rowY + 5f, 2f, 16f, 1f, WsaTheme.VIOLET);
+            WsaTheme.text(vg, account.name, x + 18f, rowY + 13f,
+                    active ? WsaTheme.TEXT : WsaTheme.MUTED, 235, 12.5f,
                     false, Alignment.LEFT_MIDDLE);
             String tag = account.microsoft ? "MS" : "OFFLINE";
             if (account.expired()) tag += " !";
-            LlwvmTheme.text(vg, tag, x + w - 14f, rowY + 13f,
-                    account.microsoft ? LlwvmTheme.CYAN : LlwvmTheme.MUTED, 210, 10f,
+            WsaTheme.text(vg, tag, x + w - 14f, rowY + 13f,
+                    account.microsoft ? WsaTheme.CYAN : WsaTheme.MUTED, 210, 10f,
                     true, Alignment.RIGHT_MIDDLE);
             LlwvmAccounts.Account a = account;
             targets.add(new ClickTarget(x + 6f, rowY, w - 12f, 26f,
@@ -111,23 +117,23 @@ public final class AltManagerScreen extends Screen {
     }
 
     private void renderLoginPanel(NVGU vg, float x, float y, float w, float h) {
-        LlwvmTheme.panel(vg, x, y, w, h, LlwvmTheme.R_PANEL, 240, 20);
-        LlwvmTheme.topHighlight(vg, x, y, w, LlwvmTheme.CYAN, 170);
-        LlwvmTheme.label(vg, "SESSION / LOGIN", x + 16f, y + 12f, LlwvmTheme.CYAN, 220);
-        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, LlwvmTheme.line(180));
+        WsaTheme.panel(vg, x, y, w, h, WsaTheme.R_PANEL, 240, 20);
+        WsaTheme.topHighlight(vg, x, y, w, WsaTheme.CYAN, 170);
+        WsaTheme.label(vg, "SESSION / LOGIN", x + 16f, y + 12f, WsaTheme.CYAN, 220);
+        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, WsaTheme.line(180));
 
         float fieldY = y + 48f;
-        LlwvmTheme.panel(vg, x + 14f, fieldY, w - 28f, 34f, 6f, 235, 0);
+        WsaTheme.panel(vg, x + 14f, fieldY, w - 28f, 34f, 6f, 235, 0);
         if (inputFocused) {
             vg.roundedRectangleBorder(x + 14f, fieldY, w - 28f, 34f, 6f, 1f,
-                    LlwvmTheme.cyan(200), Border.INSIDE);
+                    WsaTheme.cyan(200), Border.INSIDE);
         }
         String shown = input.isEmpty() ? "username:token / M.C... / eyJ... / cookie path" : input;
-        LlwvmTheme.text(vg, shown, x + 24f, fieldY + 17f,
-                input.isEmpty() ? LlwvmTheme.MUTED : LlwvmTheme.TEXT, 230, 12.5f,
+        WsaTheme.text(vg, shown, x + 24f, fieldY + 17f,
+                input.isEmpty() ? WsaTheme.MUTED : WsaTheme.TEXT, 230, 12.5f,
                 false, Alignment.LEFT_MIDDLE);
         targets.add(new ClickTarget(x + 14f, fieldY, w - 28f, 34f,
-                () -> inputFocused = true, null));
+                () -> setInputFocused(true), null));
 
         float by = fieldY + 46f;
         float half = (w - 40f) / 2f;
@@ -139,30 +145,30 @@ public final class AltManagerScreen extends Screen {
                 LlwvmAccounts::cancel, null, false);
 
         float statusY = y + h - 74f;
-        LlwvmTheme.panel(vg, x + 14f, statusY, w - 28f, 58f, 6f, 200, 0);
+        WsaTheme.panel(vg, x + 14f, statusY, w - 28f, 58f, 6f, 200, 0);
         String pending = LlwvmAccounts.pending();
         String notice = LlwvmAccounts.lastNotice();
-        LlwvmTheme.label(vg, pending != null ? "IN PROGRESS" : "STATUS",
-                x + 24f, statusY + 10f, pending != null ? LlwvmTheme.CYAN : LlwvmTheme.MUTED, 220);
+        WsaTheme.label(vg, pending != null ? "IN PROGRESS" : "STATUS",
+                x + 24f, statusY + 10f, pending != null ? WsaTheme.CYAN : WsaTheme.MUTED, 220);
         String line = pending != null ? pending : (notice != null ? notice : "Ready");
         // Simple wrap for long status lines.
         String first = line.length() > 62 ? line.substring(0, 62) : line;
         String second = line.length() > 62 ? line.substring(62, Math.min(line.length(), 124)) : "";
-        LlwvmTheme.text(vg, first, x + 24f, statusY + 27f, LlwvmTheme.TEXT, 225, 12f,
+        WsaTheme.text(vg, first, x + 24f, statusY + 27f, WsaTheme.TEXT, 225, 12f,
                 false, Alignment.LEFT_TOP);
         if (!second.isEmpty()) {
-            LlwvmTheme.text(vg, second, x + 24f, statusY + 42f, LlwvmTheme.MUTED, 210, 11f,
+            WsaTheme.text(vg, second, x + 24f, statusY + 42f, WsaTheme.MUTED, 210, 11f,
                     false, Alignment.LEFT_TOP);
         }
     }
 
     private void addButton(NVGU vg, float x, float y, float w, float h, String label,
                            Runnable action, Runnable secondary, boolean centered) {
-        Color bg = LlwvmTheme.raised(210);
+        Color bg = WsaTheme.raised(210);
         vg.roundedRectangle(x, y, w, h, 5f, bg);
-        vg.roundedRectangleBorder(x, y, w, h, 5f, 1f, LlwvmTheme.line(210), Border.INSIDE);
-        LlwvmTheme.text(vg, label, centered ? x + w / 2f : x + 12f, y + h / 2f,
-                LlwvmTheme.TEXT, 235, 12f, true,
+        vg.roundedRectangleBorder(x, y, w, h, 5f, 1f, WsaTheme.line(210), Border.INSIDE);
+        WsaTheme.text(vg, label, centered ? x + w / 2f : x + 12f, y + h / 2f,
+                WsaTheme.TEXT, 235, 12f, true,
                 centered ? Alignment.CENTER_MIDDLE : Alignment.LEFT_MIDDLE);
         targets.add(new ClickTarget(x, y, w, h, action, secondary));
     }
@@ -184,7 +190,7 @@ public final class AltManagerScreen extends Screen {
                 return true;
             }
         }
-        inputFocused = false;
+        setInputFocused(false);
         return true;
     }
 
@@ -192,7 +198,7 @@ public final class AltManagerScreen extends Screen {
     public boolean keyPressed(KeyEvent event) {
         if (event.key() == 256) {
             if (inputFocused) {
-                inputFocused = false;
+                setInputFocused(false);
                 return true;
             }
             LlwvmClient.clientGuiClose(this);

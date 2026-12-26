@@ -27,10 +27,19 @@ public final class EventBus {
                 .add(new Subscription(type, priority, owner, listener));
     }
 
-    /** Registers all @Subscribe-annotated single-argument methods of an object. */
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    /** Registers all @Subscribe-annotated single-argument methods of a class (static handlers). */
+    public void subscribeClass(Class<?> owner) {
+        subscribeDeclared(owner, owner);
+    }
+
+    /** Registers all @Subscribe-annotated single-argument methods of an object's class. */
     public void subscribeAll(Object owner) {
-        for (Method method : owner.getClass().getDeclaredMethods()) {
+        subscribeDeclared(owner.getClass(), owner);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void subscribeDeclared(Class<?> declaredIn, Object owner) {
+        for (Method method : declaredIn.getDeclaredMethods()) {
             Subscribe annotation = method.getAnnotation(Subscribe.class);
             if (annotation == null) continue;
             Class<?>[] params = method.getParameterTypes();

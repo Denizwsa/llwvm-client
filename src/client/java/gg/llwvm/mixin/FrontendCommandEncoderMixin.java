@@ -1,8 +1,8 @@
 package gg.llwvm.mixin;
 
 import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
-import gg.llwvm.utils.render.GraphicsApiCompatibility;
-import gg.llwvm.utils.render.vulkan.VulkanUiPasses;
+import wsa.llwvm.utils.render.GraphicsApiCompatibility;
+import wsa.llwvm.utils.render.vulkan.VulkanUiPasses;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;

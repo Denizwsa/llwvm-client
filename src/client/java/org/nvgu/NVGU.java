@@ -1,9 +1,9 @@
 package org.nvgu;
 
-import gg.llwvm.utils.nanovg.NVGFonts;
-import gg.llwvm.utils.render.GraphicsApiCompatibility;
-import gg.llwvm.utils.render.Shader2DRenderer;
-import gg.llwvm.utils.render.vulkan.VulkanNanoVG;
+import wsa.llwvm.utils.nanovg.NVGFonts;
+import wsa.llwvm.utils.render.GraphicsApiCompatibility;
+import wsa.llwvm.utils.render.Shader2DRenderer;
+import wsa.llwvm.utils.render.vulkan.VulkanNanoVG;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.nanovg.NVGColor;
 import org.lwjgl.nanovg.NVGGlyphPosition;
