@@ -9,6 +9,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
@@ -147,9 +148,9 @@ public final class AltManagerScreen extends Screen {
         float statusY = y + h - 74f;
         WsaTheme.panel(vg, x + 14f, statusY, w - 28f, 58f, 6f, 200, 0);
         String pending = LlwvmAccounts.pending();
-        String notice = LlwvmAccounts.lastNotice();
         WsaTheme.label(vg, pending != null ? "IN PROGRESS" : "STATUS",
                 x + 24f, statusY + 10f, pending != null ? WsaTheme.CYAN : WsaTheme.MUTED, 220);
+        String notice = LlwvmAccounts.lastNotice();
         String line = pending != null ? pending : (notice != null ? notice : "Ready");
         // Simple wrap for long status lines.
         String first = line.length() > 62 ? line.substring(0, 62) : line;
@@ -196,7 +197,7 @@ public final class AltManagerScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (event.key() == 256) {
+        if (event.key() == InputConstants.KEY_ESCAPE) {
             if (inputFocused) {
                 setInputFocused(false);
                 return true;
@@ -204,7 +205,7 @@ public final class AltManagerScreen extends Screen {
             LlwvmClient.clientGuiClose(this);
             return true;
         }
-        if (inputFocused && event.key() == 259 && !input.isEmpty()) {
+        if (inputFocused && event.key() == InputConstants.KEY_BACKSPACE && !input.isEmpty()) {
             input = input.substring(0, input.length() - 1);
             return true;
         }

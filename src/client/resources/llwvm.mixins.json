@@ -3,16 +3,11 @@
   "package": "gg.llwvm.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "ClientConnectionMixin",
-    "GameRendererMixin",
     "HudMixin",
-    "LocalPlayerMixin",
-    "MinecraftMixin",
     "MouseHandlerMixin",
     "TitleScreenMixin",
-    "accessor.ClientInputAccessor",
-    "accessor.MinecraftAccessor",
-    "accessor.ScreenAccessor"
+    "accessor.ScreenAccessor",
+    "accessor.MinecraftAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

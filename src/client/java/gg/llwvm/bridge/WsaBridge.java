@@ -112,6 +112,65 @@ public final class WsaBridge {
         } else if (setting instanceof FloatValue f) {
             if (right) f.set(f.minimum);
             else f.set((float) Math.min(f.maximum, f.get() + step(setting)));
+        } else if (setting instanceof ColorValue c && right) {
+            c.fromHex("#FFFFFF");
         }
+    }
+
+    public static boolean isKey(SettingValue<?> s) { return s instanceof KeyBindValue; }
+    public static boolean isText(SettingValue<?> s) { return s instanceof TextValue; }
+    public static boolean isColor(SettingValue<?> s) { return s instanceof ColorValue; }
+
+    public static String keyName(int key) {
+        if (key == wsa.llwvm.utils.input.Keys.KEY_UNKNOWN) return "None";
+        if (key >= 290 && key <= 301) return "F" + (key - 289);
+        if (key >= 65 && key <= 90) return String.valueOf((char) key);
+        if (key >= 48 && key <= 57) return String.valueOf((char) key);
+        return switch (key) {
+            case 32 -> "Space";
+            case 340 -> "LShift";
+            case 344 -> "RShift";
+            case 341 -> "LCtrl";
+            case 345 -> "RCtrl";
+            case 342 -> "LAlt";
+            case 346 -> "RAlt";
+            case 256, 41 -> "Esc";
+            case 259, 42 -> "Backspace";
+            case 261 -> "Tab";
+            default -> "Key " + key;
+        };
+    }
+
+    public static void setKey(SettingValue<?> setting, int key) {
+        if (setting instanceof KeyBindValue k) {
+            k.set(key == wsa.llwvm.utils.input.Keys.KEY_ESCAPE
+                    || key == wsa.llwvm.utils.input.Keys.KEY_BACKSPACE
+                    || key == wsa.llwvm.utils.input.Keys.KEY_DELETE
+                    ? wsa.llwvm.utils.input.Keys.KEY_UNKNOWN : key);
+        }
+    }
+
+    public static void setText(SettingValue<?> setting, String text) {
+        if (setting instanceof TextValue t) t.set(text);
+    }
+
+    public static void setColorComponent(SettingValue<?> setting, int component, float value) {
+        if (!(setting instanceof ColorValue c)) return;
+        int argb = c.get().getRGB();
+        int r = (argb >> 16) & 0xFF;
+        int g = (argb >> 8) & 0xFF;
+        int b = argb & 0xFF;
+        int v = (int) Math.clamp(value * 255f, 0f, 255f);
+        if (component == 0) r = v;
+        else if (component == 1) g = v;
+        else b = v;
+        c.set(new java.awt.Color(r, g, b));
+    }
+
+    public static float colorComponent(SettingValue<?> setting, int component) {
+        if (!(setting instanceof ColorValue c)) return 1f;
+        int argb = c.get().getRGB();
+        int v = component == 0 ? (argb >> 16) & 0xFF : component == 1 ? (argb >> 8) & 0xFF : argb & 0xFF;
+        return v / 255f;
     }
 }
