@@ -1,2 +1,87 @@
-**ihatenigger-fuck-merrrryyyzzzzzzzz**
-xXLLWVMXx
+# LLWVM Client
+
+> ⚠️ **ALPHA — WORK IN PROGRESS**
+>
+> LLWVM is in **alpha**. Expect bugs, crashes, broken features and changing
+> defaults. Nothing here is final, stable or production-ready. Back up your
+> configs and worlds, and use this client entirely at your own risk —
+> including the risk of bans on servers that do not allow client mods.
+
+A Minecraft **26.4** utility/combat client built on Fabric, combining a large
+ported module core (136 modules) with a custom NanoVG-based interface
+(ClickGUI, HUD, Alt Manager).
+
+## Status
+
+- **Stage:** Alpha (pre-release, actively developed)
+- **Minecraft:** 26.4
+- **Loader:** Fabric Loader 0.20.1+
+- **Java:** 25
+
+Alpha means: crashes can happen, features can change or disappear between
+builds, and config formats are not guaranteed to stay compatible. If it
+breaks, that's expected alpha behaviour — please report it with logs.
+
+## Features
+
+- **Full module core** — combat, movement, render, player, world and misc
+  modules with a shared event/rotation system (silent rotations with
+  sensitivity fix, movement fix, auto-block, backtrack, scaffold and more)
+- **Custom ClickGUI** — draggable/searchable module columns, per-module
+  settings panel, keybind chips, keyboard navigation
+- **Configs** — save/load/delete local configs, plus an **Online** tab that
+  lists and downloads community configs
+- **HUD** — unified ArrayList, watermark/info widgets, TargetHUD with skin
+  heads, in-game HUD editor (drag + resize), blur/glass effects with a
+  Performance toggle
+- **Alt Manager** — manage multiple accounts: Microsoft device-code login,
+  session/cookie import, pasted access tokens with expiry checks
+- **ViaFabricPlus bundled** — connect to older server versions from 26.4
+- **Vulkan rendering path** — custom NanoVG Vulkan renderer with an OpenGL
+  compatibility fallback (now the vanilla backend in 26.4)
+
+## Controls
+
+| Action                 | Default        |
+| ---------------------- | -------------- |
+| Open ClickGUI          | Right Shift    |
+| Search modules         | Type in ClickGUI search box |
+| Navigate ClickGUI      | Arrow keys / Tab / Enter |
+| Open Alt Manager       | Button on the title screen |
+| Close ClickGUI         | Right Shift / Esc |
+
+Keybinds are rebindable per module in the ClickGUI settings panel.
+
+## Building
+
+Requires **Java 25**.
+
+```bash
+git clone https://github.com/Denizwsa/llwvm-client.git
+cd llwvm-client
+export JAVA_HOME=/usr/lib/jvm/java-25-openjdk   # adjust to your JDK 25 path
+./gradlew build
+```
+
+- Dev launch: `./gradlew runClient`
+- Release jar: `build/libs/llwvm-0.1.0.jar` (drop into a Fabric 26.4
+  `mods/` folder with Fabric API installed)
+
+ViaFabricPlus is bundled into the jar via JiJ (jar-in-jar), so no extra
+mod downloads are needed for version switching.
+
+## Project layout
+
+| Path                                   | Contents                                  |
+| -------------------------------------- | ----------------------------------------- |
+| `src/client/java/gg/llwvm/`            | Our client: NanoVG UI (ClickGUI, HUD, AltManager), accounts, bridge |
+| `src/client/java/wsa/llwvm/`           | Ported module core, mixins, configs, render stack |
+| `src/client/java/org/nvgu/`            | NanoVG helper/UI library                   |
+| `repo/com/llwvm/mods/`                 | Local maven repo for bundled (JiJ) mods    |
+
+## Disclaimer
+
+LLWVM is a hobby/alpha project. It is **not affiliated with Mojang,
+Microsoft or Xbox**, and it is not endorsed by any server. Cheat/utility
+clients can violate server rules — you are responsible for how and where
+you use it. No warranty of any kind.
