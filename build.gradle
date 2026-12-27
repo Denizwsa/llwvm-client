@@ -42,6 +42,9 @@ dependencies {
     library "javazoom:jlayer:1.0.1"
     library "com.twelvemonkeys.imageio:imageio-webp:3.12.0"
 
+    // Bundled performance / protocol mods (JiJ)
+    include implementation("com.llwvm.mods:viafabricplus:5.2.0")
+
     // NanoVG UI stack
     implementation platform("org.lwjgl:lwjgl-bom:3.4.3")
     implementation 'org.lwjgl:lwjgl-nanovg'

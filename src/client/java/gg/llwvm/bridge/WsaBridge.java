@@ -97,6 +97,16 @@ public final class WsaBridge {
         }
     }
 
+    /** Sets a numeric setting from a 0..1 position along its range (for direct slider dragging). */
+    public static void setByRatio(SettingValue<?> setting, double ratio) {
+        double r = Math.clamp(ratio, 0.0, 1.0);
+        if (setting instanceof IntValue i) {
+            i.set(i.minimum + (int) Math.round(r * (i.maximum - i.minimum)));
+        } else if (setting instanceof FloatValue f) {
+            f.set(f.minimum + (float) (r * (f.maximum - f.minimum)));
+        }
+    }
+
     public static double currentNumber(SettingValue<?> setting) {
         if (setting instanceof IntValue i) return i.get();
         if (setting instanceof FloatValue f) return f.get();

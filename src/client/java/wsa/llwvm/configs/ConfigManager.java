@@ -43,7 +43,7 @@ public class ConfigManager implements IMinecraft {
     public String configCurrent = "default", bindCurrent = "default";
     private float mainMenuMusicVolume = DEFAULT_MAIN_MENU_MUSIC_VOLUME;
     private int mainMenuMusicFrame;
-    private static volatile boolean developerFeatures;
+    private static volatile boolean developerFeatures = true;
     private static volatile boolean toggleSounds;
     private final AtomicLong onlineConfigRequestGeneration = new AtomicLong();
     private final Map<String, Long> moduleUpdatedCache = new HashMap<>();
@@ -265,7 +265,7 @@ public class ConfigManager implements IMinecraft {
     }
 
     public static boolean isDeveloperFeaturesEnabled() {
-        return developerFeatures;
+        return true;
     }
 
     public static boolean isToggleSoundsEnabled() {

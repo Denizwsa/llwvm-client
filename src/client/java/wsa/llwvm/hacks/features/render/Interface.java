@@ -287,7 +287,7 @@ public class Interface extends Module {
     );
 
     public static boolean styleActionBar() {
-        return styledActionBar.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Action Bar");
     }
 
     @Setting
@@ -297,7 +297,7 @@ public class Interface extends Module {
     );
 
     public static boolean styleDebugScreen() {
-        return styledDebugScreen.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Debug Screen");
     }
 
     @Setting
@@ -307,19 +307,19 @@ public class Interface extends Module {
     );
 
     public static boolean styleToasts() {
-        return styledToasts.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Toasts");
     }
 
     public static boolean styleTitle() {
-        return styledTitle.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Title");
     }
 
     public static boolean styleHotbar() {
-        return styledHotbar.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Hotbar");
     }
 
     public static boolean styleBossBar() {
-        return styledBossBar.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Boss Bar");
     }
 
     private static float[] moduleListRows = new float[96];
@@ -339,15 +339,15 @@ public class Interface extends Module {
     }
 
     public static boolean styleScoreboard() {
-        return styledScoreboard.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Scoreboard");
     }
 
     public static boolean styleChat() {
-        return styledChat.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Chat");
     }
 
     public static boolean styleTabList() {
-        return styledTabList.get() && ModuleManager.getModuleState(Interface.class);
+        return gg.llwvm.gui.Hud.isStyleEnabled("Tab List");
     }
 
     public static List<Module> sortedModules;

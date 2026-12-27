@@ -16,7 +16,9 @@ public final class LlwvmClient implements ClientModInitializer {
     public static final EventBus BUS = new EventBus();
 
     public static final Setting.Key GUI_KEY = new Setting.Key("ClickGUI key", InputConstants.KEY_RSHIFT);
-    public static final Setting.Bool HUD_ENABLED = new Setting.Bool("HUD", true);
+    // False by default so the ported 1.21.11 Interface HUD (scoreboard, target hud,
+    // watermark, etc.) is active. Enabling this switches to our own NanoVG HUD.
+    public static final Setting.Bool HUD_ENABLED = new Setting.Bool("Llwvm HUD", false);
 
     private static ClickGui clickGui;
     private static Hud hud;

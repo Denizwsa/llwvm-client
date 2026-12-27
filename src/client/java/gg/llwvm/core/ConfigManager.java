@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import gg.llwvm.LlwvmClient;
+import gg.llwvm.gui.ClickGui;
 import gg.llwvm.gui.Hud;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -49,6 +50,7 @@ public final class ConfigManager {
         List<Setting<?>> out = new ArrayList<>();
         out.add(LlwvmClient.GUI_KEY);
         out.addAll(Hud.uiSettings());
+        out.addAll(ClickGui.columnSettings());
         return out;
     }
 }

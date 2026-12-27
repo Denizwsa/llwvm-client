@@ -6,6 +6,7 @@
   "description": "Minecraft hacked client built on the wsa.llwvm core with NanoVG UI",
   "authors": ["Llwvm"],
   "license": "GPL-3.0",
+  "icon": "assets/llwvm/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": [

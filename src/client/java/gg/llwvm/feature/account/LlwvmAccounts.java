@@ -329,26 +329,41 @@ public final class LlwvmAccounts {
    private static void applySession(String raw) {
       try {
          String payload = extractSessionPayload(raw);
-         int colon = payload.indexOf(':');
-         if (colon <= 0 || colon >= payload.length() - 1) {
-            failed("Invalid session", "Expected username:token");
-            return;
-         }
 
-         String name = payload.substring(0, colon).trim();
-         String token = payload.substring(colon + 1).trim();
+         // Bare MCA token (optionally buried in a labelled line): the profile
+         // name is resolved from the token itself during validation below.
+         java.util.regex.Matcher bare = java.util.regex.Pattern
+                 .compile("eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
+                 .matcher(payload);
+         boolean bareToken = bare.find();
+
+         String name;
+         String token;
          String uuid = "";
+         if (bareToken) {
+            token = bare.group();
+            name = "";
+         } else {
+            int colon = payload.indexOf(':');
+            if (colon <= 0 || colon >= payload.length() - 1) {
+               failed("Invalid session", "Expected username:token");
+               return;
+            }
 
-         // `username:uuid:token` form
-         int secondColon = token.indexOf(':');
-         if (secondColon > 0) {
-            uuid = token.substring(0, secondColon).trim().replace("-", "");
-            token = token.substring(secondColon + 1).trim();
-         }
+            name = payload.substring(0, colon).trim();
+            token = payload.substring(colon + 1).trim();
 
-         if (!name.matches("[A-Za-z0-9_]{1,16}") || token.length() < 8) {
-            failed("Invalid session", "Bad username or token");
-            return;
+            // `username:uuid:token` form
+            int secondColon = token.indexOf(':');
+            if (secondColon > 0) {
+               uuid = token.substring(0, secondColon).trim().replace("-", "");
+               token = token.substring(secondColon + 1).trim();
+            }
+
+            if (!name.matches("[A-Za-z0-9_]{1,16}") || token.length() < 8) {
+               failed("Invalid session", "Bad username or token");
+               return;
+            }
          }
 
          boolean microsoft = true;
@@ -369,6 +384,11 @@ public final class LlwvmAccounts {
             name = data.username != null && !data.username.isEmpty() ? data.username : name;
             uuid = data.uuid != null ? data.uuid.replace("-", "") : uuid;
          } else if (token.startsWith("eyJ")) {
+            long expiry = tokenExpiry(token);
+            if (expiry > 0L && System.currentTimeMillis() > expiry) {
+               failed("Token expired", "This access token expired; get a fresh token or an M.C... refresh token");
+               return;
+            }
             // Raw Minecraft access token (MCA); validate profile. Fall back to MSA->XBL if it isn't MCA.
             MicrosoftLogin.LoginData data = MicrosoftLogin.logInByMinecraftToken(token);
             if (data == null || !data.isGood()) {
@@ -382,6 +402,10 @@ public final class LlwvmAccounts {
                }
                name = data.username != null && !data.username.isEmpty() ? data.username : name;
                uuid = data.uuid != null ? data.uuid.replace("-", "") : uuid;
+            }
+            if (name == null || name.isBlank()) {
+               failed("Couldn't sign in", "Token does not belong to a Minecraft profile");
+               return;
             }
          }
 

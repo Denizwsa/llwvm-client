@@ -230,6 +230,8 @@ public final class VulkanNanoVG {
     }
 
     private static int renderCreateTexture(MemorySegment userPointer, int type, int width, int height, int imageFlags, MemorySegment data) {
+        if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
+            return 0;
         try {
             GpuDevice device = RenderSystem.getDevice();
             GpuFormat format = type == TEXTURE_ALPHA ? GpuFormat.R8_UNORM : GpuFormat.RGBA8_UNORM;
@@ -248,7 +250,7 @@ public final class VulkanNanoVG {
             TEXTURES.put(id, entry);
             long size = (long) entry.width * entry.height * pixelBytes;
             CommandEncoder encoder = device.createCommandEncoder();
-            if (data.address() != 0L) {
+            if (data.address() > 0xFFFFL) {
                 encoder.writeToTexture(texture, MemoryUtil.memByteBuffer(data.address(), (int) size), 0, 0, 0, 0, entry.width, entry.height);
             } else {
                 ByteBuffer zero = MemoryUtil.memCalloc((int) size);
@@ -281,7 +283,7 @@ public final class VulkanNanoVG {
     private static int renderUpdateTexture(MemorySegment userPointer, int image, int x, int y, int width, int height, MemorySegment data) {
         try {
             Texture texture = TEXTURES.get(image);
-            if (texture == null || data.address() == 0L)
+            if (texture == null || data.address() <= 0xFFFFL)
                 return 0;
             int pixelBytes = texture.type == TEXTURE_ALPHA ? 1 : 4;
             int top = Math.clamp(y, 0, texture.height);
@@ -730,6 +732,8 @@ public final class VulkanNanoVG {
             uniformUpload = MemoryUtil.memRealloc(uniformUpload, Math.max(uploadBytes, uniformUpload.capacity() * 2));
         long sourceBase = MemoryUtil.memAddress(uniforms);
         long targetBase = MemoryUtil.memAddress(uniformUpload);
+        if (sourceBase <= 0xFFFFL || targetBase <= 0xFFFFL || MemoryUtil.memAddress(vertices) <= 0xFFFFL)
+            return;
         for (int window = 0; window < windows; window++) {
             int first = window * CALLS_PER_WINDOW;
             int count = Math.min(CALLS_PER_WINDOW, uniformCount - first);

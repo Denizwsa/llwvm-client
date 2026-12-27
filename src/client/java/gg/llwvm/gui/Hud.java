@@ -1,5 +1,6 @@
 package gg.llwvm.gui;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import gg.llwvm.LlwvmClient;
 import gg.llwvm.bridge.WsaBridge;
 import gg.llwvm.core.ConfigManager;
@@ -7,24 +8,43 @@ import gg.llwvm.core.Setting;
 import gg.llwvm.core.event.Events;
 import gg.llwvm.core.event.Subscribe;
 import java.awt.Color;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.player.AbstractClientPlayer;
 import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
 import wsa.llwvm.Client;
+import wsa.llwvm.hacks.ModuleManager;
+import wsa.llwvm.hacks.features.combat.KillAura;
+import wsa.llwvm.hacks.features.render.Performance;
 import wsa.llwvm.utils.nanovg.NVGFonts;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
+import wsa.llwvm.utils.render.RenderUtil;
 import wsa.llwvm.utils.render.WsaTheme;
 
-/** Unified NanoVG HUD: watermark, 1.21-style ArrayList and draggable widgets. */
+/** NanoVG HUD: unified ArrayList, info widgets and smooth head-tracking TargetHUD. */
 public final class Hud {
-    private static final float ROW_H = 18f;
-    private static final float FONT = 12f;
+    private static final Color ACCENT = new Color(0xA9, 0x8A, 0x56);
+    private static final Color OK = new Color(0x7E, 0x9B, 0x76);
+    private static final Color DANGER = new Color(0xB5, 0x6A, 0x5E);
+    private static final Color TEXT = new Color(0xEB, 0xEB, 0xE8);
+    private static final Color MUTED = new Color(0x9A, 0x9A, 0x96);
+    private static final Color TRACK = new Color(0x2A, 0x30, 0x40);
 
     public static final Setting.Bool HUD_ENABLED = LlwvmClient.HUD_ENABLED;
     public static final Setting.Bool WATERMARK = new Setting.Bool("Watermark", true);
@@ -36,30 +56,93 @@ public final class Hud {
     public static final Setting.Bool TARGET_HUD = new Setting.Bool("Target HUD", true);
     public static final Setting.Bool POTION_HUD = new Setting.Bool("Potion HUD", true);
 
-    private static final Setting.Number ARRAY_X = new Setting.Number("ArrayList X", 12.0, 0.0, 600.0, 1.0);
-    private static final Setting.Number ARRAY_Y = new Setting.Number("ArrayList Y", 12.0, 0.0, 600.0, 1.0);
-    private static final Setting.Number INFO_X = new Setting.Number("Info X", 12.0, 0.0, 600.0, 1.0);
-    private static final Setting.Number INFO_Y = new Setting.Number("Info Y", 44.0, 0.0, 600.0, 1.0);
-    private static final Setting.Number TARGET_X = new Setting.Number("Target HUD X", 12.0, 0.0, 600.0, 1.0);
-    private static final Setting.Number TARGET_Y = new Setting.Number("Target HUD Y", 160.0, 0.0, 600.0, 1.0);
+    // 1.21.11 Interface HUD styling, controlled from our HUD tab
+    public static final Setting.Bool STYLE_SCOREBOARD = new Setting.Bool("Custom Scoreboard", true);
+    public static final Setting.Bool STYLE_CHAT = new Setting.Bool("Custom Chat", false);
+    public static final Setting.Bool STYLE_TABLIST = new Setting.Bool("Custom Tab List", false);
+    public static final Setting.Bool STYLE_BOSSBAR = new Setting.Bool("Custom Boss Bar", false);
+    public static final Setting.Bool STYLE_HOTBAR = new Setting.Bool("Custom Hotbar", false);
+    public static final Setting.Bool STYLE_TITLE = new Setting.Bool("Custom Title", false);
+    public static final Setting.Bool STYLE_ACTIONBAR = new Setting.Bool("Custom Action Bar", false);
+    public static final Setting.Bool STYLE_DEBUG = new Setting.Bool("Custom Debug Screen", false);
+    public static final Setting.Bool STYLE_TOASTS = new Setting.Bool("Custom Toasts", false);
+
+    // ARRAY_X / INFO_X are right-edge margins; TARGET_X is a left coordinate.
+    private static final Setting.Number ARRAY_X = new Setting.Number("ArrayList X", 12.0, 0.0, 4000.0, 1.0);
+    private static final Setting.Number ARRAY_Y = new Setting.Number("ArrayList Y", 12.0, 0.0, 4000.0, 1.0);
+    private static final Setting.Number ARRAY_SCALE = new Setting.Number("ArrayList Scale", 1.0, 0.6, 1.8, 0.05);
+    private static final Setting.Number INFO_X = new Setting.Number("Info X", 12.0, 0.0, 4000.0, 1.0);
+    private static final Setting.Number INFO_Y = new Setting.Number("Info Y", 44.0, 0.0, 4000.0, 1.0);
+    private static final Setting.Number INFO_SCALE = new Setting.Number("Info Scale", 1.0, 0.6, 1.8, 0.05);
+    private static final Setting.Number TARGET_X = new Setting.Number("Target HUD X", 12.0, 0.0, 4000.0, 1.0);
+    private static final Setting.Number TARGET_Y = new Setting.Number("Target HUD Y", 160.0, 0.0, 4000.0, 1.0);
+    private static final Setting.Number TARGET_SCALE = new Setting.Number("Target HUD Scale", 1.0, 0.6, 1.8, 0.05);
 
     private static final List<Setting<?>> UI_SETTINGS = List.of(
             HUD_ENABLED, WATERMARK, ARRAY_LIST, COORDS, FPS, TPS, PING, TARGET_HUD, POTION_HUD,
-            ARRAY_X, ARRAY_Y, INFO_X, INFO_Y, TARGET_X, TARGET_Y);
+            ARRAY_X, ARRAY_Y, ARRAY_SCALE, INFO_X, INFO_Y, INFO_SCALE,
+            TARGET_X, TARGET_Y, TARGET_SCALE,
+            STYLE_SCOREBOARD, STYLE_CHAT, STYLE_TABLIST, STYLE_BOSSBAR,
+            STYLE_HOTBAR, STYLE_TITLE, STYLE_ACTIONBAR, STYLE_DEBUG, STYLE_TOASTS);
 
     private static final Map<String, float[]> RECTS = new HashMap<>();
+    private static final Set<String> HEAD_UPLOADED = new HashSet<>();
+    private static final java.util.Map<String, Long> HEAD_FAILED_AT = new HashMap<>();
     private static String dragging;
+    private static String resizing;
     private static double dragOffsetX;
     private static double dragOffsetY;
+    private static float resizeStartX;
+    private static double resizeStartScale;
+
+    private static UUID lastTargetId;
+    private static float dispX;
+    private static float dispY;
+    private static float appear;
+    private static long lastTargetNanos;
 
     public Hud() { LlwvmClient.BUS.subscribeAll(this); }
 
     public static List<Setting<?>> uiSettings() { return UI_SETTINGS; }
-    public static boolean isDragging() { return dragging != null; }
+    public static boolean isPrimary() { return HUD_ENABLED.get(); }
+
+    public static boolean isStyleEnabled(String key) {
+        return switch (key) {
+            case "Scoreboard" -> STYLE_SCOREBOARD.get();
+            case "Chat" -> STYLE_CHAT.get();
+            case "Tab List" -> STYLE_TABLIST.get();
+            case "Boss Bar" -> STYLE_BOSSBAR.get();
+            case "Hotbar" -> STYLE_HOTBAR.get();
+            case "Title" -> STYLE_TITLE.get();
+            case "Action Bar" -> STYLE_ACTIONBAR.get();
+            case "Debug Screen" -> STYLE_DEBUG.get();
+            case "Toasts" -> STYLE_TOASTS.get();
+            default -> false;
+        };
+    }
+
+    public static boolean isEditorActive() {
+        return Minecraft.getInstance().gui.screen() instanceof ChatScreen;
+    }
+
+    public static boolean isDragging() { return dragging != null || resizing != null; }
+
+    public static boolean effectsEnabled() {
+        return !ModuleManager.getModuleState(Performance.class);
+    }
 
     public static void beginDrag(double mx, double my) {
+        boolean editor = isEditorActive();
         for (Map.Entry<String, float[]> e : RECTS.entrySet()) {
             float[] r = e.getValue();
+            if (editor && mx >= r[0] + r[2] - 10 && mx <= r[0] + r[2] + 4
+                    && my >= r[1] && my <= r[1] + r[3]) {
+                resizing = e.getKey();
+                resizeStartX = (float) mx;
+                resizeStartScale = scaleFor(e.getKey()).get();
+                dragOffsetX = mx - r[0];
+                return;
+            }
             if (mx >= r[0] && mx <= r[0] + r[2] && my >= r[1] && my <= r[1] + r[3]) {
                 dragging = e.getKey();
                 dragOffsetX = mx - r[0];
@@ -70,51 +153,114 @@ public final class Hud {
     }
 
     public static void updateDrag(double mx, double my) {
+        if (resizing != null) {
+            scaleFor(resizing).setClamped(resizeStartScale + (mx - resizeStartX) / 140.0);
+            return;
+        }
         if (dragging == null) return;
-        Setting.Number x = switch (dragging) {
-            case "array" -> ARRAY_X;
-            case "target" -> TARGET_X;
-            default -> INFO_X;
+        float[] r = RECTS.get(dragging);
+        if (r == null) return;
+        float screenW = NanoVGManager.getScaledScreenWidth();
+        float screenH = NanoVGManager.getScaledScreenHeight();
+        float desiredLeft = Math.clamp((float) (mx - dragOffsetX), 0f, Math.max(0f, screenW - r[2]));
+        float desiredTop = Math.clamp((float) (my - dragOffsetY), 0f, Math.max(0f, screenH - r[3]));
+        switch (dragging) {
+            case "array" -> ARRAY_X.setClamped(screenW - desiredLeft - r[2]);
+            case "target" -> TARGET_X.setClamped(desiredLeft);
+            default -> INFO_X.setClamped(screenW - desiredLeft - r[2]);
+        }
+        posYFor(dragging).setClamped(desiredTop);
+    }
+
+    public static void endDrag() {
+        if (dragging != null || resizing != null) {
+            dragging = null;
+            resizing = null;
+            ConfigManager.save();
+        }
+    }
+
+    private static Setting.Number scaleFor(String key) {
+        return switch (key) {
+            case "array" -> ARRAY_SCALE;
+            case "target" -> TARGET_SCALE;
+            default -> INFO_SCALE;
         };
-        Setting.Number y = switch (dragging) {
+    }
+
+    private static Setting.Number posYFor(String key) {
+        return switch (key) {
             case "array" -> ARRAY_Y;
             case "target" -> TARGET_Y;
             default -> INFO_Y;
         };
-        x.setClamped(NanoVGManager.getScaledScreenWidth() - mx + dragOffsetX);
-        y.setClamped(my - dragOffsetY);
-    }
-
-    public static void endDrag() {
-        if (dragging != null) {
-            dragging = null;
-            ConfigManager.save();
-        }
     }
 
     @Subscribe(priority = 0)
     public void onRenderOverlay(Events.RenderOverlayEvent event) {
         if (!HUD_ENABLED.get()) return;
-        if (Minecraft.getInstance().gui.screen() != null || Client.nanoVgManager == null) return;
+        if (Client.nanoVgManager == null) return;
+        if (Minecraft.getInstance().gui.screen() != null && !isEditorActive()) return;
         Client.nanoVgManager.load(this::render);
     }
 
     private void render(NVGU vg) {
         RECTS.clear();
         float w = NanoVGManager.getScaledScreenWidth();
-        if (WATERMARK.get()) {
-            float x = 12f;
-            float y = 12f;
-            WsaTheme.panel(vg, x, y, 84f, 26f, 5f, 205, 0);
-            WsaTheme.topHighlight(vg, x, y, 84f, WsaTheme.VIOLET, 180);
-            WsaTheme.text(vg, "LLWVM", x + 10f, y + 13f, WsaTheme.VIOLET, 245, 12f, true,
-                    Alignment.LEFT_MIDDLE);
-            RECTS.put("watermark", new float[]{x, y, 84f, 26f});
-        }
-
+        boolean editor = isEditorActive();
+        if (WATERMARK.get()) drawWatermark(vg);
         if (ARRAY_LIST.get()) drawArrayList(vg, w);
         if (COORDS.get() || FPS.get() || TPS.get() || PING.get() || POTION_HUD.get()) drawInfo(vg, w);
         if (TARGET_HUD.get()) drawTargetHud(vg);
+        if (editor) {
+            drawEditorGuides(vg);
+            glassPanel(vg, w / 2f - 96f, 10f, 192f, 26f, 5f, 215);
+            WsaTheme.text(vg, "HUD EDITOR  ·  DRAG / RESIZE", w / 2f, 23f,
+                    TEXT, 230, 10f, true, Alignment.CENTER_MIDDLE);
+        }
+    }
+
+    private void drawEditorGuides(NVGU vg) {
+        for (Map.Entry<String, float[]> e : RECTS.entrySet()) {
+            float[] r = e.getValue();
+            boolean active = (dragging != null && dragging.equals(e.getKey()))
+                    || (resizing != null && resizing.equals(e.getKey()));
+            Color outline = active ? ACCENT : new Color(0x55, 0x5D, 0x72);
+            vg.roundedRectangleBorder(r[0] - 2f, r[1] - 2f, r[2] + 4f, r[3] + 4f, 6f,
+                    1f, new Color(outline.getRed(), outline.getGreen(), outline.getBlue(), 220),
+                    org.nvgu.util.Border.INSIDE);
+            vg.roundedRectangle(r[0] + r[2] - 4f, r[1] + r[3] / 2f - 9f, 6f, 18f, 3f, ACCENT);
+        }
+    }
+
+    /** One blur+glass panel; flat (no effects) while the Performance module is on. */
+    private static void glassPanel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
+        if (effectsEnabled()) {
+            try {
+                vg.beginEffectBatch();
+                vg.blurRoundedRectangle(x, y, w, h, radius, 9f, 0.7f);
+                vg.flushEffectBatch();
+            } catch (Exception ignored) {
+            }
+        }
+        vg.roundedRectangle(x, y, w, h, radius, new Color(0x19, 0x1A, 0x1C, alpha));
+        vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
+                new Color(0x2E, 0x2E, 0x30, Math.min(255, alpha + 15)),
+                org.nvgu.util.Border.INSIDE);
+    }
+
+    private static void flatPanel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
+        vg.roundedRectangle(x, y, w, h, radius, new Color(0x19, 0x1A, 0x1C, alpha));
+        vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
+                new Color(0x2E, 0x2E, 0x30, Math.min(255, alpha + 15)),
+                org.nvgu.util.Border.INSIDE);
+    }
+
+    private void drawWatermark(NVGU vg) {
+        float x = 12f;
+        float y = 12f;
+        glassPanel(vg, x, y, 92f, 24f, 5f, 190);
+        LlwvmLogo.wordmark(vg, x + 10f, y + 12f, 11f, TEXT);
     }
 
     private void drawArrayList(NVGU vg, float screenW) {
@@ -124,40 +270,70 @@ public final class Hud {
         }
         if (active.isEmpty()) return;
         active.sort(Comparator.comparingInt((wsa.llwvm.hacks.Module m) -> m.moduleName.length()).reversed());
+        float scale = ARRAY_SCALE.getFloat();
+        float font = 11.5f * scale;
+        float rowH = 17f * scale;
         float right = screenW - ARRAY_X.getFloat();
         float y = ARRAY_Y.getFloat();
-        List<WsaTheme.ConnectedGlassRect> rows = new ArrayList<>();
-        for (int i = 0; i < active.size(); i++) {
-            float tw = vg.textWidth(active.get(i).moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(), FONT);
-            rows.add(new Row(right - tw - 22f, y + i * ROW_H, tw + 22f, ROW_H - 2f));
-        }
-        WsaTheme.renderConnected(vg, rows, WsaTheme.R_HUD_SAFE, 0.80f);
+        List<Row> rows = new ArrayList<>();
         float maxW = 0f;
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = (Row) rows.get(i);
-            maxW = Math.max(maxW, r.width());
-            Color accent = i % 2 == 0 ? WsaTheme.VIOLET : WsaTheme.CYAN;
-            vg.roundedRectangle(r.x() + r.width() - 3f, r.y(), 2f, r.height(), 1f, accent);
-            WsaTheme.text(vg, active.get(i).moduleName, right - 12f, r.y() + r.height() / 2f,
-                    WsaTheme.TEXT, 245, FONT, false, Alignment.RIGHT_MIDDLE);
+        for (int i = 0; i < active.size(); i++) {
+            wsa.llwvm.hacks.Module m = active.get(i);
+            float nameW = vg.textWidth(m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(), font);
+            String tag = m.tag();
+            float tagW = (tag != null && !tag.isBlank())
+                    ? 6f * scale + vg.textWidth(tag, NVGFonts.INTER_MEDIUM.getIdentifier(), 10f * scale) : 0f;
+            float rowW = nameW + tagW + 20f * scale;
+            maxW = Math.max(maxW, rowW);
+            rows.add(new Row(right - rowW, y + i * rowH, rowW, rowH - 2f));
         }
-        WsaTheme.text(vg, active.size() + " ACTIVE", right - 8f, y + rows.size() * ROW_H + 2f,
-                WsaTheme.MUTED, 205, 10f, true, Alignment.RIGHT_TOP);
-        RECTS.put("array", new float[]{right - maxW, y, maxW, rows.size() * ROW_H});
+        float totalH = rows.size() * rowH;
+        float boxX = right - maxW;
+        // One blur layer behind the whole connected block.
+        if (effectsEnabled()) {
+            try {
+                vg.beginEffectBatch();
+                vg.blurRoundedRectangle(boxX, y, maxW, totalH, 10f, 9f, 0.7f);
+                vg.flushEffectBatch();
+            } catch (Exception ignored) {
+            }
+        }
+        // Connected stepped body (1.21.11 style), in our flat/brass styling.
+        WsaTheme.renderConnected(vg, rows, WsaTheme.R_HUD_SAFE, 0.82f);
+        for (int i = 0; i < rows.size(); i++) {
+            Row r = rows.get(i);
+            wsa.llwvm.hacks.Module m = active.get(i);
+            vg.roundedRectangle(r.x() + r.width() - 3.5f * scale, r.y() + 3f * scale, 2f,
+                    r.height() - 6f * scale, 1f, ACCENT);
+            float nameW = vg.textWidth(m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(), font);
+            String tag = m.tag();
+            float tagW = (tag != null && !tag.isBlank())
+                    ? 6f * scale + vg.textWidth(tag, NVGFonts.INTER_MEDIUM.getIdentifier(), 10f * scale) : 0f;
+            float nameX = right - 10f * scale - nameW - tagW;
+            WsaTheme.text(vg, m.moduleName, nameX, r.y() + r.height() / 2f,
+                    TEXT, 240, font, false, Alignment.LEFT_MIDDLE);
+            if (tagW > 0f) {
+                WsaTheme.text(vg, tag, nameX + nameW + 6f * scale,
+                        r.y() + r.height() / 2f, MUTED, 200, 10f * scale, false, Alignment.LEFT_MIDDLE);
+            }
+        }
+        WsaTheme.text(vg, active.size() + " ACTIVE", right - 6f, y + totalH + 2f,
+                MUTED, 200, 9.5f * scale, true, Alignment.RIGHT_TOP);
+        RECTS.put("array", new float[]{boxX, y, maxW, totalH});
     }
 
     private void drawInfo(NVGU vg, float screenW) {
         List<String> lines = new ArrayList<>();
         Minecraft mc = Minecraft.getInstance();
         if (COORDS.get() && mc.player != null) {
-            lines.add(String.format(Locale.ROOT, "XYZ %.1f / %.1f / %.1f",
+            lines.add(String.format(Locale.ROOT, "%.1f  %.1f  %.1f",
                     mc.player.getX(), mc.player.getY(), mc.player.getZ()));
         }
-        if (FPS.get()) lines.add("FPS " + mc.getFps());
-        if (TPS.get()) lines.add(String.format(Locale.ROOT, "TPS %.1f", wsa.llwvm.utils.network.ServerTps.tps()));
+        if (FPS.get()) lines.add(mc.getFps() + " fps");
+        if (TPS.get()) lines.add(String.format(Locale.ROOT, "%.1f tps", wsa.llwvm.utils.network.ServerTps.tps()));
         if (PING.get() && mc.getConnection() != null) {
             var info = mc.getConnection().getPlayerInfo(mc.getUser().getProfileId());
-            lines.add("Ping " + (info != null ? info.getLatency() : 0) + " ms");
+            lines.add((info != null ? info.getLatency() : 0) + " ms");
         }
         if (POTION_HUD.get() && mc.player != null) {
             for (var effect : mc.player.getActiveEffects()) {
@@ -166,44 +342,229 @@ public final class Hud {
             }
         }
         if (lines.isEmpty()) return;
+        float scale = INFO_SCALE.getFloat();
+        float font = 11.5f * scale;
+        float rowH = 17f * scale;
         float maxW = 0f;
-        for (String line : lines) maxW = Math.max(maxW, vg.textWidth(line, NVGFonts.INTER_MEDIUM.getIdentifier(), FONT));
-        float x = screenW - INFO_X.getFloat() - maxW - 22f;
+        for (String line : lines) maxW = Math.max(maxW, vg.textWidth(line, NVGFonts.INTER_MEDIUM.getIdentifier(), font));
+        float width = maxW + 20f * scale;
+        float x = screenW - INFO_X.getFloat() - width;
         float y = INFO_Y.getFloat();
-        float h = lines.size() * ROW_H + 8f;
-        WsaTheme.panel(vg, x, y, maxW + 22f, h, 5f, 195, 0);
-        WsaTheme.topHighlight(vg, x, y, maxW + 22f, WsaTheme.CYAN, 140);
+        float h = lines.size() * rowH + 10f * scale;
+        glassPanel(vg, x, y, width, h, 5f, 185);
         for (int i = 0; i < lines.size(); i++) {
-            WsaTheme.text(vg, lines.get(i), x + maxW + 11f, y + 5f + i * ROW_H + FONT / 2f,
-                    WsaTheme.TEXT, 235, FONT, false, Alignment.RIGHT_MIDDLE);
+            WsaTheme.text(vg, lines.get(i), x + width - 10f * scale, y + 5f * scale + i * rowH + font / 2f,
+                    TEXT, 235, font, false, Alignment.RIGHT_MIDDLE);
         }
-        RECTS.put("info", new float[]{x, y, maxW + 22f, h});
+        RECTS.put("info", new float[]{x, y, width, h});
     }
 
+    /** Follows KillAura's target smoothly beside its head, with blur and skin face. */
     private void drawTargetHud(NVGU vg) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
-        var target = mc.crosshairPickEntity;
-        if (!(target instanceof net.minecraft.world.entity.player.Player player) || !player.isAlive()) return;
-        float x = TARGET_X.getFloat();
-        float y = TARGET_Y.getFloat();
-        float w = 172f;
-        float h = 58f;
-        WsaTheme.panel(vg, x, y, w, h, 6f, 215, 14);
-        WsaTheme.topHighlight(vg, x, y, w, WsaTheme.VIOLET, 170);
-        WsaTheme.text(vg, player.getName().getString(), x + 12f, y + 10f,
-                WsaTheme.TEXT, 245, 12.5f, true, Alignment.LEFT_TOP);
+        net.minecraft.world.entity.Entity target = null;
+        var ka = ModuleManager.getModule(KillAura.class);
+        if (ka != null && ka.tempEnabled) target = KillAura.closestEntity;
+        if (!(target instanceof net.minecraft.world.entity.player.Player)
+                && mc.crosshairPickEntity instanceof net.minecraft.world.entity.player.Player p) {
+            target = p;
+        }
+        if (!(target instanceof net.minecraft.world.entity.player.Player player) || !player.isAlive()) {
+            lastTargetId = null;
+            appear = 0f;
+            return;
+        }
+
+        float scale = TARGET_SCALE.getFloat();
+        float w = 198f * scale;
+        float h = 56f * scale;
+        boolean editor = isEditorActive();
+        long now = System.nanoTime();
+        float dt = lastTargetNanos == 0 ? 0.016f
+                : Math.clamp((now - lastTargetNanos) / 1_000_000_000f, 0f, 0.05f);
+        lastTargetNanos = now;
+
+        float desiredX = TARGET_X.getFloat();
+        float desiredY = TARGET_Y.getFloat();
+        if (!editor) {
+            float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            var pos = player.getPosition(partial);
+            float[] screen = new float[3];
+            if (RenderUtil.INSTANCE.renderedWorldToScreen(
+                    pos.x, pos.y + player.getBbHeight() + 0.35, pos.z, screen)) {
+                desiredX = NanoVGManager.fromFramebufferX(screen[0]) + 18f * scale;
+                desiredY = NanoVGManager.fromFramebufferY(screen[1]) - h - 8f;
+            }
+            desiredX = Math.clamp(desiredX, 8f, NanoVGManager.getScaledScreenWidth() - w - 8f);
+            desiredY = Math.clamp(desiredY, 8f, NanoVGManager.getScaledScreenHeight() - h - 8f);
+        }
+
+        UUID id = player.getUUID();
+        if (!id.equals(lastTargetId)) {
+            lastTargetId = id;
+            dispX = desiredX;
+            dispY = desiredY;
+            appear = editor ? 1f : 0f;
+        }
+        if (editor) {
+            dispX = desiredX;
+            dispY = desiredY;
+            appear = 1f;
+        } else {
+            dispX = WsaTheme.approach(dispX, desiredX, dt, 11f);
+            dispY = WsaTheme.approach(dispY, desiredY, dt, 11f);
+            appear = WsaTheme.approach(appear, 1f, dt, 7f);
+        }
+        float x = dispX;
+        float y = dispY + (1f - appear) * 8f * scale;
+
+        glassPanel(vg, x, y, w, h, 6f, (int) (205 * appear));
+
+        float headSize = 40f * scale;
+        float headX = x + 8f * scale;
+        float headY = y + 8f * scale;
+        String headTex = ensureHeadTexture(vg, player);
+        if (headTex != null) {
+            try {
+                vg.texturedRoundedRectangle(headX, headY, headSize, headSize, 6f * scale, headTex);
+            } catch (Exception ignored) {
+                drawFallbackHead(vg, player, headX, headY, headSize, scale);
+            }
+        } else {
+            drawFallbackHead(vg, player, headX, headY, headSize, scale);
+        }
+
+        int alpha = (int) (245 * appear);
+        float textX = headX + headSize + 10f * scale;
+        WsaTheme.text(vg, player.getName().getString(), textX, y + 8f * scale,
+                TEXT, alpha, 12.5f * scale, true, Alignment.LEFT_TOP);
         WsaTheme.text(vg, String.format(Locale.ROOT, "%.0f/%.0f", player.getHealth(), player.getMaxHealth()),
-                x + w - 12f, y + 11f, WsaTheme.MUTED, 225, 11f, false, Alignment.RIGHT_TOP);
-        float barW = w - 24f;
-        vg.roundedRectangle(x + 12f, y + 30f, barW, 6f, 3f, WsaTheme.CONTROL_TRACK);
+                x + w - 10f * scale, y + 9f * scale, MUTED, (int) (225 * appear), 10.5f * scale,
+                false, Alignment.RIGHT_TOP);
+        float barW = w - (textX - x) - 10f * scale;
         float ratio = Math.clamp(player.getHealth() / Math.max(1f, player.getMaxHealth()), 0f, 1f);
-        vg.roundedRectangle(x + 12f, y + 30f, barW * ratio, 6f, 3f,
-                ratio > 0.4f ? WsaTheme.OK : WsaTheme.danger(240));
+        vg.roundedRectangle(textX, y + 30f * scale, barW, 5f * scale, 2.5f * scale, TRACK);
+        vg.roundedRectangle(textX, y + 30f * scale, barW * ratio, 5f * scale, 2.5f * scale,
+                ratio > 0.4f ? OK : DANGER);
         WsaTheme.text(vg, String.format(Locale.ROOT, "%.1f m", mc.player.distanceTo(player)),
-                x + 12f, y + 42f, WsaTheme.MUTED, 210, 10.5f, false, Alignment.LEFT_TOP);
-        RECTS.put("target", new float[]{x, y, w, h});
+                textX, y + 42f * scale, MUTED, (int) (210 * appear), 10f * scale,
+                false, Alignment.LEFT_TOP);
+        RECTS.put("target", new float[]{dispX, dispY, w, h});
     }
+
+    private void drawFallbackHead(NVGU vg, net.minecraft.world.entity.player.Player player,
+                                  float x, float y, float size, float scale) {
+        vg.roundedRectangle(x, y, size, size, 6f * scale, ACCENT);
+        String name = player.getName().getString();
+        String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
+        WsaTheme.text(vg, initial, x + size / 2f, y + size / 2f,
+                new Color(0x12, 0x14, 0x1C), 255, 17f * scale, true, Alignment.CENTER_MIDDLE);
+    }
+
+    /** Uploads the player's 8x8 face (+hat overlay) from the cached skin PNG, once per player. */
+    private String ensureHeadTexture(NVGU vg, net.minecraft.world.entity.player.Player player) {
+        String key = "llwvm-head-" + player.getUUID();
+        if (HEAD_UPLOADED.contains(key)) return key;
+        Long failedAt = HEAD_FAILED_AT.get(key);
+        if (failedAt != null && System.currentTimeMillis() - failedAt < 30_000L) return null;
+        HEAD_FAILED_AT.remove(key);
+        try {
+            if (!(player instanceof AbstractClientPlayer clientPlayer)) throw new IllegalStateException("not client player");
+            var skin = clientPlayer.getSkin();
+            if (skin == null || skin.body() == null) throw new IllegalStateException("no skin");
+            String path = skin.body().texturePath().getPath();
+            String hash = path.substring(path.lastIndexOf('/') + 1);
+            Path file = findSkinFile(hash);
+            if (file == null) throw new IllegalStateException("skin file not found");
+            NativeImage image;
+            try (InputStream in = Files.newInputStream(file)) {
+                image = NativeImage.read(in);
+            }
+            try {
+                if (image.getWidth() < 64 || image.getHeight() < 16) throw new IllegalStateException("skin too small");
+                ByteBuffer buffer = ByteBuffer.allocate(8 * 8 * 4);
+                for (int dy = 0; dy < 8; dy++) {
+                    for (int dx = 0; dx < 8; dx++) {
+                        int base = image.getPixel(8 + dx, 8 + dy);
+                        int hat = image.getPixel(40 + dx, 8 + dy);
+                        int px = (hat >>> 24) != 0 ? hat : base;
+                        buffer.put((byte) (px & 0xFF));
+                        buffer.put((byte) ((px >> 8) & 0xFF));
+                        buffer.put((byte) ((px >> 16) & 0xFF));
+                        buffer.put((byte) (px >>> 24));
+                    }
+                }
+                buffer.flip();
+                vg.createOrUpdateTextureRGBA(key, 8, 8, buffer);
+            } finally {
+                image.close();
+            }
+            HEAD_UPLOADED.add(key);
+            return key;
+        } catch (Exception ignored) {
+            HEAD_FAILED_AT.put(key, System.currentTimeMillis());
+            return null;
+        }
+    }
+
+    private static Object readField(Object target, String name) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
+    }
+
+    private Path findSkinFile(String hash) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || hash.isEmpty()) return null;
+        // Preferred: the SkinManager's own cache root (assets/skins on disk).
+        try {
+            Object skinManager = readField(mc, "skinManager");
+            Object cache = readField(skinManager, "skinTextures");
+            Path root = (Path) readField(cache, "root");
+            if (hash.length() >= 2) {
+                Path direct = root.resolve(hash.substring(0, 2)).resolve(hash);
+                if (Files.isRegularFile(direct)) return direct;
+            }
+            try (Stream<Path> stream = Files.walk(root, 3)) {
+                Path found = stream.filter(Files::isRegularFile)
+                        .filter(p -> {
+                            String name = p.getFileName().toString();
+                            return name.equals(hash) || name.equals(hash + ".png") || name.startsWith(hash);
+                        })
+                        .findFirst().orElse(null);
+                if (found != null) return found;
+            }
+        } catch (Exception ignored) {
+        }
+        // Fallbacks: well-known cache locations.
+        Path base = mc.gameDirectory.toPath();
+        Path[] roots = {
+                base.resolve("assets").resolve("skins"),
+                base.resolve("skin"), base.resolve("skins"), base.resolve("textures")
+        };
+        for (Path root : roots) {
+            if (!Files.isDirectory(root)) continue;
+            try {
+                if (hash.length() >= 2) {
+                    Path direct = root.resolve(hash.substring(0, 2)).resolve(hash);
+                    if (Files.isRegularFile(direct)) return direct;
+                }
+                try (Stream<Path> stream = Files.walk(root, 3)) {
+                    Path found = stream.filter(Files::isRegularFile)
+                            .filter(p -> {
+                                String name = p.getFileName().toString();
+                                return name.equals(hash) || name.equals(hash + ".png") || name.startsWith(hash);
+                            })
+                            .findFirst().orElse(null);
+                    if (found != null) return found;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
 
     private record Row(float x, float y, float width, float height) implements WsaTheme.ConnectedGlassRect {}
 }

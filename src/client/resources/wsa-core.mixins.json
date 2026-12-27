@@ -137,7 +137,6 @@
     "TextureManagerMixin",
     "TextureTransformMixin",
     "TimerMixin",
-    "TitleScreenMixin",
     "ToastInstanceMixin",
     "ToastManagerAccessor",
     "ToastManagerMixin",

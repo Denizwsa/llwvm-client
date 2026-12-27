@@ -242,7 +242,13 @@ public final class VulkanUiEffects {
     }
 
     private static GpuBufferSlice upload(CommandEncoder encoder, GpuDevice device, ByteBuffer data, int bytes) {
-        return encoder.transientMemory().uploadGpu(MemoryUtil.memByteBuffer(MemoryUtil.memAddress(data), bytes), alignment(device), GpuBuffer.USAGE_UNIFORM);
+        if (data.isDirect() && MemoryUtil.memAddress(data) > 0xFFFFL)
+            return encoder.transientMemory().uploadGpu(MemoryUtil.memByteBuffer(MemoryUtil.memAddress(data), bytes), alignment(device), GpuBuffer.USAGE_UNIFORM);
+        ByteBuffer view = data.duplicate();
+        view.clear();
+        if (view.remaining() > bytes)
+            view.limit(bytes);
+        return encoder.transientMemory().uploadGpu(view, alignment(device), GpuBuffer.USAGE_UNIFORM);
     }
 
     public static void drawEffects(float frameWidth, float frameHeight,
@@ -549,6 +555,8 @@ public final class VulkanUiEffects {
 
         resetDrawBounds();
         long instanceBase = MemoryUtil.memAddress(instances);
+        if (instanceBase <= 0xFFFFL)
+            return;
         for (int index = 0; index < instanceCount; index++) {
             long rect = instanceBase + (long) index * GLYPH_INSTANCE_BYTES;
             float x = MemoryUtil.memGetFloat(rect);

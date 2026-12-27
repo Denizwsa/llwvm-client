@@ -18,4 +18,5 @@ public class NVGFonts {
     public static NVGFont INTER_MEDIUM = new NVGFont("inter-medium", "/assets/llwvm/fonts/Inter-Medium.ttf");
     public static NVGFont INTER_SEMIBOLD = new NVGFont("inter-semibold", "/assets/llwvm/fonts/Inter-SemiBold.ttf");
     public static NVGFont INTER_BOLD = new NVGFont("inter-bold", "/assets/llwvm/fonts/Inter-Bold.ttf");
+    public static NVGFont LLWVM_DISPLAY = new NVGFont("llwvm-display", "/assets/llwvm/fonts/LlwvmDisplay.ttf");
 }

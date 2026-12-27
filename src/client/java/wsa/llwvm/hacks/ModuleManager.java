@@ -325,7 +325,8 @@ public class ModuleManager implements EventListener {
             return;
         } else if (event.key == Keys.KEY_ESCAPE && event.action == Keys.PRESS) {
             if (mc.gui.screen() instanceof gg.llwvm.gui.ClickGui) {
-                gg.llwvm.LlwvmClient.toggleGui();
+                // ClickGui closes itself on the next tick (deferred), so vanilla
+                // does not also open the pause menu for this ESC press.
                 return;
             }
             if (!isDebugRendering)
