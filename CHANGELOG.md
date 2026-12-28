@@ -12,10 +12,12 @@ This project is in **alpha** — formats and features may change without notice.
 - Favorite modules: middle-click a module row to pin it; favorites sort to
   the top of their column and persist in `llwvm/ui.json`
 - Fuzzy module search in the ClickGUI
-- KillAura "Grim" full autoblock mode: block held between attacks using
-  GrimAC PacketOrderJ/M/Post-legal ordering (interact -> use), released
-  right before each attack and immediately re-blocked after it, so hits
-  and swings never happen "while using" (MultiActionsA/E-safe)
+- KillAura "Grim" full autoblock mode: block held between attacks and
+  through the hit (1.8-full style) using GrimAC PacketOrderJ/M/Post-legal
+  ordering (interact -> use), refreshed after every attack. Sword blocks
+  do not trigger GrimAC MultiActionsA/E: GrimAC's ItemBehaviour.canUse
+  rejects swords on modern clients, so its slowed-by-using state (which
+  those checks require) is never set
 - Timer "Grim Negative" mode: spends only part of GrimAC NegativeTimer's
   1200ms clock-drift allowance slowing ticks in the knockback window,
   budget refills on near-still movement (mirrors GrimAC's own reset)

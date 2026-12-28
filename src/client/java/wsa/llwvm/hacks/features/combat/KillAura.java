@@ -1533,9 +1533,12 @@ public class KillAura extends Module {
             case "spoof":
             case "delayed":
             case "post attack":
-            case "grim":
             case "1.8":
                 releaseAutoBlock();
+                break;
+
+            case "grim":
+                // Full autoblock: block stays held through the hit.
                 break;
 
             case "1.8 full":
@@ -1571,12 +1574,18 @@ public class KillAura extends Module {
         };
     }
 
-    // GrimAC full autoblock, built from PacketOrderJ/M + Post + MultiActionsA/E:
+    // GrimAC full autoblock, built from PacketOrderJ/M + Post:
     // USE_ITEM is only legal in a tick after a non-attack INTERACT, and all
     // action packets must precede the tick's flying packet. The block is
-    // HELD between attacks; finishAutoBlock releases it right before the
-    // attack (so the hit and swing never happen "while using"), and
-    // finishAttackCycle immediately re-blocks with this same sequence.
+    // HELD between attacks AND through the hit (1.8-full style);
+    // finishAttackCycle refreshes it with this sequence after each attack.
+    // Why this does not flag MultiActionsA/E: GrimAC only sets its
+    // slowed-by-using state when the used item passes ItemBehaviour.canUse,
+    // and swords fail that check on modern clients/servers (no CONSUMABLE
+    // or BLOCKS_ATTACKS component), so attacking/swinging while
+    // sword-blocking is never seen as "while using". (LegacyItem only
+    // counts swords as usable for <=1.8 clients, or modern clients on
+    // pre-1.9 servers through ViaVersion.)
     private void sendGrimAutoBlock(Entity target, float yaw, float pitch) {
         if (target == null || mc.player == null) return;
         syncSelectedSlot();
