@@ -26,7 +26,7 @@ public class LongJump extends Module {
     @Setting
     private final ListValue longJumpMode = new ListValue(
             "Long Jump Mode",
-            new String[]{"Matrix", "Grim"},
+            new String[]{"Matrix", "Grim", "OldGrim"},
             "Matrix"
     );
 
@@ -42,6 +42,7 @@ public class LongJump extends Module {
     private boolean matrix2Airborne;
     private int grimTicks;
     private double grimAdvantage;
+    private int oldGrimTicks;
 
     public LongJump() {
         super("Long Jump", ModuleCategory.Movement, Keys.KEY_UNKNOWN, false, true);
@@ -58,6 +59,15 @@ public class LongJump extends Module {
             grimTicks = 0;
             grimAdvantage = 0.0;
         }
+
+        if (longJumpMode.get().equalsIgnoreCase("oldgrim")) {
+            oldGrimTicks = 0;
+
+            if (mc.player != null && MovementUtil.fallTicks >= 2) {
+                for (int i = 0; i < 20; i++)
+                    PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(false, mc.player.horizontalCollision));
+            }
+        }
     }
 
     @Override
@@ -67,6 +77,7 @@ public class LongJump extends Module {
         start = false;
         grimTicks = 0;
         grimAdvantage = 0.0;
+        oldGrimTicks = 0;
         TimerUtil.reset();
     }
 
@@ -106,6 +117,25 @@ public class LongJump extends Module {
                 }
                 break;
             }
+
+            case "oldgrim":
+                oldGrimTicks++;
+
+                if (mc.player.onGround())
+                    mc.player.input.makeJump();
+
+                int oldAirTicks = MovementUtil.fallTicks;
+                if (oldAirTicks == 1) {
+                    PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(true, mc.player.horizontalCollision));
+                    PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(false, mc.player.horizontalCollision));
+                } else if (oldAirTicks == 2) {
+                    for (int i = 0; i < 10; i++)
+                        PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(false, mc.player.horizontalCollision));
+                } else if (oldGrimTicks == 2) {
+                    for (int i = 0; i < 4; i++)
+                        PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(false, mc.player.horizontalCollision));
+                }
+                break;
 
             case "matrix":
                 if (!mc.player.isSprinting()) {
@@ -148,6 +178,19 @@ public class LongJump extends Module {
     @Override
     public void onMotion(MotionEvent event) {
         switch (longJumpMode.get().toLowerCase()) {
+            case "oldgrim":
+                event.pitch += (float) (Math.random() * 0.5);
+
+                int oldAirTicks = MovementUtil.fallTicks;
+                if (oldGrimTicks > 4)
+                    TimerUtil.timerSpeed = 1.0F;
+                else if (oldGrimTicks > 2)
+                    TimerUtil.timerSpeed = 1.0F;
+                else if (oldAirTicks == 1)
+                    TimerUtil.timerSpeed = 0.8F;
+                else if (oldAirTicks > 2)
+                    TimerUtil.timerSpeed = 2.0F;
+                break;
 
             case "matrix":
                 if (matrix2Started && mc.player != null && mc.player.fallDistance > 0.1F)
@@ -162,6 +205,8 @@ public class LongJump extends Module {
 
         Packet<?> packet = event.packet;
 
+        if (longJumpMode.get().equalsIgnoreCase("oldgrim") && packet instanceof ServerboundMovePlayerPacket && oldGrimTicks >= 2 && MovementUtil.fallTicks >= 1)
+            event.cancel();
     }
 
     @Override
@@ -172,6 +217,7 @@ public class LongJump extends Module {
 
         switch (longJumpMode.get().toLowerCase()) {
             case "grim":
+            case "oldgrim":
                 if (packet instanceof ClientboundSetEntityMotionPacket(int id1, Vec3 movement) && id1 == mc.player.getId()) {
                     if (movement.y / 8000.0 < 0.0)
                         setState(false);

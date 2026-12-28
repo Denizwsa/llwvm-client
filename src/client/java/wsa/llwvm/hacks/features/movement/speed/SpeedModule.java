@@ -22,12 +22,15 @@ public class SpeedModule extends Module {
     @Setting
     private static final ListValue speedMode = new ListValue(
             "Speed Mode",
-            new String[]{"Vanilla", "Smooth Vanilla", "Hypixel NCP Hop", "Modern MMC", "5b5t", "Boost", "Flag Boost", "NCP", "Watchdog Legacy","Verus", "Vulcan", "Vulcan Old", "Miniblox", "Grim"},
+            new String[]{"Vanilla", "Smooth Vanilla", "Hypixel NCP Hop", "Modern MMC", "5b5t", "Boost", "Flag Boost", "NCP", "Watchdog Legacy","Verus", "Vulcan", "Vulcan Old", "Miniblox", "Grim", "Rise"},
             "Vanilla"
     );
 
     @Setting
     public static final BooleanValue disableBobbing = new BooleanValue("Disable Bobbing", false);
+
+    @Setting
+    public static final FloatValue riseBps = new FloatValue("Rise BPS", 10f, 5f, 15f, "bps", () -> speedMode.get().equalsIgnoreCase("rise"));
 
     public static boolean shouldDisableBobbing() {
         return disableBobbing.get() && ModuleManager.getModuleState(SpeedModule.class);
@@ -92,6 +95,8 @@ public class SpeedModule extends Module {
             if (mc.player != null)
                 MovementUtil.stopMoving();
             TimerUtil.reset();
+        } else if (speedModeManager.currentMode instanceof RiseSpeed) {
+            RiseSpeed.reset();
         }
 
         if (mc.player != null) {
