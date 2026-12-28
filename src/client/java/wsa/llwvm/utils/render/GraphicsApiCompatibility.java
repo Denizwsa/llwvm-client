@@ -742,7 +742,21 @@ public final class GraphicsApiCompatibility {
     }
 
     private static void createOffscreenContext() {
-        if (!SDLVideo.SDL_GL_LoadLibrary(((SharedLibrary) GL.getFunctionProvider()).getPath()))
+        String providerPath = null;
+        try {
+            providerPath = ((SharedLibrary) GL.getFunctionProvider()).getPath();
+        } catch (Throwable ignored) {
+        }
+        boolean loaded = false;
+        for (String candidate : new String[]{providerPath, "libGL.so.1", "libGLdispatch.so.0"}) {
+            if (candidate == null || candidate.isBlank())
+                continue;
+            if (SDLVideo.SDL_GL_LoadLibrary(candidate)) {
+                loaded = true;
+                break;
+            }
+        }
+        if (!loaded)
             throw new IllegalStateException("Could not load OpenGL for the Krs compatibility context: " + SDLError.SDL_GetError());
         offscreenLibraryLoaded = true;
 
