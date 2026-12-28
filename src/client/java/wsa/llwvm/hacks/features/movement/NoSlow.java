@@ -127,6 +127,14 @@ public class NoSlow extends Module {
         }
 
         grimSlowdownCancelled = false;
+        if (KillAura.isServerBlocking()) {
+            // Sword block held by packet autoblock: GrimAC's canUse rejects
+            // swords on modern clients, so it never predicts item-use
+            // slowdown for them. Keep the client unsowed the whole time the
+            // block is held - no packets, no slot changes.
+            grimSlowdownCancelled = true;
+            return;
+        }
         if (!eligible && !player.isUsingItem())
             return;
 
@@ -324,7 +332,7 @@ public class NoSlow extends Module {
             return false;
 
         if (mode.get().equalsIgnoreCase("grim"))
-            return grimSlowdownCancelled && player.isUsingItem();
+            return grimSlowdownCancelled && (player.isUsingItem() || KillAura.isServerBlocking());
 
         ItemUseAnimation animation = currentUseAnimation(player);
         if (animation == null)

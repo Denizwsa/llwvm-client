@@ -12,6 +12,9 @@ This project is in **alpha** — formats and features may change without notice.
 - Favorite modules: middle-click a module row to pin it; favorites sort to
   the top of their column and persist in `llwvm/ui.json`
 - Fuzzy module search in the ClickGUI
+- NoSlow Grim sword-bypass: while KillAura holds a sword block, client
+  item-use slowdown is fully cancelled (no packets, no slot changes);
+  GrimAC never expects slowdown for swords on modern clients anyway
 - NoSlow "Flicker" Grim mode: per-tick use + RELEASE_USE_ITEM before the
   flying packet clears GrimAC's slowed-by-using state, so its prediction
   expects full speed (shield only; bow/drink use would be cancelled)
