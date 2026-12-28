@@ -6,6 +6,12 @@ This project is in **alpha** — formats and features may change without notice.
 ## [Unreleased]
 
 ### Added
+- Proxy Manager (title-screen button next to Alt Manager): add, edit and
+  remove SOCKS5 / SOCKS4 / HTTP proxies with optional authentication, paste
+  proxy URLs, switch the active route on/off, and test a proxy or all proxies
+  against a configurable `host:port` target (latency or failure reason).
+  Game connections and server-list pings tunnel through the active proxy;
+  entries and settings persist in `llwvm/proxies.json`
 - Online configs tab in the ClickGUI (list, download and load community configs)
 - Config preview in the Online tab: shows last-updated date and module count
   for already-downloaded configs

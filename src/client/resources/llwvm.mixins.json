@@ -3,9 +3,11 @@
   "package": "gg.llwvm.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "ConnectionMixin",
     "HudMixin",
     "MouseHandlerMixin",
     "TitleScreenMixin",
+    "accessor.ConnectionAccessor",
     "accessor.ScreenAccessor",
     "accessor.MinecraftAccessor"
   ],

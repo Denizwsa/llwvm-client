@@ -36,6 +36,10 @@ breaks, that's expected alpha behaviour — please report it with logs.
   Performance toggle
 - **Alt Manager** — manage multiple accounts: Microsoft device-code login,
   session/cookie import, pasted access tokens with expiry checks
+- **Proxy Manager** — SOCKS5 / SOCKS4 / HTTP proxy list with optional auth,
+  active-route toggle, live `host:port` connectivity tests and persistence in
+  `llwvm/proxies.json`; outbound game connections and server pings tunnel
+  through the selected proxy
 - **Vulkan rendering path** — custom NanoVG Vulkan renderer with an OpenGL
   compatibility fallback (now the vanilla backend in 26.4)
 
