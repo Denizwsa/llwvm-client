@@ -4,6 +4,7 @@ import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.hacks.ModuleManager;
 import wsa.llwvm.hacks.features.dev.DevFeatures;
+import wsa.llwvm.hacks.features.player.OpSec;
 import wsa.llwvm.utils.input.Keys;
 import wsa.llwvm.utils.value.BooleanValue;
 import wsa.llwvm.mixin.oringo.IEntityRenderState;
@@ -79,7 +80,8 @@ public class Chams extends Module {
     }
 
     public static boolean isVisibleThroughWalls(Entity entity, Frustum frustum, double camX, double camY, double camZ, float partialTicks) {
-        return ModuleManager.getModuleState(Chams.class)
+        return !OpSec.isActive()
+                && ModuleManager.getModuleState(Chams.class)
                 && isTarget(entity)
                 && !DevFeatures.shouldHideEntity(entity)
                 && entity.shouldRender(camX, camY, camZ)
@@ -87,7 +89,7 @@ public class Chams extends Module {
     }
 
     public static void extractHiddenChests(ClientLevel level, BlockEntityRenderDispatcher dispatcher, Vec3 camera, Frustum frustum, float partialTicks, LevelRenderState output) {
-        if (!ModuleManager.getModuleState(Chams.class) || !chests.get())
+        if (OpSec.isActive() || !ModuleManager.getModuleState(Chams.class) || !chests.get())
             return;
 
         EXTRACTED_CHESTS.clear();
@@ -121,7 +123,7 @@ public class Chams extends Module {
 
     public static void prepareFrame(LevelRenderState levelState) {
         SCALES.clear();
-        if (!ModuleManager.getModuleState(Chams.class))
+        if (OpSec.isActive() || !ModuleManager.getModuleState(Chams.class))
             return;
 
         Vec3 camera = levelState.cameraRenderState.pos;
@@ -162,6 +164,8 @@ public class Chams extends Module {
     }
 
     public static float depthScale(Object state) {
+        if (OpSec.isActive())
+            return 1.0f;
         Float scale = SCALES.get(state);
         return scale == null ? 1.0f : scale;
     }

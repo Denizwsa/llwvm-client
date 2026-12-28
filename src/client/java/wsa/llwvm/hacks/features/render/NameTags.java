@@ -9,6 +9,7 @@ import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.hacks.ModuleManager;
 import wsa.llwvm.hacks.features.player.Freecam;
+import wsa.llwvm.hacks.features.player.OpSec;
 import wsa.llwvm.hacks.features.player.MurdererDetector;
 import wsa.llwvm.utils.entity.StreamConverter;
 import wsa.llwvm.utils.nanovg.NVGFonts;
@@ -93,6 +94,10 @@ public class NameTags extends Module {
 
     @Override
     public void onRenderHud(RenderHudEvent event) {
+        if (OpSec.isActive()) {
+            data.clear();
+            return;
+        }
         if (mc.player == null || mc.level == null) return;
         if (!RenderUtil.shouldRenderWorldHudOverlays()) {
             data.clear();
@@ -297,7 +302,7 @@ public class NameTags extends Module {
 
     @Override
     public void onRender3D(Render3DEvent event) {
-        if (mc.player == null || !RenderUtil.shouldRenderWorldHudOverlays()) {
+        if (OpSec.isActive() || mc.player == null || !RenderUtil.shouldRenderWorldHudOverlays()) {
             data.clear();
             nearestData.clear();
             return;

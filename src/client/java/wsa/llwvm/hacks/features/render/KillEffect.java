@@ -8,6 +8,7 @@ import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.hacks.ModuleManager;
 import wsa.llwvm.hacks.features.combat.KillAura;
+import wsa.llwvm.hacks.features.player.OpSec;
 import wsa.llwvm.utils.math.TimerUtil;
 import wsa.llwvm.utils.value.BooleanValue;
 import wsa.llwvm.mixin.injector.LivingEntityAccessor;
@@ -70,7 +71,7 @@ public class KillEffect extends Module {
 
     @Override
     public void onAttack(AttackEvent event) {
-        if (mc.player == null || mc.level == null) return;
+        if (OpSec.isActive() || mc.player == null || mc.level == null) return;
 
         Entity entity = event.entity;
         if (!(entity instanceof LivingEntity livingEntity) || entity == mc.player) return;
@@ -165,6 +166,7 @@ public class KillEffect extends Module {
     }
 
     private void onKilled(Vec3 position) {
+        if (OpSec.isActive()) return;
         if (lightning.get())
             spawnLightning(position);
 

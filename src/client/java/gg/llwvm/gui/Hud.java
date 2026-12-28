@@ -1,6 +1,5 @@
 package gg.llwvm.gui;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import gg.llwvm.LlwvmClient;
 import gg.llwvm.bridge.WsaBridge;
 import gg.llwvm.core.ConfigManager;
@@ -8,24 +7,19 @@ import gg.llwvm.core.Setting;
 import gg.llwvm.core.event.Events;
 import gg.llwvm.core.event.Subscribe;
 import java.awt.Color;
+import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Field;
-import java.nio.ByteBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Stream;
+import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.client.player.AbstractClientPlayer;
 import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
 import wsa.llwvm.Client;
@@ -33,6 +27,7 @@ import wsa.llwvm.hacks.ModuleManager;
 import wsa.llwvm.hacks.features.combat.KillAura;
 import wsa.llwvm.hacks.features.render.Performance;
 import wsa.llwvm.utils.nanovg.NVGFonts;
+import wsa.llwvm.utils.entity.StreamConverter;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderUtil;
 import wsa.llwvm.utils.render.WsaTheme;
@@ -125,8 +120,11 @@ public final class Hud {
             while (TOASTS.size() > 5) TOASTS.remove(TOASTS.size() - 1);
         }
     }
-    private static final Set<String> HEAD_UPLOADED = new HashSet<>();
-    private static final java.util.Map<String, Long> HEAD_FAILED_AT = new HashMap<>();
+    private static final Map<UUID, Long> HEAD_FAILED_AT = new HashMap<>();
+    private static UUID headRequestId;
+    private static long headRequestGeneration;
+    private static boolean headRequestPending;
+    private static InputStream headPendingStream;
     private static String dragging;
     private static String resizing;
     private static double dragOffsetX;
@@ -139,6 +137,23 @@ public final class Hud {
     private static float dispY;
     private static float appear;
     private static long lastTargetNanos;
+    private static float lastTargetHealth = -1f;
+    private static int lastTargetHurtTime;
+    private static long damageFlashStartNanos;
+    private static long lastParticleNanos;
+    private static final float DAMAGE_FLASH_SECONDS = 0.45f;
+    private static final List<HudParticle> PARTICLES = new ArrayList<>();
+
+    private static final class HudParticle {
+        float x;
+        float y;
+        float vx;
+        float vy;
+        float size;
+        float age;
+        float life;
+        boolean accent;
+    }
 
     public Hud() { LlwvmClient.BUS.subscribeAll(this); }
 
@@ -146,6 +161,7 @@ public final class Hud {
     public static boolean isPrimary() { return HUD_ENABLED.get(); }
 
     public static boolean isStyleEnabled(String key) {
+        if (wsa.llwvm.hacks.features.player.OpSec.isActive()) return false;
         return switch (key) {
             case "Scoreboard" -> STYLE_SCOREBOARD.get();
             case "Chat" -> STYLE_CHAT.get();
@@ -278,7 +294,7 @@ public final class Hud {
 
     @Subscribe(priority = 0)
     public void onRenderOverlay(Events.RenderOverlayEvent event) {
-        if (!HUD_ENABLED.get()) return;
+        if (!HUD_ENABLED.get() || wsa.llwvm.hacks.features.player.OpSec.isActive()) return;
         if (Client.nanoVgManager == null) return;
         if (Minecraft.getInstance().gui.screen() != null && !isEditorActive()) return;
         Client.nanoVgManager.load(this::render);
@@ -368,17 +384,24 @@ public final class Hud {
         }
     }
 
-    /** One blur+glass panel; flat (no effects) while the Performance module is on. */
+    /** One liquid-glass panel; flat translucent fallback while the Performance module is on. */
     private static void glassPanel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
+        if (w <= 0f || h <= 0f || alpha <= 0) return;
         if (effectsEnabled()) {
             try {
                 vg.beginEffectBatch();
-                vg.blurRoundedRectangle(x, y, w, h, radius, 9f, 0.7f);
+                WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, Math.clamp(alpha / 255f, 0f, 1f));
                 vg.flushEffectBatch();
             } catch (Exception ignored) {
             }
         }
-        vg.roundedRectangle(x, y, w, h, radius, Theme.panel(alpha));
+        int fillAlpha = (int) (alpha * 0.68f);
+        vg.roundedRectangle(x, y, w, h, radius,
+                vg.linearGradient(x, y, w, h, Math.max(1f, h),
+                        Theme.panel(Math.min(255, fillAlpha + 14)),
+                        Theme.panel(Math.max(0, fillAlpha - 12)),
+                        org.nvgu.util.LinearGradientDirection.TOP_TO_BOTTOM));
+        WsaTheme.topHighlight(vg, x + 1f, y + 0.5f, w - 2f, ACCENT, (int) (alpha * 0.22f));
         vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
                 Theme.line(Math.min(255, alpha + 15)),
                 org.nvgu.util.Border.INSIDE);
@@ -515,57 +538,59 @@ public final class Hud {
             if (m.tempEnabled && m.showOnArray) active.add(m);
         }
         if (active.isEmpty()) return;
-        active.sort(Comparator.comparingInt((wsa.llwvm.hacks.Module m) -> m.moduleName.length()).reversed());
         float scale = ARRAY_SCALE.getFloat();
         float font = 11.5f * scale;
+        float tagFont = 10f * scale;
         float rowH = 17f * scale;
         float right = screenW - ARRAY_X.getFloat();
-        float y = ARRAY_Y.getFloat();
-        List<Row> rows = new ArrayList<>();
-        float maxW = 0f;
-        for (int i = 0; i < active.size(); i++) {
-            wsa.llwvm.hacks.Module m = active.get(i);
+        float startY = ARRAY_Y.getFloat();
+        List<ArrayRow> entries = new ArrayList<>(active.size());
+        for (wsa.llwvm.hacks.Module m : active) {
             float nameW = vg.textWidth(m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(), font);
             String tag = m.tag();
-            float tagW = (tag != null && !tag.isBlank())
-                    ? 6f * scale + vg.textWidth(tag, NVGFonts.INTER_MEDIUM.getIdentifier(), 10f * scale) : 0f;
-            float rowW = nameW + tagW + 20f * scale;
-            maxW = Math.max(maxW, rowW);
-            rows.add(new Row(right - rowW, y + i * rowH, rowW, rowH - 2f));
+            boolean hasTag = tag != null && !tag.isBlank();
+            float tagW = hasTag ? 6f * scale + vg.textWidth(tag, NVGFonts.INTER_MEDIUM.getIdentifier(), tagFont) : 0f;
+            entries.add(new ArrayRow(m, hasTag ? tag : null, nameW + tagW + 20f * scale, nameW, tagW));
+        }
+        // Longest rendered label on top, shortest at the bottom; stable by name.
+        entries.sort(Comparator.comparingDouble(ArrayRow::rowW).reversed()
+                .thenComparing(e -> e.module().moduleName, String.CASE_INSENSITIVE_ORDER));
+        List<Row> rows = new ArrayList<>(entries.size());
+        float maxW = 0f;
+        for (int i = 0; i < entries.size(); i++) {
+            ArrayRow e = entries.get(i);
+            maxW = Math.max(maxW, e.rowW());
+            // Contiguous rows: no vertical gaps, so corners merge into one stepped block.
+            rows.add(new Row(right - e.rowW(), startY + i * rowH, e.rowW(), rowH));
         }
         float totalH = rows.size() * rowH;
         float boxX = right - maxW;
-        // One blur layer behind the whole connected block.
         if (effectsEnabled()) {
             try {
                 vg.beginEffectBatch();
-                vg.blurRoundedRectangle(boxX, y, maxW, totalH, 10f, 9f, 0.7f);
+                WsaTheme.renderConnectedEffects(vg, rows, WsaTheme.R_HUD_SAFE, 0.9f);
                 vg.flushEffectBatch();
             } catch (Exception ignored) {
             }
         }
-        // Connected stepped body (1.21.11 style), in our flat/brass styling.
-        WsaTheme.renderConnected(vg, rows, WsaTheme.R_HUD_SAFE, 0.82f);
+        WsaTheme.renderConnected(vg, rows, WsaTheme.R_HUD_SAFE, 0.9f);
         for (int i = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
-            wsa.llwvm.hacks.Module m = active.get(i);
-            vg.roundedRectangle(r.x() + r.width() - 3.5f * scale, r.y() + 3f * scale, 2f,
-                    r.height() - 6f * scale, 1f, ACCENT);
-            float nameW = vg.textWidth(m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(), font);
-            String tag = m.tag();
-            float tagW = (tag != null && !tag.isBlank())
-                    ? 6f * scale + vg.textWidth(tag, NVGFonts.INTER_MEDIUM.getIdentifier(), 10f * scale) : 0f;
-            float nameX = right - 10f * scale - nameW - tagW;
-            WsaTheme.text(vg, m.moduleName, nameX, r.y() + r.height() / 2f,
+            ArrayRow e = entries.get(i);
+            float centerY = r.y() + r.height() / 2f;
+            vg.roundedRectangle(r.x() + r.width() - 3.5f * scale, r.y() + 3.5f * scale, 2f,
+                    r.height() - 7f * scale, 1f, ACCENT);
+            float nameX = right - 10f * scale - e.nameW() - e.tagW();
+            WsaTheme.text(vg, e.module().moduleName, nameX, centerY,
                     TEXT, 240, font, false, Alignment.LEFT_MIDDLE);
-            if (tagW > 0f) {
-                WsaTheme.text(vg, tag, nameX + nameW + 6f * scale,
-                        r.y() + r.height() / 2f, MUTED, 200, 10f * scale, false, Alignment.LEFT_MIDDLE);
+            if (e.tag() != null) {
+                WsaTheme.text(vg, e.tag(), nameX + e.nameW() + 6f * scale, centerY,
+                        MUTED, 200, tagFont, false, Alignment.LEFT_MIDDLE);
             }
         }
-        WsaTheme.text(vg, active.size() + " ACTIVE", right - 6f, y + totalH + 2f,
+        WsaTheme.text(vg, active.size() + " ACTIVE", right - 6f, startY + totalH + 2f,
                 MUTED, 200, 9.5f * scale, true, Alignment.RIGHT_TOP);
-        RECTS.put("array", new float[]{boxX, y, maxW, totalH});
+        RECTS.put("array", new float[]{boxX, startY, maxW, totalH});
     }
 
     private void drawInfo(NVGU vg, float screenW) {
@@ -605,7 +630,7 @@ public final class Hud {
         RECTS.put("info", new float[]{x, y, width, h});
     }
 
-    /** Follows KillAura's target smoothly beside its head, with blur and skin face. */
+    /** Follows KillAura's target beside the player, with glass, face skin and hit feedback. */
     private void drawTargetHud(NVGU vg) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
@@ -617,41 +642,59 @@ public final class Hud {
             target = p;
         }
         if (!(target instanceof net.minecraft.world.entity.player.Player player) || !player.isAlive()) {
-            lastTargetId = null;
-            appear = 0f;
+            clearTargetState();
             return;
         }
 
         float scale = TARGET_SCALE.getFloat();
         float w = 198f * scale;
         float h = 56f * scale;
+        float radius = 8f * scale;
         boolean editor = isEditorActive();
         long now = System.nanoTime();
         float dt = lastTargetNanos == 0 ? 0.016f
                 : Math.clamp((now - lastTargetNanos) / 1_000_000_000f, 0f, 0.05f);
         lastTargetNanos = now;
 
+        float screenW = NanoVGManager.getScaledScreenWidth();
+        float screenH = NanoVGManager.getScaledScreenHeight();
         float desiredX = TARGET_X.getFloat();
         float desiredY = TARGET_Y.getFloat();
         if (!editor) {
             float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
             var pos = player.getPosition(partial);
             float[] screen = new float[3];
-            if (RenderUtil.INSTANCE.renderedWorldToScreen(
-                    pos.x, pos.y + player.getBbHeight() + 0.35, pos.z, screen)) {
-                desiredX = NanoVGManager.fromFramebufferX(screen[0]) + 18f * scale;
-                desiredY = NanoVGManager.fromFramebufferY(screen[1]) - h - 8f;
+            if (!RenderUtil.INSTANCE.renderedWorldToScreen(
+                    pos.x, pos.y + player.getBbHeight() * 0.55, pos.z, screen)) {
+                clearTargetState();
+                return;
             }
-            desiredX = Math.clamp(desiredX, 8f, NanoVGManager.getScaledScreenWidth() - w - 8f);
-            desiredY = Math.clamp(desiredY, 8f, NanoVGManager.getScaledScreenHeight() - h - 8f);
+            float sx = NanoVGManager.fromFramebufferX(screen[0]);
+            float sy = NanoVGManager.fromFramebufferY(screen[1]);
+            if (sx < -96f || sx > screenW + 96f || sy < -96f || sy > screenH + 96f) {
+                clearTargetState();
+                return;
+            }
+            float sideOffset = 44f * scale;
+            // Beside the target: right normally, flipping left when the panel would clip.
+            desiredX = sx + sideOffset;
+            if (desiredX + w > screenW - 8f) desiredX = sx - sideOffset - w;
+            desiredY = sy - h * 0.5f;
+            desiredX = Math.clamp(desiredX, 8f, Math.max(8f, screenW - w - 8f));
+            desiredY = Math.clamp(desiredY, 8f, Math.max(8f, screenH - h - 8f));
         }
 
         UUID id = player.getUUID();
         if (!id.equals(lastTargetId)) {
+            resetHeadRequest();
             lastTargetId = id;
             dispX = desiredX;
             dispY = desiredY;
             appear = editor ? 1f : 0f;
+            lastTargetHealth = player.getHealth();
+            lastTargetHurtTime = player.hurtTime;
+            damageFlashStartNanos = 0L;
+            PARTICLES.clear();
         }
         if (editor) {
             dispX = desiredX;
@@ -665,7 +708,40 @@ public final class Hud {
         float x = dispX;
         float y = dispY + (1f - appear) * 8f * scale;
 
-        glassPanel(vg, x, y, w, h, 6f, (int) (205 * appear));
+        // Hit feedback: health drop or a fresh hurt-time pulse on the current target.
+        float health = player.getHealth();
+        int hurtTime = player.hurtTime;
+        boolean damaged = health < lastTargetHealth - 0.01f
+                || (hurtTime > lastTargetHurtTime && hurtTime >= 8);
+        if (!editor && damaged) {
+            damageFlashStartNanos = now;
+            lastParticleNanos = now;
+            spawnDamageParticles(x, y, w, h, scale);
+        }
+        lastTargetHealth = health;
+        lastTargetHurtTime = hurtTime;
+
+        float flash = 0f;
+        if (damageFlashStartNanos != 0L) {
+            float elapsed = (now - damageFlashStartNanos) / 1_000_000_000f;
+            if (elapsed >= DAMAGE_FLASH_SECONDS) {
+                damageFlashStartNanos = 0L;
+            } else {
+                float t = 1f - elapsed / DAMAGE_FLASH_SECONDS;
+                flash = t * t;
+            }
+        }
+        float fade = Math.clamp(appear, 0f, 1f);
+        if (flash > 0.01f) {
+            WsaTheme.glow(vg, x - 1f, y - 1f, w + 2f, h + 2f, radius, DANGER,
+                    (int) (235 * flash * fade));
+        }
+        glassPanel(vg, x, y, w, h, radius, (int) (182 * fade));
+        if (flash > 0.01f) {
+            vg.roundedRectangleBorder(x, y, w, h, radius, 1.4f,
+                    new Color(DANGER.getRed(), DANGER.getGreen(), DANGER.getBlue(),
+                            (int) (230 * flash * fade)), org.nvgu.util.Border.INSIDE);
+        }
 
         float headSize = 40f * scale;
         float headX = x + 8f * scale;
@@ -681,12 +757,12 @@ public final class Hud {
             drawFallbackHead(vg, player, headX, headY, headSize, scale);
         }
 
-        int alpha = (int) (245 * appear);
+        int alpha = (int) (245 * fade);
         float textX = headX + headSize + 10f * scale;
         WsaTheme.text(vg, player.getName().getString(), textX, y + 8f * scale,
                 TEXT, alpha, 12.5f * scale, true, Alignment.LEFT_TOP);
         WsaTheme.text(vg, String.format(Locale.ROOT, "%.0f/%.0f", player.getHealth(), player.getMaxHealth()),
-                x + w - 10f * scale, y + 9f * scale, MUTED, (int) (225 * appear), 10.5f * scale,
+                x + w - 10f * scale, y + 9f * scale, MUTED, (int) (225 * fade), 10.5f * scale,
                 false, Alignment.RIGHT_TOP);
         float barW = w - (textX - x) - 10f * scale;
         float ratio = Math.clamp(player.getHealth() / Math.max(1f, player.getMaxHealth()), 0f, 1f);
@@ -694,9 +770,86 @@ public final class Hud {
         vg.roundedRectangle(textX, y + 30f * scale, barW * ratio, 5f * scale, 2.5f * scale,
                 ratio > 0.4f ? OK : DANGER);
         WsaTheme.text(vg, String.format(Locale.ROOT, "%.1f m", mc.player.distanceTo(player)),
-                textX, y + 42f * scale, MUTED, (int) (210 * appear), 10f * scale,
+                textX, y + 42f * scale, MUTED, (int) (210 * fade), 10f * scale,
                 false, Alignment.LEFT_TOP);
-        RECTS.put("target", new float[]{dispX, dispY, w, h});
+
+        drawDamageParticles(vg, now, fade);
+        RECTS.put("target", new float[]{x, y, w, h});
+    }
+
+    private static void clearTargetState() {
+        lastTargetId = null;
+        lastTargetHealth = -1f;
+        lastTargetHurtTime = 0;
+        appear = 0f;
+        damageFlashStartNanos = 0L;
+        PARTICLES.clear();
+        resetHeadRequest();
+    }
+
+    private static void resetHeadRequest() {
+        headRequestGeneration++;
+        headRequestPending = false;
+        closeQuietly(headPendingStream);
+        headPendingStream = null;
+    }
+
+    private static void closeQuietly(InputStream stream) {
+        if (stream == null) return;
+        try {
+            stream.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static void spawnDamageParticles(float x, float y, float w, float h, float scale) {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        int count = 14 + random.nextInt(5);
+        for (int i = 0; i < count; i++) {
+            HudParticle p = new HudParticle();
+            if (random.nextFloat() < 0.55f) {
+                p.x = x + random.nextFloat() * w;
+                p.y = y + h * (0.15f + random.nextFloat() * 0.7f);
+            } else {
+                p.x = x + w * (0.1f + random.nextFloat() * 0.85f);
+                p.y = y + h * (0.1f + random.nextFloat() * 0.35f);
+            }
+            float angle = random.nextFloat() * (float) Math.PI * 2f;
+            float speed = (18f + random.nextFloat() * 52f) * scale;
+            p.vx = (float) Math.cos(angle) * speed * 0.7f;
+            p.vy = -(22f + random.nextFloat() * 58f) * scale;
+            p.size = (1.4f + random.nextFloat() * 2.6f) * scale;
+            p.life = 0.42f + random.nextFloat() * 0.32f;
+            p.accent = random.nextFloat() < 0.22f;
+            PARTICLES.add(p);
+        }
+    }
+
+    private static void drawDamageParticles(NVGU vg, long now, float fade) {
+        if (PARTICLES.isEmpty()) return;
+        if (lastParticleNanos == 0L) lastParticleNanos = now;
+        float step = Math.clamp((now - lastParticleNanos) / 1_000_000_000f, 0f, 0.05f);
+        lastParticleNanos = now;
+        if (step <= 0f) step = 0.016f;
+        for (int i = PARTICLES.size() - 1; i >= 0; i--) {
+            HudParticle p = PARTICLES.get(i);
+            p.age += step;
+            if (p.age >= p.life) {
+                PARTICLES.remove(i);
+                continue;
+            }
+            float drag = (float) Math.exp(-2.6f * step);
+            p.vx *= drag;
+            p.vy = p.vy * drag + 26f * step;
+            p.x += p.vx * step;
+            p.y += p.vy * step;
+            float t = 1f - p.age / p.life;
+            int alpha = (int) (235f * t * t * fade);
+            if (alpha <= 2) continue;
+            Color c = p.accent ? ACCENT : DANGER;
+            vg.circle(p.x, p.y, Math.max(0.5f, p.size * (0.45f + 0.55f * t)),
+                    new Color(c.getRed(), c.getGreen(), c.getBlue(), alpha));
+        }
     }
 
     private void drawFallbackHead(NVGU vg, net.minecraft.world.entity.player.Player player,
@@ -708,109 +861,52 @@ public final class Hud {
                 new Color(0x12, 0x14, 0x1C), 255, 17f * scale, true, Alignment.CENTER_MIDDLE);
     }
 
-    /** Uploads the player's 8x8 face (+hat overlay) from the cached skin PNG, once per player. */
+    /** Uploads the target's 8x8 face (+hat overlay) via the skin manager pipeline, once per player. */
     private String ensureHeadTexture(NVGU vg, net.minecraft.world.entity.player.Player player) {
-        String key = "llwvm-head-" + player.getUUID();
-        if (HEAD_UPLOADED.contains(key)) return key;
-        Long failedAt = HEAD_FAILED_AT.get(key);
-        if (failedAt != null && System.currentTimeMillis() - failedAt < 30_000L) return null;
-        HEAD_FAILED_AT.remove(key);
-        try {
-            if (!(player instanceof AbstractClientPlayer clientPlayer)) throw new IllegalStateException("not client player");
-            var skin = clientPlayer.getSkin();
-            if (skin == null || skin.body() == null) throw new IllegalStateException("no skin");
-            String path = skin.body().texturePath().getPath();
-            String hash = path.substring(path.lastIndexOf('/') + 1);
-            Path file = findSkinFile(hash);
-            if (file == null) throw new IllegalStateException("skin file not found");
-            NativeImage image;
-            try (InputStream in = Files.newInputStream(file)) {
-                image = NativeImage.read(in);
-            }
+        UUID id = player.getUUID();
+        String key = "llwvm-head-" + id.toString().toLowerCase(Locale.ROOT);
+        if (vg.hasTexture(key)) return key;
+
+        if (headPendingStream != null && id.equals(headRequestId)) {
+            InputStream stream = headPendingStream;
+            headPendingStream = null;
             try {
-                if (image.getWidth() < 64 || image.getHeight() < 16) throw new IllegalStateException("skin too small");
-                ByteBuffer buffer = ByteBuffer.allocate(8 * 8 * 4);
-                for (int dy = 0; dy < 8; dy++) {
-                    for (int dx = 0; dx < 8; dx++) {
-                        int base = image.getPixel(8 + dx, 8 + dy);
-                        int hat = image.getPixel(40 + dx, 8 + dy);
-                        int px = (hat >>> 24) != 0 ? hat : base;
-                        buffer.put((byte) (px & 0xFF));
-                        buffer.put((byte) ((px >> 8) & 0xFF));
-                        buffer.put((byte) ((px >> 16) & 0xFF));
-                        buffer.put((byte) (px >>> 24));
-                    }
-                }
-                buffer.flip();
-                vg.createOrUpdateTextureRGBA(key, 8, 8, buffer);
+                vg.createTexture(key, stream);
+            } catch (Exception ignored) {
             } finally {
-                image.close();
+                closeQuietly(stream);
             }
-            HEAD_UPLOADED.add(key);
-            return key;
-        } catch (Exception ignored) {
-            HEAD_FAILED_AT.put(key, System.currentTimeMillis());
+            if (vg.hasTexture(key)) {
+                HEAD_FAILED_AT.remove(id);
+                return key;
+            }
+            HEAD_FAILED_AT.put(id, System.currentTimeMillis());
             return null;
         }
-    }
 
-    private static Object readField(Object target, String name) throws Exception {
-        Field field = target.getClass().getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
-    }
+        Long failedAt = HEAD_FAILED_AT.get(id);
+        if (failedAt != null && System.currentTimeMillis() - failedAt < 30_000L) return null;
+        if (id.equals(headRequestId) && headRequestPending) return null;
 
-    private Path findSkinFile(String hash) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || hash.isEmpty()) return null;
-        // Preferred: the SkinManager's own cache root (assets/skins on disk).
-        try {
-            Object skinManager = readField(mc, "skinManager");
-            Object cache = readField(skinManager, "skinTextures");
-            Path root = (Path) readField(cache, "root");
-            if (hash.length() >= 2) {
-                Path direct = root.resolve(hash.substring(0, 2)).resolve(hash);
-                if (Files.isRegularFile(direct)) return direct;
+        headRequestId = id;
+        long generation = ++headRequestGeneration;
+        headRequestPending = true;
+        StreamConverter.getPlayerFaceAsInputStream(player, inputStream -> {
+            if (generation != headRequestGeneration || !id.equals(lastTargetId)) {
+                closeQuietly(inputStream);
+                return;
             }
-            try (Stream<Path> stream = Files.walk(root, 3)) {
-                Path found = stream.filter(Files::isRegularFile)
-                        .filter(p -> {
-                            String name = p.getFileName().toString();
-                            return name.equals(hash) || name.equals(hash + ".png") || name.startsWith(hash);
-                        })
-                        .findFirst().orElse(null);
-                if (found != null) return found;
+            headRequestPending = false;
+            if (inputStream == null) {
+                HEAD_FAILED_AT.put(id, System.currentTimeMillis());
+                return;
             }
-        } catch (Exception ignored) {
-        }
-        // Fallbacks: well-known cache locations.
-        Path base = mc.gameDirectory.toPath();
-        Path[] roots = {
-                base.resolve("assets").resolve("skins"),
-                base.resolve("skin"), base.resolve("skins"), base.resolve("textures")
-        };
-        for (Path root : roots) {
-            if (!Files.isDirectory(root)) continue;
-            try {
-                if (hash.length() >= 2) {
-                    Path direct = root.resolve(hash.substring(0, 2)).resolve(hash);
-                    if (Files.isRegularFile(direct)) return direct;
-                }
-                try (Stream<Path> stream = Files.walk(root, 3)) {
-                    Path found = stream.filter(Files::isRegularFile)
-                            .filter(p -> {
-                                String name = p.getFileName().toString();
-                                return name.equals(hash) || name.equals(hash + ".png") || name.startsWith(hash);
-                            })
-                            .findFirst().orElse(null);
-                    if (found != null) return found;
-                }
-            } catch (Exception ignored) {
-            }
-        }
+            closeQuietly(headPendingStream);
+            headPendingStream = inputStream;
+        });
         return null;
     }
 
-
+    private record ArrayRow(wsa.llwvm.hacks.Module module, String tag, float rowW, float nameW, float tagW) {}
     private record Row(float x, float y, float width, float height) implements WsaTheme.ConnectedGlassRect {}
 }

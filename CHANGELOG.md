@@ -49,7 +49,18 @@ This project is in **alpha** — formats and features may change without notice.
 - Favorite modules: middle-click a module row to pin it; favorites sort to
   the top of their column and persist in `llwvm/ui.json`
 - Fuzzy module search in the ClickGUI
-- Removed bundled ViaFabricPlus
+- TargetHUD: sits beside the target (flips side near screen edges), glass
+  panel, fixed skin-head uploads via the skin manager, and a red glow with
+  hit particles when the target takes damage
+- ArrayList: sorted longest rendered label to shortest, contiguous rows
+  merged into one connected glass block (no gaps or rectangular blur layer)
+- ESP render module: player boxes with dark outlines, optional blur or
+  liquid-glass box fill, health bar with scale and gradient options,
+  AntiBot filtering, self render in third person and glowing outlines
+- OpSec module (Player): hides the client HUD, vanilla HUD restyling,
+  title-screen client buttons, client chat lines, Discord RPC and visual
+  modules (ESP, NameTags, Chams, Trails, Kill Effect)
+- Restored bundled ViaFabricPlus 5.2.0 (JiJ) for older server versions
 - KillAura Grim autoblock: block refresh moved before swing/attack
   (PacketOrderB-legal), no slot packet, predicted use sequence
 - Speed Burst: duty-cycle fix (burst/recover phases, ping-scaled budget)

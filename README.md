@@ -31,9 +31,13 @@ breaks, that's expected alpha behaviour — please report it with logs.
   settings panel, keybind chips, keyboard navigation
 - **Configs** — save/load/delete local configs, plus an **Online** tab that
   lists and downloads community configs
-- **HUD** — unified ArrayList, watermark/info widgets, TargetHUD with skin
-  heads, in-game HUD editor (drag + resize), blur/glass effects with a
-  Performance toggle
+- **HUD** — unified connected-glass ArrayList sorted by width, watermark/info
+  widgets, side-anchored TargetHUD with skin heads and hit particles, in-game
+  HUD editor (drag + resize), glass effects with a Performance toggle
+- **ESP & OpSec** — player boxes, glass fills, outlined boxes and health bars
+  (AntiBot-aware, optional self outlines); OpSec mode hides the client HUD,
+  branding, Discord RPC and visual modules for streaming or screenshots
+- **ViaFabricPlus bundled** — connect to older server versions from 26.4
 - **Alt Manager** — manage multiple accounts: Microsoft device-code login,
   session/cookie import, pasted access tokens with expiry checks, recent/A-Z
   sorting and per-account proxy binding
@@ -83,6 +87,9 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk   # adjust to your JDK 25 path
 - Dev launch: `./gradlew runClient`
 - Release jar: `build/libs/llwvm-0.1.0.jar` (drop into a Fabric 26.4
   `mods/` folder with Fabric API installed)
+
+ViaFabricPlus is bundled into the jar via JiJ (jar-in-jar), so no extra
+mod downloads are needed for version switching.
 
 ## Project layout
 

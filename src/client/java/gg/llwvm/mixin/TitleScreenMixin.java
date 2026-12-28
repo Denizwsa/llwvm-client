@@ -34,6 +34,7 @@ public class TitleScreenMixin {
 
     @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"))
     private void llwvm$renderAltButton(GuiGraphicsExtractor extractor, CallbackInfo ci) {
+        if (wsa.llwvm.hacks.features.player.OpSec.isActive()) return;
         if (Client.nanoVgManager != null) Client.nanoVgManager.load(TitleScreenMixin::renderButton);
     }
 
@@ -66,6 +67,7 @@ public class TitleScreenMixin {
             at = @At("HEAD"), cancellable = true)
     private void llwvm$clickAltButton(MouseButtonEvent event, boolean doubled,
                                       CallbackInfoReturnable<Boolean> cir) {
+        if (wsa.llwvm.hacks.features.player.OpSec.isActive()) return;
         float mx = NanoVGManager.toScaledMouseX(event.x());
         float my = NanoVGManager.toScaledMouseY(event.y());
         if (my >= BY && my <= BY + BH) {

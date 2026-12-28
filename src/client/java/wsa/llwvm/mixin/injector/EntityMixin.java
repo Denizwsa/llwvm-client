@@ -149,7 +149,10 @@ public abstract class EntityMixin implements IMinecraft {
 
     @ModifyReturnValue(method = "isCurrentlyGlowing", at = @At("RETURN"))
     private boolean krs$devFeaturesGlowHook(boolean original) {
-        return DevFeatures.modifyGlowing((Entity) (Object) this, original);
+        Entity self = (Entity) (Object) this;
+        if (!original && wsa.llwvm.hacks.features.render.Esp.shouldOutline(self))
+            return true;
+        return DevFeatures.modifyGlowing(self, original);
     }
 
     @ModifyArgs(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;push(DDD)V"))
