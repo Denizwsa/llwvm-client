@@ -38,10 +38,6 @@ public class DiscordRPC extends Module {
 
     @Override
     public void onEnable() {
-        if (OpSec.isActive()) {
-            PRESENCE.shutdown();
-            return;
-        }
         this.tickBudget = 0;
         int token = ++this.generation;
         Thread init = new Thread(() -> {
@@ -57,7 +53,7 @@ public class DiscordRPC extends Module {
 
     @Override
     public void onTick(TickEvent event) {
-        if (OpSec.isActive() || !this.tempEnabled || !PRESENCE.isRunning()) {
+        if (!this.tempEnabled || !PRESENCE.isRunning()) {
             return;
         }
         if (++this.tickBudget < 20) {

@@ -4,7 +4,22 @@
   "package": "wsa.llwvm.mixin.client",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "MultiPackResourceManagerMixin"
+    "MultiPackResourceManagerMixin",
+    "OpSecAbstractChanneledNetworkAddonMixin",
+    "OpSecClientBrandRetrieverMixin",
+    "OpSecClientLanguageMixin",
+    "OpSecClientPacketListenerMixin",
+    "OpSecComponentSerializationMixin",
+    "OpSecDownloadQueueMixin",
+    "OpSecDownloadedPackSourceMixin",
+    "OpSecHttpUtilMixin",
+    "OpSecKeybindContentsMixin",
+    "OpSecKnownPacksManagerMixin",
+    "OpSecMinecraftTelemetryMixin",
+    "OpSecPacketDecoderMixin",
+    "OpSecPayloadTypeRegistryImplMixin",
+    "OpSecTelemetryMixin",
+    "OpSecTranslatableContentsMixin"
   ],
   "injectors": {
     "defaultRequire": 1

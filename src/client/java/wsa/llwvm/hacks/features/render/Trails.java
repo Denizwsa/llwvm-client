@@ -7,7 +7,6 @@ import wsa.llwvm.events.features.TickEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
-import wsa.llwvm.hacks.features.player.OpSec;
 import wsa.llwvm.utils.input.Keys;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderUtil;
@@ -111,7 +110,7 @@ public class Trails extends Module {
     @Override
     public void onRender3D(Render3DEvent event) {
         projectedCount = 0;
-        if (OpSec.isActive() || mc.player == null || mc.level == null || !hasSamples || !RenderUtil.shouldRenderWorldHudOverlays()) return;
+        if (mc.player == null || mc.level == null || !hasSamples || !RenderUtil.shouldRenderWorldHudOverlays()) return;
 
         double now = tickCounter - 1 + event.selfPartialTicks;
         double headTime = now - DELAY;
@@ -195,7 +194,7 @@ public class Trails extends Module {
 
     @Override
     public void onRenderHud(RenderHudEvent event) {
-        if (OpSec.isActive() || projectedCount < 2 || !RenderUtil.shouldRenderWorldHudOverlays()) return;
+        if (projectedCount < 2 || !RenderUtil.shouldRenderWorldHudOverlays()) return;
 
         Client.nanoVgManager.loadWorldAnchored(this::drawTrail);
     }

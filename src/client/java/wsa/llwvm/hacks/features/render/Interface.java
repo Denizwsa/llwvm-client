@@ -12,7 +12,6 @@ import wsa.llwvm.hacks.ModuleManager;
 import net.minecraft.core.Direction;
 import wsa.llwvm.utils.math.TimerUtil;
 import wsa.llwvm.hacks.features.player.Freecam;
-import wsa.llwvm.hacks.features.player.OpSec;
 import wsa.llwvm.hacks.features.exploit.disabler.DisablerModule;
 import wsa.llwvm.hacks.features.exploit.LookTP;
 import wsa.llwvm.hacks.features.exploit.Teleportation;
@@ -3257,7 +3256,6 @@ public class Interface extends Module {
 
     @Override
     public void onRenderHud(RenderHudEvent event) {
-        if (OpSec.isActive()) return;
         if (mc.player == null || mc.level == null || mc.gui.hud.isHidden()) return;
 
 
@@ -3453,11 +3451,6 @@ public class Interface extends Module {
 
     @Override
     public void onRender3D(Render3DEvent event) {
-        if (OpSec.isActive()) {
-            data.clear();
-            clearTargetHudTracking();
-            return;
-        }
         if (mc.player == null || mc.level == null || !targetHud.get()) {
             data.clear();
             clearTargetHudTracking();

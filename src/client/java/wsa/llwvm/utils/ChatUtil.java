@@ -19,7 +19,7 @@ public class ChatUtil implements IMinecraft {
     }
 
     public static void printModifiedChat(Component component) {
-        if (component == null || wsa.llwvm.hacks.features.player.OpSec.isActive())
+        if (component == null)
             return;
 
         mc.execute(() -> mc.gui.hud.getChat().addClientSystemMessage(component));

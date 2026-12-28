@@ -34,9 +34,13 @@ breaks, that's expected alpha behaviour — please report it with logs.
 - **HUD** — unified connected-glass ArrayList sorted by width, watermark/info
   widgets, side-anchored TargetHUD with skin heads and hit particles, in-game
   HUD editor (drag + resize), glass effects with a Performance toggle
-- **ESP & OpSec** — player boxes, glass fills, outlined boxes and health bars
-  (AntiBot-aware, optional self outlines); OpSec mode hides the client HUD,
-  branding, Discord RPC and visual modules for streaming or screenshots
+- **ESP** — player boxes, glass fills, outlined boxes and health bars
+  (AntiBot-aware, optional self outlines)
+- **OpSec** — anti-fingerprinting: brand spoofing, inbound/outbound mod
+  channel filtering with auto/custom whitelist, translated key/keybind probe
+  protection, resource-pack cache isolation, local pack URL blocking, server
+  pack stripping, mod shader stripping, telemetry disable and optional chat
+  signing off
 - **ViaFabricPlus bundled** — connect to older server versions from 26.4
 - **Alt Manager** — manage multiple accounts: Microsoft device-code login,
   session/cookie import, pasted access tokens with expiry checks, recent/A-Z

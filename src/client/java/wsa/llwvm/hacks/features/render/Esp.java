@@ -17,7 +17,6 @@ import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.hacks.ModuleManager;
 import wsa.llwvm.hacks.features.combat.AntiBot;
-import wsa.llwvm.hacks.features.player.OpSec;
 import wsa.llwvm.utils.input.Keys;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderUtil;
@@ -100,7 +99,7 @@ public class Esp extends Module {
     }
 
     public static boolean shouldOutline(Entity entity) {
-        if (OpSec.isActive() || !(entity instanceof Player player))
+        if (!(entity instanceof Player player))
             return false;
         Esp module = ModuleManager.getModule(Esp.class);
         if (module == null || !module.tempEnabled || !outlines.get())
@@ -113,7 +112,7 @@ public class Esp extends Module {
     @Override
     public void onRender3D(Render3DEvent event) {
         boxes.clear();
-        if (OpSec.isActive() || mc.player == null || mc.level == null || !RenderUtil.shouldRenderWorldHudOverlays())
+        if (mc.player == null || mc.level == null || !RenderUtil.shouldRenderWorldHudOverlays())
             return;
 
         float partialTicks = event.partialTicks;
@@ -208,7 +207,7 @@ public class Esp extends Module {
 
     @Override
     public void onRenderHud(RenderHudEvent event) {
-        if (OpSec.isActive() || mc.player == null || mc.level == null || boxes.isEmpty())
+        if (mc.player == null || mc.level == null || boxes.isEmpty())
             return;
         if (!RenderUtil.shouldRenderWorldHudOverlays())
             return;

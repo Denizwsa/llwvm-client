@@ -57,9 +57,12 @@ This project is in **alpha** — formats and features may change without notice.
 - ESP render module: player boxes with dark outlines, optional blur or
   liquid-glass box fill, health bar with scale and gradient options,
   AntiBot filtering, self render in third person and glowing outlines
-- OpSec module (Player): hides the client HUD, vanilla HUD restyling,
-  title-screen client buttons, client chat lines, Discord RPC and visual
-  modules (ESP, NameTags, Chams, Trails, Kill Effect)
+- OpSec module (Player): ported anti-fingerprinting protection — spoofs the
+  client brand and Fabric payload channels (vanilla or whitelisted mod mode),
+  blocks inbound mod-channel probes at decode/dispatch, protects translation
+  and keybind probes, isolates and filters server resource packs, blocks local
+  resource-pack URLs, strips mod-owned shaders, disables telemetry and can
+  disable chat signing
 - Restored bundled ViaFabricPlus 5.2.0 (JiJ) for older server versions
 - KillAura Grim autoblock: block refresh moved before swing/attack
   (PacketOrderB-legal), no slot packet, predicted use sequence

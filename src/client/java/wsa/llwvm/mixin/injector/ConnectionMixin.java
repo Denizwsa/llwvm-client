@@ -11,6 +11,7 @@ import wsa.llwvm.utils.network.IConnection;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelHandlerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketListener;
@@ -25,7 +26,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import wsa.llwvm.opsec.OpSecLocalAddress;
+import wsa.llwvm.opsec.OpSecTrackPack;
+
 import javax.crypto.Cipher;
+import java.net.InetSocketAddress;
 
 @Mixin(Connection.class)
 public abstract class ConnectionMixin implements IConnection {
@@ -39,6 +44,26 @@ public abstract class ConnectionMixin implements IConnection {
     @Inject(method = "setEncryptionKey", at = @At("RETURN"))
     private void krs$trackEncryption(Cipher decryptingCipher, Cipher encryptingCipher, CallbackInfo ci) {
         krs$encrypted = true;
+    }
+
+    @Inject(method = "channelActive", at = @At("HEAD"))
+    private void krs$trackServerAddress(ChannelHandlerContext context, CallbackInfo ci) {
+        OpSecTrackPack.reset();
+        try {
+            if (context.channel() != null && context.channel().remoteAddress() instanceof InetSocketAddress inet
+                    && inet.getAddress() != null) {
+                OpSecLocalAddress.serverAddress = inet.getAddress().getHostAddress();
+            } else {
+                OpSecLocalAddress.serverAddress = null;
+            }
+        } catch (Exception ignored) {
+            OpSecLocalAddress.serverAddress = null;
+        }
+    }
+
+    @Inject(method = "channelInactive", at = @At("HEAD"))
+    private void krs$clearServerAddress(ChannelHandlerContext context, CallbackInfo ci) {
+        OpSecLocalAddress.serverAddress = null;
     }
 
     @Override

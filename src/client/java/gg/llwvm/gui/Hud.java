@@ -161,7 +161,6 @@ public final class Hud {
     public static boolean isPrimary() { return HUD_ENABLED.get(); }
 
     public static boolean isStyleEnabled(String key) {
-        if (wsa.llwvm.hacks.features.player.OpSec.isActive()) return false;
         return switch (key) {
             case "Scoreboard" -> STYLE_SCOREBOARD.get();
             case "Chat" -> STYLE_CHAT.get();
@@ -294,7 +293,7 @@ public final class Hud {
 
     @Subscribe(priority = 0)
     public void onRenderOverlay(Events.RenderOverlayEvent event) {
-        if (!HUD_ENABLED.get() || wsa.llwvm.hacks.features.player.OpSec.isActive()) return;
+        if (!HUD_ENABLED.get()) return;
         if (Client.nanoVgManager == null) return;
         if (Minecraft.getInstance().gui.screen() != null && !isEditorActive()) return;
         Client.nanoVgManager.load(this::render);
