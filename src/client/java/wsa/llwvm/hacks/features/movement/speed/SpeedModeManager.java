@@ -62,8 +62,8 @@ public class SpeedModeManager {
             case "grim":
                 currentMode = new GrimSpeed();
                 break;
-            case "rise":
-                currentMode = new RiseSpeed();
+            case "burst":
+                currentMode = new BurstSpeed();
                 break;
             default:
                 currentMode = null;

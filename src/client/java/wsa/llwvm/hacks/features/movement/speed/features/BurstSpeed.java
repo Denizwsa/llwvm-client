@@ -8,7 +8,7 @@ import wsa.llwvm.hacks.features.movement.speed.SpeedModule;
 import wsa.llwvm.utils.math.TimerUtil;
 import wsa.llwvm.utils.move.MovementUtil;
 
-// Rise-style ~10 bps speed for GrimAC, via its Timer balance allowance.
+// Timer-balance burst speed (~10 bps) for GrimAC.
 // Real-time speed comes from tick rate rather than per-tick offset:
 // sprint-jump bhop keeps every tick's movement exactly what GrimAC's
 // simulation predicts (offset ~0), while TimerUtil raises the tick rate
@@ -19,14 +19,14 @@ import wsa.llwvm.utils.move.MovementUtil;
 // keeps advancing without counted movements. The fast timer is therefore
 // duty-cycled by a client-side debt estimate kept under that allowance
 // instead of being run flat-out into cancellations.
-public class RiseSpeed implements SpeedEvent {
+public class BurstSpeed implements SpeedEvent {
 
     private static double debtMs;
     private static long lastMoveMs;
 
     @Override
     public String getName() {
-        return "Rise";
+        return "Burst";
     }
 
     public static void reset() {
@@ -63,7 +63,7 @@ public class RiseSpeed implements SpeedEvent {
         if (mc.player == null) return;
 
         // Vanilla sprint-jump covers ~5.7 blocks/second at timer 1.0.
-        float target = Math.clamp(SpeedModule.riseBps.get() / 5.7f, 1.0f, 3.0f);
+        float target = Math.clamp(SpeedModule.burstBps.get() / 5.7f, 1.0f, 3.0f);
         double costPerTick = (target - 1.0) * 50.0;
         if (MovementUtil.isMoving() && mc.player.isSprinting() && debtMs + costPerTick <= 100.0) {
             TimerUtil.timerSpeed = target;

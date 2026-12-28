@@ -12,8 +12,8 @@ This project is in **alpha** — formats and features may change without notice.
 - Favorite modules: middle-click a module row to pin it; favorites sort to
   the top of their column and persist in `llwvm/ui.json`
 - Fuzzy module search in the ClickGUI
-- Speed "Rise" mode: ~10 bps via GrimAC Timer-balance duty-cycled burst
-  (Rise BPS setting), prediction-exact sprint bhop at raised tick rate
+- Speed "Burst" mode: ~10 bps via GrimAC Timer-balance duty-cycled burst
+  (Target BPS setting), prediction-exact sprint bhop at raised tick rate
 - LongJump "OldGrim" mode: the previous packet-spam + timer technique,
   kept alongside the offset-budget Grim mode
 - Speed "Grim" lowhop mode (prediction-exact sprint bhop) and a rewritten
