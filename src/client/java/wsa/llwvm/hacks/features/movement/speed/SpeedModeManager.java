@@ -59,6 +59,9 @@ public class SpeedModeManager {
             case "miniblox":
                 currentMode = new MinibloxSpeed();
                 break;
+            case "grim":
+                currentMode = new GrimSpeed();
+                break;
             default:
                 currentMode = null;
         }

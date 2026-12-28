@@ -22,7 +22,7 @@ public class SpeedModule extends Module {
     @Setting
     private static final ListValue speedMode = new ListValue(
             "Speed Mode",
-            new String[]{"Vanilla", "Smooth Vanilla", "Hypixel NCP Hop", "Modern MMC", "5b5t", "Boost", "Flag Boost", "NCP", "Watchdog Legacy","Verus", "Vulcan", "Vulcan Old", "Miniblox"},
+            new String[]{"Vanilla", "Smooth Vanilla", "Hypixel NCP Hop", "Modern MMC", "5b5t", "Boost", "Flag Boost", "NCP", "Watchdog Legacy","Verus", "Vulcan", "Vulcan Old", "Miniblox", "Grim"},
             "Vanilla"
     );
 

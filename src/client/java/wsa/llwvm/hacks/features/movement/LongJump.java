@@ -10,6 +10,7 @@ import wsa.llwvm.utils.math.TimerUtil;
 import wsa.llwvm.utils.move.MovementUtil;
 import wsa.llwvm.utils.packet.PacketUtil;
 import wsa.llwvm.utils.value.BooleanValue;
+import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.ListValue;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
@@ -32,10 +33,15 @@ public class LongJump extends Module {
     @Setting
     public static final BooleanValue airViewBobbing = new BooleanValue("Air View Bobbing", false);
 
+    @Setting
+    private final FloatValue grimBoost = new FloatValue("Grim Boost", 0.06f, 0.0f, 0.12f, "",
+            () -> longJumpMode.get().equalsIgnoreCase("grim"));
+
     private boolean start;
     private boolean matrix2Started;
     private boolean matrix2Airborne;
     private int grimTicks;
+    private double grimAdvantage;
 
     public LongJump() {
         super("Long Jump", ModuleCategory.Movement, Keys.KEY_UNKNOWN, false, true);
@@ -50,11 +56,7 @@ public class LongJump extends Module {
     public void onEnable() {
         if (longJumpMode.get().equalsIgnoreCase("grim")) {
             grimTicks = 0;
-
-            if (mc.player != null && MovementUtil.fallTicks >= 2) {
-                for (int i = 0; i < 20; i++)
-                    PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(false, mc.player.horizontalCollision));
-            }
+            grimAdvantage = 0.0;
         }
     }
 
@@ -64,6 +66,7 @@ public class LongJump extends Module {
         matrix2Airborne = false;
         start = false;
         grimTicks = 0;
+        grimAdvantage = 0.0;
         TimerUtil.reset();
     }
 
@@ -78,24 +81,31 @@ public class LongJump extends Module {
         }
 
         switch (longJumpMode.get().toLowerCase()) {
-            case "grim":
+            case "grim": {
+                // Offset-budget longjump (GrimAC OffsetHandler math):
+                // raising horizontal velocity by a few percent per airborne
+                // tick keeps each tick's prediction offset far below the
+                // 0.1 immediate-setback threshold, and the estimated
+                // accumulated advantage stays below the 1.0 setback ceiling
+                // for the duration of one jump. No packet spam, no timer.
                 grimTicks++;
-
-                if (mc.player.onGround())
-                    mc.player.input.makeJump();
-
-                int airTicks = MovementUtil.fallTicks;
-                if (airTicks == 1) {
-                    PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(true, mc.player.horizontalCollision));
-                    PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(false, mc.player.horizontalCollision));
-                } else if (airTicks == 2) {
-                    for (int i = 0; i < 10; i++)
-                        PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(false, mc.player.horizontalCollision));
-                } else if (grimTicks == 2) {
-                    for (int i = 0; i < 4; i++)
-                        PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(false, mc.player.horizontalCollision));
+                var player = mc.player;
+                if (player.onGround()) {
+                    grimAdvantage = 0.0;
+                    if (player.isSprinting() && MovementUtil.isMoving())
+                        player.input.makeJump();
+                } else {
+                    Vec3 vel = player.getDeltaMovement();
+                    double horiz = Math.sqrt(vel.x * vel.x + vel.z * vel.z);
+                    double boost = grimBoost.get();
+                    double extra = horiz * boost;
+                    if (extra > 0.0 && extra <= 0.07 && grimAdvantage + extra <= 0.85) {
+                        player.setDeltaMovement(vel.x * (1.0 + boost), vel.y, vel.z * (1.0 + boost));
+                        grimAdvantage += extra;
+                    }
                 }
                 break;
+            }
 
             case "matrix":
                 if (!mc.player.isSprinting()) {
@@ -138,19 +148,6 @@ public class LongJump extends Module {
     @Override
     public void onMotion(MotionEvent event) {
         switch (longJumpMode.get().toLowerCase()) {
-            case "grim":
-                event.pitch += (float) (Math.random() * 0.5);
-
-                int airTicks = MovementUtil.fallTicks;
-                if (grimTicks > 4)
-                    TimerUtil.timerSpeed = 1.0F;
-                else if (grimTicks > 2)
-                    TimerUtil.timerSpeed = 1.0F;
-                else if (airTicks == 1)
-                    TimerUtil.timerSpeed = 0.8F;
-                else if (airTicks > 2)
-                    TimerUtil.timerSpeed = 2.0F;
-                break;
 
             case "matrix":
                 if (matrix2Started && mc.player != null && mc.player.fallDistance > 0.1F)
@@ -165,8 +162,6 @@ public class LongJump extends Module {
 
         Packet<?> packet = event.packet;
 
-        if (longJumpMode.get().equalsIgnoreCase("grim") && packet instanceof ServerboundMovePlayerPacket && grimTicks >= 2 && MovementUtil.fallTicks >= 1)
-            event.cancel();
     }
 
     @Override

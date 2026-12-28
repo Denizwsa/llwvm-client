@@ -12,6 +12,9 @@ This project is in **alpha** — formats and features may change without notice.
 - Favorite modules: middle-click a module row to pin it; favorites sort to
   the top of their column and persist in `llwvm/ui.json`
 - Fuzzy module search in the ClickGUI
+- Speed "Grim" lowhop mode (prediction-exact sprint bhop) and a rewritten
+  LongJump "Grim" mode: per-tick horizontal velocity boost within GrimAC
+  OffsetHandler advantage budget (no packet spam, no timer abuse)
 - NoSlow Grim sword-bypass: while KillAura holds a sword block, client
   item-use slowdown is fully cancelled (no packets, no slot changes);
   GrimAC never expects slowdown for swords on modern clients anyway
