@@ -12,6 +12,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import wsa.llwvm.utils.input.Keys;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
@@ -49,12 +56,42 @@ public final class ClickGui extends Screen {
         }
     }
 
+    private static final Setting.Text FAVORITES = new Setting.Text("Favorite Modules", "");
+
+    private static java.util.Set<String> favorites() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        String raw = FAVORITES.get();
+        if (raw != null && !raw.isBlank()) {
+            for (String n : raw.split(",")) {
+                String t = n.trim();
+                if (!t.isEmpty()) out.add(t);
+            }
+        }
+        return out;
+    }
+
+    private static void toggleFavorite(wsa.llwvm.hacks.Module m) {
+        java.util.Set<String> favs = favorites();
+        if (!favs.remove(m.moduleName)) favs.add(m.moduleName);
+        FAVORITES.set(String.join(",", favs));
+        ConfigManager.save();
+    }
+
+    private static boolean fuzzyMatch(String q, String name) {
+        int j = 0;
+        for (int i = 0; i < name.length() && j < q.length(); i++) {
+            if (name.charAt(i) == q.charAt(j)) j++;
+        }
+        return j == q.length();
+    }
+
     public static java.util.List<Setting<?>> columnSettings() {
         java.util.List<Setting<?>> out = new ArrayList<>();
         for (ModuleCategory c : ModuleCategory.values()) {
             out.add(COL_X.get(c));
             out.add(COL_Y.get(c));
         }
+        out.add(FAVORITES);
         return out;
     }
 
@@ -81,6 +118,7 @@ public final class ClickGui extends Screen {
     private float configPanelH;
     private boolean onlineTab;
     private String configFeedback = "";
+    private final Map<String, Integer> onlineModuleCache = new HashMap<>();
     private String selectedConfig;
     private final List<Control> controls = new ArrayList<>();
     private final List<ColumnRect> columnRects = new ArrayList<>();
@@ -307,7 +345,12 @@ public final class ClickGui extends Screen {
         String q = search.trim().toLowerCase(Locale.ROOT);
         List<wsa.llwvm.hacks.Module> out = new ArrayList<>();
         for (wsa.llwvm.hacks.Module m : WsaBridge.byCategory(category)) {
-            if (q.isEmpty() || m.moduleName.toLowerCase(Locale.ROOT).contains(q)) out.add(m);
+            if (q.isEmpty() || fuzzyMatch(q, m.moduleName.toLowerCase(Locale.ROOT))) out.add(m);
+        }
+        if (q.isEmpty()) {
+            java.util.Set<String> favs = favorites();
+            if (!favs.isEmpty())
+                out.sort((a, b) -> Boolean.compare(favs.contains(b.moduleName), favs.contains(a.moduleName)));
         }
         return out;
     }
@@ -346,6 +389,7 @@ public final class ClickGui extends Screen {
             final float fy = y;
             final float fh = h;
             final float fscroll = scroll;
+            final java.util.Set<String> favs = favorites();
             vg.scissor(fx + 2f, fy + HEADER_H, COLUMN_W - 4f, fh - HEADER_H, () -> {
                 for (int i = 0; i < mods.size(); i++) {
                     wsa.llwvm.hacks.Module m = mods.get(i);
@@ -356,7 +400,10 @@ public final class ClickGui extends Screen {
                         vg.roundedRectangle(fx + 4f, ry + 2f, COLUMN_W - 8f, ROW_H - 4f, 4f, new java.awt.Color(255, 255, 255, 16));
                     if (m == focusModule) vg.roundedRectangleBorder(fx + 4f, ry + 2f, COLUMN_W - 8f, ROW_H - 4f, 4f, 1f, new java.awt.Color(0xC9, 0xCC, 0xD2, 150), Border.INSIDE);
                     if (m.tempEnabled) vg.roundedRectangle(fx + 5f, ry + 6f, 2f, ROW_H - 12f, 1f, new java.awt.Color(0xC9, 0xCC, 0xD2));
-                    WsaTheme.text(vg, m.moduleName, fx + 14f, ry + 13f,
+                    boolean fav = favs.contains(m.moduleName);
+                    if (fav) WsaTheme.text(vg, "★", fx + 12f, ry + 13f,
+                            ACCENT, 235, 10f, true, Alignment.LEFT_MIDDLE);
+                    WsaTheme.text(vg, m.moduleName, fx + (fav ? 24f : 14f), ry + 13f,
                             m.tempEnabled ? TEXT : MUTED, 235, 12f, false, Alignment.LEFT_MIDDLE);
                     if (m.key > 0) {
                         float nameW = vg.textWidth(m.moduleName,
@@ -538,6 +585,25 @@ public final class ClickGui extends Screen {
         }
     }
 
+    private int onlineModuleCount(String name) {
+        Integer cached = onlineModuleCache.get(name);
+        if (cached != null) return cached;
+        int count = -1;
+        try {
+            File f = new File(new File(Client.configManager.BASE_DIR, "module_configs"),
+                    Client.configManager.onlineConfigClientName(name) + ".json");
+            if (f.isFile()) {
+                JsonObject o = JsonParser.parseString(
+                        Files.readString(f.toPath(), StandardCharsets.UTF_8)).getAsJsonObject();
+                count = 0;
+                for (String key : o.keySet()) if (!key.startsWith("_")) count++;
+            }
+        } catch (Exception ignored) {
+        }
+        if (count >= 0) onlineModuleCache.put(name, count);
+        return count;
+    }
+
     private void renderConfigs(NVGU vg) {
         float x = 24f;
         float y = 72f;
@@ -649,6 +715,9 @@ public final class ClickGui extends Screen {
                                         .format(java.time.Instant.ofEpochMilli(updated)
                                                 .atZone(java.time.ZoneId.systemDefault()))
                                 : "LOAD";
+                        int modCount = onlineModuleCount(name);
+                        if (modCount >= 0)
+                            right = updated != null ? right + " \u00b7 " + modCount + " mods" : modCount + " mods";
                         WsaTheme.text(vg, right, x + w - 16f, rowY + 13f,
                                 MUTED, 210, 10f, true, Alignment.RIGHT_MIDDLE);
                         configHits.add(new RectHit(x + 8f, rowY, w - 16f, 26f, "ONLINE:" + name));
@@ -763,6 +832,7 @@ public final class ClickGui extends Screen {
                     onlineTab = true;
                     configScroll = 0f;
                 } else if (r.id().equals("REFRESH_ONLINE")) {
+                    onlineModuleCache.clear();
                     wsa.llwvm.utils.network.FileUtil.INSTANCE.doCfgNetLoaderAsync();
                     configFeedback = "Refreshing online list...";
                 } else if (r.id().equals("EDIT_NAME")) {
@@ -795,6 +865,7 @@ public final class ClickGui extends Screen {
                     selectedConfig = "ONLINE:" + name;
                     Client.configManager.saveCurrentIfFilesExist();
                     Client.configManager.loadConfig(name, true);
+                    onlineModuleCache.clear();
                     configFeedback = "Downloading: " + name;
                 }
                 return true;
@@ -911,7 +982,9 @@ public final class ClickGui extends Screen {
                     wsa.llwvm.hacks.Module m = mods.get(idx);
                     focusCategory = col.category();
                     focusModule = m;
-                    if (right) {
+                    if (event.button() == Keys.MOUSE_BUTTON_MIDDLE) {
+                        toggleFavorite(m);
+                    } else if (right) {
                         settingsModule = m;
                         settingsScroll = 0f;
                         capturingKey = null;

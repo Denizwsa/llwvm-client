@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to LLWVM Client are documented here.
+This project is in **alpha** — formats and features may change without notice.
+
+## [Unreleased]
+
+### Added
+- Online configs tab in the ClickGUI (list, download and load community configs)
+- Config preview in the Online tab: shows last-updated date and module count
+  for already-downloaded configs
+- Favorite modules: middle-click a module row to pin it; favorites sort to
+  the top of their column and persist in `llwvm/ui.json`
+- Fuzzy module search in the ClickGUI
+- GitHub Actions CI (build on every push/PR) and tag-triggered releases
+- Alt Manager: Microsoft device-code login, session/cookie import, token
+  expiry checks
+
+### Fixed
+- JVM crash (SIGSEGV) when NanoVG Vulkan texture callbacks delivered bogus
+  pointers: addresses are now validated before GPU upload
+
+[Unreleased]: https://github.com/Denizwsa/llwvm-client/compare/main...HEAD
