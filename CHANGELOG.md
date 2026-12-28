@@ -12,6 +12,9 @@ This project is in **alpha** — formats and features may change without notice.
 - Favorite modules: middle-click a module row to pin it; favorites sort to
   the top of their column and persist in `llwvm/ui.json`
 - Fuzzy module search in the ClickGUI
+- Timer "Grim Negative" mode: spends only part of GrimAC NegativeTimer's
+  1200ms clock-drift allowance slowing ticks in the knockback window,
+  budget refills on near-still movement (mirrors GrimAC's own reset)
 - GitHub Actions CI (build on every push/PR) and tag-triggered releases
 - Alt Manager: Microsoft device-code login, session/cookie import, token
   expiry checks
