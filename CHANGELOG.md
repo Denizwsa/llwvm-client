@@ -12,6 +12,9 @@ This project is in **alpha** — formats and features may change without notice.
 - Favorite modules: middle-click a module row to pin it; favorites sort to
   the top of their column and persist in `llwvm/ui.json`
 - Fuzzy module search in the ClickGUI
+- NoSlow "Flicker" Grim mode: per-tick use + RELEASE_USE_ITEM before the
+  flying packet clears GrimAC's slowed-by-using state, so its prediction
+  expects full speed (shield only; bow/drink use would be cancelled)
 - KillAura "Grim" full autoblock mode: block held between attacks and
   through the hit (1.8-full style) using GrimAC PacketOrderJ/M/Post-legal
   ordering (interact -> use), refreshed after every attack. Sword blocks

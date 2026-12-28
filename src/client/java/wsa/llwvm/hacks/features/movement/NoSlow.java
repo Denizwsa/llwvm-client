@@ -50,7 +50,7 @@ public class NoSlow extends Module {
     private static final BooleanValue sneak = new BooleanValue("Sneak", false, () -> items.get() && mode.get().equalsIgnoreCase("vanilla"));
 
     @Setting
-    private static final ListValue grimMode = new ListValue("Grim Mode", new String[]{"2 Tick", "1.19"}, "2 Tick", () -> items.get() && mode.get().equalsIgnoreCase("grim"));
+    private static final ListValue grimMode = new ListValue("Grim Mode", new String[]{"Flicker", "2 Tick", "1.19"}, "Flicker", () -> items.get() && mode.get().equalsIgnoreCase("grim"));
 
     @Setting
     private static final BooleanValue noWeb = new BooleanValue("No Web", false);
@@ -130,6 +130,11 @@ public class NoSlow extends Module {
         if (!eligible && !player.isUsingItem())
             return;
 
+        if (grimMode.get().equalsIgnoreCase("flicker")) {
+            grimSlowdownCancelled = player.isUsingItem() && isShieldUse(player);
+            return;
+        }
+
         if (grimMode.get().equalsIgnoreCase("1.19")) {
             grimSlowdownCancelled = grimUseTicks > 2;
             return;
@@ -139,6 +144,10 @@ public class NoSlow extends Module {
             grimSlowdownCancelled = true;
             grimUseTicks = 0;
         }
+    }
+
+    private static boolean isShieldUse(LocalPlayer player) {
+        return player.isUsingItem() && player.getUseItem().getItem() instanceof ShieldItem;
     }
 
     private static void resetGrim() {
@@ -172,6 +181,24 @@ public class NoSlow extends Module {
     public void onMotion(MotionEvent event) {
         var player = mc.player;
         if (player == null || !items.get()) return;
+
+        // Grim "Flicker": re-assert use and immediately release it before the
+        // flying packet every tick. GrimAC clears its slowed-by-using state
+        // on RELEASE_USE_ITEM, so its prediction expects full speed and both
+        // the Simulation and NoSlow checks see ~0 offset. (Shields only:
+        // RELEASE_USE_ITEM would fire a drawn bow / cancel drinking.)
+        if (mode.get().equalsIgnoreCase("grim")
+                && grimMode.get().equalsIgnoreCase("flicker")
+                && !event.post
+                && isShieldUse(player)) {
+            PacketUtil.sendPacket(new ServerboundUseItemPacket(
+                    player.getUsedItemHand(), 0, player.getYRot(), player.getXRot()));
+            PacketUtil.sendPacket(new ServerboundPlayerActionPacket(
+                    ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM,
+                    BlockPos.ZERO,
+                    Direction.DOWN
+            ));
+        }
 
         if (mode.get().equalsIgnoreCase("hypixel ncp") && !ToolUtil.INSTANCE.isSword(player.getMainHandItem()) && player.isUsingItem() && player.onGround())
             event.y += player.tickCount % 2 == 0 ? 0.03 : 1E-5;
