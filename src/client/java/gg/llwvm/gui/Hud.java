@@ -55,6 +55,8 @@ public final class Hud {
     public static final Setting.Bool PING = new Setting.Bool("Ping", true);
     public static final Setting.Bool TARGET_HUD = new Setting.Bool("Target HUD", true);
     public static final Setting.Bool POTION_HUD = new Setting.Bool("Potion HUD", true);
+    public static final Setting.Bool NOTIFICATIONS = new Setting.Bool("Notifications", true);
+    public static final Setting.Bool STATS_GRAPH = new Setting.Bool("Stats Graph", false);
 
     // 1.21.11 Interface HUD styling, controlled from our HUD tab
     public static final Setting.Bool STYLE_SCOREBOARD = new Setting.Bool("Custom Scoreboard", true);
@@ -79,13 +81,30 @@ public final class Hud {
     private static final Setting.Number TARGET_SCALE = new Setting.Number("Target HUD Scale", 1.0, 0.6, 1.8, 0.05);
 
     private static final List<Setting<?>> UI_SETTINGS = List.of(
-            HUD_ENABLED, WATERMARK, ARRAY_LIST, COORDS, FPS, TPS, PING, TARGET_HUD, POTION_HUD,
+            HUD_ENABLED, WATERMARK, ARRAY_LIST, COORDS, FPS, TPS, PING, TARGET_HUD, POTION_HUD, NOTIFICATIONS, STATS_GRAPH,
             ARRAY_X, ARRAY_Y, ARRAY_SCALE, INFO_X, INFO_Y, INFO_SCALE,
             TARGET_X, TARGET_Y, TARGET_SCALE,
             STYLE_SCOREBOARD, STYLE_CHAT, STYLE_TABLIST, STYLE_BOSSBAR,
             STYLE_HOTBAR, STYLE_TITLE, STYLE_ACTIONBAR, STYLE_DEBUG, STYLE_TOASTS);
 
     private static final Map<String, float[]> RECTS = new HashMap<>();
+
+    private record Toast(String title, String sub, boolean ok, long expiresAt) {}
+    private static final List<Toast> TOASTS = new ArrayList<>();
+    private static final Map<String, Boolean> LAST_MODULE_STATE = new HashMap<>();
+    private static boolean moduleStatePrimed;
+    private static final int[] FPS_HISTORY = new int[72];
+    private static final int[] PING_HISTORY = new int[72];
+    private static int historySize;
+    private static long lastSampleAt;
+
+    public static void notify(String title, String sub, boolean ok) {
+        if (!NOTIFICATIONS.get()) return;
+        synchronized (TOASTS) {
+            TOASTS.add(0, new Toast(title, sub, ok, System.currentTimeMillis() + 2600L));
+            while (TOASTS.size() > 5) TOASTS.remove(TOASTS.size() - 1);
+        }
+    }
     private static final Set<String> HEAD_UPLOADED = new HashSet<>();
     private static final java.util.Map<String, Long> HEAD_FAILED_AT = new HashMap<>();
     private static String dragging;
@@ -211,6 +230,9 @@ public final class Hud {
         if (WATERMARK.get()) drawWatermark(vg);
         if (ARRAY_LIST.get()) drawArrayList(vg, w);
         if (COORDS.get() || FPS.get() || TPS.get() || PING.get() || POTION_HUD.get()) drawInfo(vg, w);
+        pollModuleToggles();
+        if (STATS_GRAPH.get()) drawStatsGraph(vg, w);
+        drawNotifications(vg, w);
         if (TARGET_HUD.get()) drawTargetHud(vg);
         if (editor) {
             drawEditorGuides(vg);
@@ -254,6 +276,116 @@ public final class Hud {
         vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
                 new Color(0x2E, 0x2E, 0x30, Math.min(255, alpha + 15)),
                 org.nvgu.util.Border.INSIDE);
+    }
+
+    private void pollModuleToggles() {
+        List<wsa.llwvm.hacks.Module> mods;
+        try {
+            mods = WsaBridge.allModules();
+        } catch (Throwable ignored) {
+            return;
+        }
+        if (mods == null) return;
+        if (!moduleStatePrimed) {
+            for (var m : mods) LAST_MODULE_STATE.put(m.moduleName, m.tempEnabled);
+            moduleStatePrimed = true;
+            return;
+        }
+        List<wsa.llwvm.hacks.Module> changed = new ArrayList<>();
+        for (var m : mods) {
+            Boolean prev = LAST_MODULE_STATE.put(m.moduleName, m.tempEnabled);
+            if (prev != null && prev != m.tempEnabled) changed.add(m);
+        }
+        if (changed.isEmpty() || !NOTIFICATIONS.get()) return;
+        // Bulk changes (e.g. config loads) stay silent - no toast spam.
+        if (changed.size() <= 6) {
+            for (var m : changed) notify(m.moduleName, m.tempEnabled ? "Enabled" : "Disabled", m.tempEnabled);
+        }
+    }
+
+    private void drawNotifications(NVGU vg, float screenW) {
+        List<Toast> copy;
+        long now = System.currentTimeMillis();
+        synchronized (TOASTS) {
+            TOASTS.removeIf(t -> now >= t.expiresAt());
+            if (TOASTS.isEmpty()) return;
+            copy = new ArrayList<>(TOASTS);
+        }
+        float screenH = NanoVGManager.getScaledScreenHeight();
+        float y = screenH - 66f;
+        for (Toast t : copy) {
+            long remain = t.expiresAt() - now;
+            float fade = Math.clamp(remain / 600f, 0f, 1f);
+            long age = 2600L - remain;
+            float slide = age < 160L ? (1f - age / 160f) * 18f : 0f;
+            String sub = t.sub() == null ? "" : t.sub();
+            float titleW = vg.textWidth(t.title(), NVGFonts.INTER_MEDIUM.getIdentifier(), 11f);
+            float subW = sub.isEmpty() ? 0f : vg.textWidth(sub, NVGFonts.INTER_MEDIUM.getIdentifier(), 11f) + 6f;
+            float bw = Math.max(90f, titleW + subW + 34f);
+            float bh = 28f;
+            float x = screenW - bw - 12f + slide;
+            float ty = y - bh;
+            int alpha = (int) (215 * fade);
+            glassPanel(vg, x, ty, bw, bh, 6f, alpha);
+            vg.roundedRectangle(x + 10f, ty + bh / 2f - 3f, 6f, 6f, 3f,
+                    t.ok() ? new Color(0x7E, 0x9B, 0x76, alpha) : new Color(0xB5, 0x6A, 0x5E, alpha));
+            WsaTheme.text(vg, t.title(), x + 22f, ty + bh / 2f, TEXT, alpha, 11f, true, Alignment.LEFT_MIDDLE);
+            if (!sub.isEmpty()) WsaTheme.text(vg, sub, x + 22f + titleW + 6f, ty + bh / 2f,
+                    MUTED, alpha, 11f, false, Alignment.LEFT_MIDDLE);
+            y = ty - 6f;
+        }
+    }
+
+    private static int currentPing(Minecraft mc) {
+        if (mc.getConnection() == null) return 0;
+        var info = mc.getConnection().getPlayerInfo(mc.getUser().getProfileId());
+        return info != null ? info.getLatency() : 0;
+    }
+
+    private static void drawSparkline(NVGU vg, float x, float y, float w, float h, int[] hist, int size, Color color) {
+        double max = 60;
+        for (int v : hist) max = Math.max(max, v);
+        int n = Math.min(size, hist.length);
+        if (n < 2) return;
+        int start = size - n;
+        for (int i = 1; i < n; i++) {
+            int prev = hist[(start + i - 1) % hist.length];
+            int cur = hist[(start + i) % hist.length];
+            float x1 = x + w * (i - 1) / (float) (n - 1);
+            float x2 = x + w * i / (float) (n - 1);
+            float y1 = y + h - (float) (prev / max) * h;
+            float y2 = y + h - (float) (cur / max) * h;
+            vg.line(x1, y1, x2, y2, 1.2f, color);
+        }
+    }
+
+    private void drawStatsGraph(NVGU vg, float screenW) {
+        Minecraft mc = Minecraft.getInstance();
+        long now = System.currentTimeMillis();
+        if (now - lastSampleAt >= 250L) {
+            lastSampleAt = now;
+            FPS_HISTORY[historySize % FPS_HISTORY.length] = mc.getFps();
+            PING_HISTORY[historySize % PING_HISTORY.length] = currentPing(mc);
+            historySize++;
+        }
+        float scale = INFO_SCALE.getFloat();
+        float panelW = 158f * scale;
+        float graphW = panelW - 66f * scale;
+        float graphH = 20f * scale;
+        float panelH = graphH * 2f + 26f * scale;
+        float[] infoRect = RECTS.get("info");
+        float x = screenW - INFO_X.getFloat() - panelW;
+        float y = INFO_Y.getFloat() + (infoRect != null ? infoRect[3] + 8f : 8f);
+        glassPanel(vg, x, y, panelW, panelH, 5f, 185);
+        float line1Y = y + 8f * scale;
+        float line2Y = line1Y + graphH + 10f * scale;
+        drawSparkline(vg, x + 10f * scale, line1Y, graphW, graphH, FPS_HISTORY, historySize, ACCENT);
+        drawSparkline(vg, x + 10f * scale, line2Y, graphW, graphH, PING_HISTORY, historySize, new Color(0x7E, 0x9B, 0x76));
+        WsaTheme.text(vg, "FPS " + mc.getFps(), x + panelW - 10f * scale, line1Y + graphH / 2f,
+                TEXT, 220, 10f * scale, true, Alignment.RIGHT_MIDDLE);
+        WsaTheme.text(vg, "PING " + currentPing(mc), x + panelW - 10f * scale, line2Y + graphH / 2f,
+                TEXT, 220, 10f * scale, true, Alignment.RIGHT_MIDDLE);
+        RECTS.put("graph", new float[]{x, y, panelW, panelH});
     }
 
     private void drawWatermark(NVGU vg) {
