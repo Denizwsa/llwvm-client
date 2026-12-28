@@ -45,8 +45,9 @@ public class NotificationManager {
     }
 
     public void addNotification(String title, String message) {
-        // Notification cards were removed (Wsamiaw style only): this stays as
-        // a no-op sink so existing callers keep compiling.
+        // Notification cards were removed (Wsamiaw style only); the history panel
+        // still records everything announced through this sink.
+        gg.llwvm.core.NotificationLog.add(title, message, true);
     }
 
     public void clear() {

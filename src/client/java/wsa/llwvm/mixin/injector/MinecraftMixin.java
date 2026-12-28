@@ -137,6 +137,7 @@ public abstract class MinecraftMixin implements IMinecraft {
     private void saveConfigOnClose(CallbackInfo ci) {
         if (Client.loaded && Client.configManager != null)
             Client.configManager.saveCurrentIfFilesExist();
+        gg.llwvm.core.CrashGuard.markClean();
     }
 
     @Inject(method = "close", at = @At("HEAD"))

@@ -54,6 +54,7 @@ public class ConfigManager implements IMinecraft {
     }
 
     public void saveConfigFile(String configName, Boolean saveToDefaultFile, Long incomingUpdated) {
+        gg.llwvm.core.CrashGuard.noteConfig(configName);
         configName = normalizeConfigName(configName);
 
         this.configCurrent = configName;
@@ -127,6 +128,7 @@ public class ConfigManager implements IMinecraft {
         configName = normalizeConfigName(configName);
         onlineConfigRequestGeneration.incrementAndGet();
         this.configCurrent = configName;
+        gg.llwvm.core.CrashGuard.noteConfig(this.configCurrent);
 
         File configFile = new File(base, this.configCurrent + ".json");
         if (!configFile.isFile()) return;

@@ -39,12 +39,24 @@ import wsa.llwvm.utils.render.WsaTheme;
 
 /** NanoVG HUD: unified ArrayList, info widgets and smooth head-tracking TargetHUD. */
 public final class Hud {
-    private static final Color ACCENT = new Color(0xA9, 0x8A, 0x56);
-    private static final Color OK = new Color(0x7E, 0x9B, 0x76);
-    private static final Color DANGER = new Color(0xB5, 0x6A, 0x5E);
-    private static final Color TEXT = new Color(0xEB, 0xEB, 0xE8);
-    private static final Color MUTED = new Color(0x9A, 0x9A, 0x96);
-    private static final Color TRACK = new Color(0x2A, 0x30, 0x40);
+    private static Color ACCENT = Theme.accent();
+    private static Color OK = Theme.ok();
+    private static Color DANGER = Theme.danger();
+    private static Color TEXT = Theme.text();
+    private static Color MUTED = Theme.muted();
+    private static Color TRACK = Theme.track();
+    private static float snapGuideV = -1f;
+    private static float snapGuideH = -1f;
+    private static final float SNAP_DIST = 6f;
+
+    private static void syncTheme() {
+        ACCENT = Theme.accent();
+        OK = Theme.ok();
+        DANGER = Theme.danger();
+        TEXT = Theme.text();
+        MUTED = Theme.muted();
+        TRACK = Theme.track();
+    }
 
     public static final Setting.Bool HUD_ENABLED = LlwvmClient.HUD_ENABLED;
     public static final Setting.Bool WATERMARK = new Setting.Bool("Watermark", true);
@@ -57,6 +69,7 @@ public final class Hud {
     public static final Setting.Bool POTION_HUD = new Setting.Bool("Potion HUD", true);
     public static final Setting.Bool NOTIFICATIONS = new Setting.Bool("Notifications", true);
     public static final Setting.Bool STATS_GRAPH = new Setting.Bool("Stats Graph", false);
+    public static final Setting.Bool GRIM_HUD = new Setting.Bool("Grim / Lab HUD", true);
 
     // 1.21.11 Interface HUD styling, controlled from our HUD tab
     public static final Setting.Bool STYLE_SCOREBOARD = new Setting.Bool("Custom Scoreboard", true);
@@ -81,7 +94,7 @@ public final class Hud {
     private static final Setting.Number TARGET_SCALE = new Setting.Number("Target HUD Scale", 1.0, 0.6, 1.8, 0.05);
 
     private static final List<Setting<?>> UI_SETTINGS = List.of(
-            HUD_ENABLED, WATERMARK, ARRAY_LIST, COORDS, FPS, TPS, PING, TARGET_HUD, POTION_HUD, NOTIFICATIONS, STATS_GRAPH,
+            HUD_ENABLED, WATERMARK, ARRAY_LIST, COORDS, FPS, TPS, PING, TARGET_HUD, POTION_HUD, NOTIFICATIONS, STATS_GRAPH, GRIM_HUD,
             ARRAY_X, ARRAY_Y, ARRAY_SCALE, INFO_X, INFO_Y, INFO_SCALE,
             TARGET_X, TARGET_Y, TARGET_SCALE,
             STYLE_SCOREBOARD, STYLE_CHAT, STYLE_TABLIST, STYLE_BOSSBAR,
@@ -97,8 +110,15 @@ public final class Hud {
     private static final int[] PING_HISTORY = new int[72];
     private static int historySize;
     private static long lastSampleAt;
+    private static volatile long suppressModuleToastsUntil;
+
+    /** Silences module-toggle toasts while a config/profile is being applied in bulk. */
+    public static void suppressModuleToasts(long ms) {
+        suppressModuleToastsUntil = System.currentTimeMillis() + Math.max(0L, ms);
+    }
 
     public static void notify(String title, String sub, boolean ok) {
+        gg.llwvm.core.NotificationLog.add(title, sub, ok);
         if (!NOTIFICATIONS.get()) return;
         synchronized (TOASTS) {
             TOASTS.add(0, new Toast(title, sub, ok, System.currentTimeMillis() + 2600L));
@@ -183,6 +203,14 @@ public final class Hud {
         float screenH = NanoVGManager.getScaledScreenHeight();
         float desiredLeft = Math.clamp((float) (mx - dragOffsetX), 0f, Math.max(0f, screenW - r[2]));
         float desiredTop = Math.clamp((float) (my - dragOffsetY), 0f, Math.max(0f, screenH - r[3]));
+        snapGuideV = -1f;
+        snapGuideH = -1f;
+        float[] snappedX = snapAxis(desiredLeft, r[2], screenW, true);
+        float[] snappedY = snapAxis(desiredTop, r[3], screenH, false);
+        desiredLeft = snappedX[0];
+        desiredTop = snappedY[0];
+        snapGuideV = snappedX[1];
+        snapGuideH = snappedY[1];
         switch (dragging) {
             case "array" -> ARRAY_X.setClamped(screenW - desiredLeft - r[2]);
             case "target" -> TARGET_X.setClamped(desiredLeft);
@@ -195,8 +223,41 @@ public final class Hud {
         if (dragging != null || resizing != null) {
             dragging = null;
             resizing = null;
+            snapGuideV = -1f;
+            snapGuideH = -1f;
             ConfigManager.save();
         }
+    }
+
+    /** Snaps one axis to screen edges, screen center and other widget edges; returns {value, guidePos}. */
+    private static float[] snapAxis(float pos, float size, float screen, boolean horizontal) {
+        float bestDelta = SNAP_DIST + 0.01f;
+        float bestPos = pos;
+        float guide = -1f;
+        float[] targets = {screen * 0.5f, 12f, screen - 12f};
+        for (float target : targets) {
+            float dStart = target - pos;
+            if (Math.abs(dStart) < bestDelta) { bestDelta = Math.abs(dStart); bestPos = pos + dStart; guide = target; }
+            float dEnd = target - (pos + size);
+            if (Math.abs(dEnd) < bestDelta) { bestDelta = Math.abs(dEnd); bestPos = pos + dEnd; guide = target; }
+            float dCenter = target - (pos + size * 0.5f);
+            if (Math.abs(dCenter) < bestDelta) { bestDelta = Math.abs(dCenter); bestPos = pos + dCenter; guide = target; }
+        }
+        for (Map.Entry<String, float[]> e : RECTS.entrySet()) {
+            if (e.getKey().equals(dragging)) continue;
+            float[] r = e.getValue();
+            float otherPos = horizontal ? r[0] : r[1];
+            float otherSize = horizontal ? r[2] : r[3];
+            float[] edges = {otherPos, otherPos + otherSize, otherPos + otherSize * 0.5f};
+            for (float edge : edges) {
+                float dStart = edge - pos;
+                if (Math.abs(dStart) < bestDelta) { bestDelta = Math.abs(dStart); bestPos = pos + dStart; guide = edge; }
+                float dEnd = edge - (pos + size);
+                if (Math.abs(dEnd) < bestDelta) { bestDelta = Math.abs(dEnd); bestPos = pos + dEnd; guide = edge; }
+            }
+        }
+        bestPos = Math.clamp(bestPos, 0f, Math.max(0f, screen - size));
+        return new float[]{bestPos, guide};
     }
 
     private static Setting.Number scaleFor(String key) {
@@ -224,8 +285,10 @@ public final class Hud {
     }
 
     private void render(NVGU vg) {
+        syncTheme();
         RECTS.clear();
         float w = NanoVGManager.getScaledScreenWidth();
+        float h = NanoVGManager.getScaledScreenHeight();
         boolean editor = isEditorActive();
         if (WATERMARK.get()) drawWatermark(vg);
         if (ARRAY_LIST.get()) drawArrayList(vg, w);
@@ -234,20 +297,70 @@ public final class Hud {
         if (STATS_GRAPH.get()) drawStatsGraph(vg, w);
         drawNotifications(vg, w);
         if (TARGET_HUD.get()) drawTargetHud(vg);
+        if (GRIM_HUD.get()) drawGrimWidget(vg, h);
         if (editor) {
-            drawEditorGuides(vg);
+            drawEditorGuides(vg, w, h);
             glassPanel(vg, w / 2f - 96f, 10f, 192f, 26f, 5f, 215);
             WsaTheme.text(vg, "HUD EDITOR  ·  DRAG / RESIZE", w / 2f, 23f,
                     TEXT, 230, 10f, true, Alignment.CENTER_MIDDLE);
+            float hintW = 244f;
+            float hx = w / 2f - hintW / 2f;
+            float hy = h - 34f;
+            glassPanel(vg, hx, hy, hintW, 24f, 4f, 205);
+            WsaTheme.text(vg, "SNAP TO CENTER / EDGES  ·  ARRAYS SNAP NEARBY",
+                    w / 2f, hy + 12f, MUTED, 215, 8.5f, true, Alignment.CENTER_MIDDLE);
         }
     }
 
-    private void drawEditorGuides(NVGU vg) {
+    private void drawGrimWidget(NVGU vg, float screenH) {
+        boolean running = gg.llwvm.feature.grim.BypassLab.running();
+        int total = gg.llwvm.feature.grim.GrimFeedback.total();
+        if (!running && total == 0) return;
+        String title;
+        Color dot;
+        if (running) {
+            title = "LAB " + gg.llwvm.feature.grim.BypassLab.activeName().toUpperCase(Locale.ROOT)
+                    + "  " + (int) (gg.llwvm.feature.grim.BypassLab.progress() * 100) + "%";
+            dot = ACCENT;
+        } else {
+            title = gg.llwvm.feature.grim.GrimFeedback.summary();
+            List<gg.llwvm.feature.grim.GrimFeedback.Event> events = gg.llwvm.feature.grim.GrimFeedback.events();
+            String lastType = events.isEmpty() ? "" : events.get(0).type();
+            dot = lastType.equals("SETBACK") ? DANGER : lastType.equals("VELOCITY") ? ACCENT : OK;
+        }
+        float font = 9.5f;
+        String fitted = title;
+        float maxW = 240f;
+        if (vg.textWidth(fitted, NVGFonts.INTER_SEMIBOLD.getIdentifier(), font) > maxW) {
+            while (fitted.length() > 4 && vg.textWidth(fitted + "…", NVGFonts.INTER_SEMIBOLD.getIdentifier(), font) > maxW)
+                fitted = fitted.substring(0, fitted.length() - 1);
+            fitted += "…";
+        }
+        float bw = Math.max(96f, vg.textWidth(fitted, NVGFonts.INTER_SEMIBOLD.getIdentifier(), font) + 38f);
+        float bh = running ? 30f : 26f;
+        float x = 12f;
+        float y = screenH - 34f - bh;
+        glassPanel(vg, x, y, bw, bh, 5f, 200);
+        vg.circle(x + 13f, y + 13f, 3f, dot);
+        WsaTheme.text(vg, fitted, x + 22f, y + 13f, TEXT, 230, font, false, Alignment.LEFT_MIDDLE);
+        if (running) {
+            float barW = bw - 24f;
+            vg.roundedRectangle(x + 12f, y + 22f, barW, 3f, 1.5f, TRACK);
+            vg.roundedRectangle(x + 12f, y + 22f, barW * gg.llwvm.feature.grim.BypassLab.progress(),
+                    3f, 1.5f, ACCENT);
+        }
+    }
+
+    private void drawEditorGuides(NVGU vg, float screenW, float screenH) {
+        vg.line(screenW / 2f, 0f, screenW / 2f, screenH, 1f, new Color(255, 255, 255, 22));
+        vg.line(0f, screenH / 2f, screenW, screenH / 2f, 1f, new Color(255, 255, 255, 22));
+        if (snapGuideV >= 0f) vg.line(snapGuideV, 0f, snapGuideV, screenH, 1f, new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 170));
+        if (snapGuideH >= 0f) vg.line(0f, snapGuideH, screenW, snapGuideH, 1f, new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 170));
         for (Map.Entry<String, float[]> e : RECTS.entrySet()) {
             float[] r = e.getValue();
             boolean active = (dragging != null && dragging.equals(e.getKey()))
                     || (resizing != null && resizing.equals(e.getKey()));
-            Color outline = active ? ACCENT : new Color(0x55, 0x5D, 0x72);
+            Color outline = active ? ACCENT : Theme.line();
             vg.roundedRectangleBorder(r[0] - 2f, r[1] - 2f, r[2] + 4f, r[3] + 4f, 6f,
                     1f, new Color(outline.getRed(), outline.getGreen(), outline.getBlue(), 220),
                     org.nvgu.util.Border.INSIDE);
@@ -265,16 +378,16 @@ public final class Hud {
             } catch (Exception ignored) {
             }
         }
-        vg.roundedRectangle(x, y, w, h, radius, new Color(0x19, 0x1A, 0x1C, alpha));
+        vg.roundedRectangle(x, y, w, h, radius, Theme.panel(alpha));
         vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
-                new Color(0x2E, 0x2E, 0x30, Math.min(255, alpha + 15)),
+                Theme.line(Math.min(255, alpha + 15)),
                 org.nvgu.util.Border.INSIDE);
     }
 
     private static void flatPanel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
-        vg.roundedRectangle(x, y, w, h, radius, new Color(0x19, 0x1A, 0x1C, alpha));
+        vg.roundedRectangle(x, y, w, h, radius, Theme.panel(alpha));
         vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
-                new Color(0x2E, 0x2E, 0x30, Math.min(255, alpha + 15)),
+                Theme.line(Math.min(255, alpha + 15)),
                 org.nvgu.util.Border.INSIDE);
     }
 
@@ -297,6 +410,7 @@ public final class Hud {
             if (prev != null && prev != m.tempEnabled) changed.add(m);
         }
         if (changed.isEmpty() || !NOTIFICATIONS.get()) return;
+        if (System.currentTimeMillis() < suppressModuleToastsUntil) return;
         // Bulk changes (e.g. config loads) stay silent - no toast spam.
         if (changed.size() <= 6) {
             for (var m : changed) notify(m.moduleName, m.tempEnabled ? "Enabled" : "Disabled", m.tempEnabled);

@@ -6,12 +6,43 @@ This project is in **alpha** — formats and features may change without notice.
 ## [Unreleased]
 
 ### Added
-- Proxy Manager (title-screen button next to Alt Manager): add, edit and
+- Proxy Manager 2.0 (title-screen button next to Alt Manager): add, edit and
   remove SOCKS5 / SOCKS4 / HTTP proxies with optional authentication, paste
-  proxy URLs, switch the active route on/off, and test a proxy or all proxies
-  against a configurable `host:port` target (latency or failure reason).
-  Game connections and server-list pings tunnel through the active proxy;
-  entries and settings persist in `llwvm/proxies.json`
+  proxy URLs or import `host:port:user:pass` / URL lists, and import a
+  subscription URL. Per-proxy Minecraft server-list ping (`MOTD`, version,
+  players, latency) plus TCP checks against a configurable target, Ping All
+  button, automatic mode (lowest-latency healthy proxy), fallback retry to
+  the next proxy / direct when a route fails, and host routing rules
+  (DIRECT or pinned proxy). Game connections and server-list pings tunnel
+  through the resolved route; entries and settings persist in
+  `llwvm/proxies.json`
+- Alt Manager: sort accounts by recent/A-Z, bind a proxy per account (shown
+  as a cycling chip on each row), and resolve account proxies automatically
+  on connect
+- Server Profiles: map server hosts to module configs; profile applied on
+  join with bulk-toggle notification suppression, managed in the ClickGUI
+  PROFILES tab (`llwvm/server_profiles.json`)
+- Theming: dark/light modes, accent presets (Brass, Sage, Terracotta,
+  Cobalt, Slate), custom accent hex and `llwvm/theme.json` export/import,
+  applied across ClickGUI, HUD, Alt Manager, Proxy Manager and title screen
+  buttons
+- Ctrl+K command palette: fuzzy search over screens, modules, configs,
+  accounts, proxies, themes and tools
+- Quick account switcher overlay (default key F6, rebindable in
+  `llwvm/ui.json`) with arrow/Enter navigation and proxy/expiry badges
+- HUD: Theme sync, editor snapping guides (screen center/edges and nearby
+  widgets) and a Grim / Bypass Lab status widget
+- Notification history screen (title-screen button) recording all client
+  notifications; Ctrl+K palette also opens it
+- Grim tools: passive Grim Feedback overlay (flags position corrections,
+  setbacks and velocity changes, attributed to active modules), and a
+  Bypass Lab with scripted in-game Speed / LongJump / KillAura scenarios
+  and pass/fail reporting, managed in the ClickGUI TOOLS tab
+- Stability: crash guard (`llwvm/session.json`) that detects unclean exits,
+  backs up configs to `llwvm/backups/crash-<timestamp>/` and disables the
+  config active at crash time; auto-reconnect after unexpected disconnects
+  (3s delay, 3 attempts, Esc cancels, toggle in `llwvm/ui.json`); keybind
+  conflict detector in the TOOLS tab
 - Online configs tab in the ClickGUI (list, download and load community configs)
 - Config preview in the Online tab: shows last-updated date and module count
   for already-downloaded configs

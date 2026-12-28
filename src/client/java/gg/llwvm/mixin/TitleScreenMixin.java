@@ -2,6 +2,7 @@ package gg.llwvm.mixin;
 
 import gg.llwvm.gui.AltManagerScreen;
 import gg.llwvm.gui.LlwvmLogo;
+import gg.llwvm.gui.NotificationHistoryScreen;
 import gg.llwvm.gui.ProxyManagerScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -28,6 +29,8 @@ public class TitleScreenMixin {
     private static final float BH = 40f;
     private static final float PX = BX + BW + 10f;
     private static final float PW = 156f;
+    private static final float HX = PX + PW + 10f;
+    private static final float HW = 36f;
 
     @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"))
     private void llwvm$renderAltButton(GuiGraphicsExtractor extractor, CallbackInfo ci) {
@@ -37,22 +40,26 @@ public class TitleScreenMixin {
     private static void renderButton(NVGU vg) {
         panel(vg, BX, BY, BW, BH);
         WsaTheme.text(vg, "ALT MANAGER", BX + 12f, BY + 29f,
-                new java.awt.Color(0x9A, 0x9A, 0x96), 210, 9f, true, Alignment.LEFT_MIDDLE);
-        LlwvmLogo.wordmark(vg, BX + 12f, BY + 14f, 13f, LlwvmLogo.TEXT);
+                gg.llwvm.gui.Theme.muted(), 210, 9f, true, Alignment.LEFT_MIDDLE);
+        LlwvmLogo.wordmark(vg, BX + 12f, BY + 14f, 13f, gg.llwvm.gui.Theme.text());
 
         panel(vg, PX, BY, PW, BH);
         WsaTheme.text(vg, "SOCKS5 / SOCKS4 / HTTP", PX + 12f, BY + 29f,
-                new java.awt.Color(0x9A, 0x9A, 0x96), 210, 8.5f, true, Alignment.LEFT_MIDDLE);
-        vg.text("\ue80b", PX + 12f, BY + 14f, new java.awt.Color(0xA9, 0x8A, 0x56, 235),
+                gg.llwvm.gui.Theme.muted(), 210, 8.5f, true, Alignment.LEFT_MIDDLE);
+        vg.text("\ue80b", PX + 12f, BY + 14f, gg.llwvm.gui.Theme.accent(),
                 NVGFonts.ICON.getIdentifier(), 13f, Alignment.LEFT_MIDDLE);
         WsaTheme.text(vg, "PROXY MANAGER", PX + 32f, BY + 15f,
-                new java.awt.Color(0xEB, 0xEB, 0xE8), 235, 12f, true, Alignment.LEFT_MIDDLE);
+                gg.llwvm.gui.Theme.text(), 235, 12f, true, Alignment.LEFT_MIDDLE);
+
+        panel(vg, HX, BY, HW, BH);
+        vg.text("\ue889", HX + HW / 2f, BY + BH / 2f, gg.llwvm.gui.Theme.muted(),
+                NVGFonts.ICON.getIdentifier(), 15f, Alignment.CENTER_MIDDLE);
     }
 
     private static void panel(NVGU vg, float x, float y, float w, float h) {
-        vg.roundedRectangle(x, y, w, h, 3f, new java.awt.Color(0x19, 0x1A, 0x1C, 235));
+        vg.roundedRectangle(x, y, w, h, 3f, gg.llwvm.gui.Theme.panel(235));
         vg.roundedRectangleBorder(x, y, w, h, 3f, 1f,
-                new java.awt.Color(0x2E, 0x2E, 0x30, 245), org.nvgu.util.Border.INSIDE);
+                gg.llwvm.gui.Theme.line(245), org.nvgu.util.Border.INSIDE);
     }
 
     @Inject(method = "mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z",
@@ -67,6 +74,9 @@ public class TitleScreenMixin {
                 cir.setReturnValue(true);
             } else if (mx >= PX && mx <= PX + PW) {
                 Minecraft.getInstance().gui.setScreen(new ProxyManagerScreen());
+                cir.setReturnValue(true);
+            } else if (mx >= HX && mx <= HX + HW) {
+                Minecraft.getInstance().gui.setScreen(new NotificationHistoryScreen());
                 cir.setReturnValue(true);
             }
         }

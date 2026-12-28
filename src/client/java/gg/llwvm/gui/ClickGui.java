@@ -4,7 +4,13 @@ import com.mojang.blaze3d.platform.InputConstants;
 import gg.llwvm.LlwvmClient;
 import gg.llwvm.core.ConfigManager;
 import gg.llwvm.bridge.WsaBridge;
+import gg.llwvm.core.NotificationLog;
 import gg.llwvm.core.Setting;
+import gg.llwvm.feature.grim.BypassLab;
+import gg.llwvm.feature.grim.GrimFeedback;
+import gg.llwvm.feature.profile.ServerProfiles;
+import gg.llwvm.feature.tools.AutoReconnect;
+import gg.llwvm.feature.tools.KeyConflicts;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -95,12 +101,21 @@ public final class ClickGui extends Screen {
         return out;
     }
 
-    private static final java.awt.Color ACCENT = new java.awt.Color(0xA9, 0x8A, 0x56);
-    private static final java.awt.Color TEXT = new java.awt.Color(0xEB, 0xEB, 0xE8);
-    private static final java.awt.Color MUTED = new java.awt.Color(0x9A, 0x9A, 0x96);
-    private static final java.awt.Color OK = new java.awt.Color(0x7E, 0x9B, 0x76);
-    private static final java.awt.Color LINE = new java.awt.Color(0x2E, 0x2E, 0x30);
-    private static final java.awt.Color DANGER = new java.awt.Color(0xB5, 0x6A, 0x5E);
+    private static java.awt.Color ACCENT = Theme.accent();
+    private static java.awt.Color TEXT = Theme.text();
+    private static java.awt.Color MUTED = Theme.muted();
+    private static java.awt.Color OK = Theme.ok();
+    private static java.awt.Color LINE = Theme.line();
+    private static java.awt.Color DANGER = Theme.danger();
+
+    private static void syncTheme() {
+        ACCENT = Theme.accent();
+        TEXT = Theme.text();
+        MUTED = Theme.muted();
+        OK = Theme.ok();
+        LINE = Theme.line();
+        DANGER = Theme.danger();
+    }
 
     private final List<ModuleCategory> columnOrder = new ArrayList<>(Arrays.asList(ModuleCategory.values()));
     private final Map<ModuleCategory, Float> columnX = new HashMap<>();
@@ -126,6 +141,16 @@ public final class ClickGui extends Screen {
     private final List<RectHit> configHits = new ArrayList<>();
     private final List<RectHit> hudHits = new ArrayList<>();
     private final List<RectHit> colorHits = new ArrayList<>();
+    private final List<RectHit> profileHits = new ArrayList<>();
+    private final List<RectHit> toolHits = new ArrayList<>();
+    private final List<RectHit> themeHits = new ArrayList<>();
+    private String profilePattern = "";
+    private String profileConfig = "";
+    private int profileFocus;
+    private String profileFeedback = "";
+    private String themeInput = "";
+    private boolean themeInputFocused;
+    private String themeFeedback = "";
 
     private record Control(float x, float y, float w, float h, SettingValue<?> setting,
                            wsa.llwvm.hacks.Module toggleModule, float barX, float barW) {}
@@ -133,8 +158,23 @@ public final class ClickGui extends Screen {
     private record ColumnDrag(ModuleCategory category, float offsetX, float offsetY) {}
     private record RectHit(float x, float y, float w, float h, String id) {}
 
-    private enum Tab { MODULES, CONFIGS, HUD }
+    private enum Tab { MODULES, CONFIGS, HUD, PROFILES, TOOLS, THEME }
     private Tab tab = Tab.MODULES;
+
+    public void openHudTab() { tab = Tab.HUD; resetFocus(); }
+    public void openToolsTab() { tab = Tab.TOOLS; resetFocus(); }
+    public void openThemeTab() { tab = Tab.THEME; resetFocus(); }
+
+    private void resetFocus() {
+        settingsModule = null;
+        colorSetting = null;
+        editingText = null;
+        capturingKey = null;
+        editingConfigName = false;
+        profileFocus = 0;
+        themeInputFocused = false;
+        if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
+    }
     private String search = "";
     private boolean searchFocused;
     private wsa.llwvm.hacks.Module settingsModule;
@@ -277,12 +317,16 @@ public final class ClickGui extends Screen {
     }
 
     private void render(NVGU vg) {
+        syncTheme();
         controls.clear();
         columnRects.clear();
         tabHits.clear();
         configHits.clear();
         hudHits.clear();
         colorHits.clear();
+        profileHits.clear();
+        toolHits.clear();
+        themeHits.clear();
         moduleSwitch = null;
         long nowNanos = System.nanoTime();
         frameDt = lastRenderNanos == 0 ? 0.016f
@@ -292,7 +336,7 @@ public final class ClickGui extends Screen {
             lastMouseX = NanoVGManager.toScaledMouseX(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()));
             lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
         }
-        WsaTheme.backdrop(vg, guiW, guiH, 14f, 120);
+        Theme.backdrop(vg, guiW, guiH, 14f, 120);
         renderTopBar(vg);
         switch (tab) {
             case MODULES -> {
@@ -302,6 +346,9 @@ public final class ClickGui extends Screen {
             }
             case CONFIGS -> renderConfigs(vg);
             case HUD -> renderHudSettings(vg);
+            case PROFILES -> renderProfiles(vg);
+            case TOOLS -> renderTools(vg);
+            case THEME -> renderTheme(vg);
         }
         if (colorSetting != null) renderColorPicker(vg);
         WsaTheme.text(vg, "RShift / ESC: close   ·   Right-click module: settings   ·   Wheel / drag: scroll   ·   Drag sliders",
@@ -311,18 +358,25 @@ public final class ClickGui extends Screen {
     private void renderTopBar(NVGU vg) {
         panel(vg, 24f, 14f, 128f, 38f, 235);
         LlwvmLogo.wordmark(vg, 38f, 33f, 14f, TEXT);
-        float tx = guiW - 302f;
-        float tabTargetX = tx + 44f + tab.ordinal() * 94f;
+        Tab[] tabs = Tab.values();
+        float gap = 5f;
+        float leftEdge = 24f + 128f + 12f;
+        float available = Math.max(200f, guiW - 24f - leftEdge);
+        float tabW = Math.clamp((available - gap * (tabs.length - 1)) / tabs.length, 56f, 88f);
+        float total = tabs.length * tabW + gap * (tabs.length - 1);
+        float tx = Math.max(leftEdge, guiW - 24f - total);
+        int activeIndex = tab.ordinal();
+        float tabTargetX = tx + tabW / 2f + activeIndex * (tabW + gap);
         if (tabIndicatorX < 0f) tabIndicatorX = tabTargetX;
         tabIndicatorX = tabTargetX;
-        for (Tab t : Tab.values()) {
+        for (Tab t : tabs) {
             boolean active = t == tab;
-            boolean hover = contains(tx, 14f, 88f, 38f, lastMouseX, lastMouseY);
-            panel(vg, tx, 14f, 88f, 38f, active || hover ? 245 : 212);
-            WsaTheme.text(vg, t.name(), tx + 44f, 33f, active ? TEXT : MUTED,
-                    240, 11f, true, Alignment.CENTER_MIDDLE);
-            tabHits.add(new RectHit(tx, 14f, 88f, 38f, t.name()));
-            tx += 94f;
+            boolean hover = contains(tx, 14f, tabW, 38f, lastMouseX, lastMouseY);
+            panel(vg, tx, 14f, tabW, 38f, active || hover ? 245 : 212);
+            WsaTheme.text(vg, t.name(), tx + tabW / 2f, 33f, active ? TEXT : MUTED,
+                    240, tabW < 70f ? 9.5f : 10.5f, true, Alignment.CENTER_MIDDLE);
+            tabHits.add(new RectHit(tx, 14f, tabW, 38f, t.name()));
+            tx += tabW + gap;
         }
         vg.roundedRectangle(tabIndicatorX - 10f, 47f, 20f, 3f, 1.5f, ACCENT);
     }
@@ -332,9 +386,7 @@ public final class ClickGui extends Screen {
         float h = 34f;
         float x = (guiW - w) / 2f;
         float y = 16f;
-        vg.roundedRectangle(x, y, w, h, 4f, new java.awt.Color(0x19, 0x1A, 0x1C, 235));
-        vg.roundedRectangleBorder(x, y, w, h, 4f, 1f,
-                new java.awt.Color(0x2E, 0x2E, 0x30, 240), Border.INSIDE);
+        panel(vg, x, y, w, h, 235);
         if (searchFocused) vg.roundedRectangleBorder(x, y, w, h, 4f, 1f, ACCENT, Border.INSIDE);
         vg.roundedRectangle(x + 12f, y + 13f, 7f, 7f, 3.5f, ACCENT);
         WsaTheme.text(vg, search.isEmpty() ? "Search modules..." : search, x + 28f, y + 17f,
@@ -575,10 +627,10 @@ public final class ClickGui extends Screen {
         String[] names = {"R", "G", "B"};
         for (int i = 0; i < 3; i++) {
             float ry = y + 12f + i * 26f;
-            WsaTheme.text(vg, names[i], x + 12f, ry + 6f, WsaTheme.TEXT, 230, 12f, true, Alignment.LEFT_TOP);
+            WsaTheme.text(vg, names[i], x + 12f, ry + 6f, TEXT, 230, 12f, true, Alignment.LEFT_TOP);
             float barX = x + 32f;
             float barW = w - 44f;
-            vg.roundedRectangle(barX, ry + 8f, barW, 6f, 3f, WsaTheme.CONTROL_TRACK);
+            vg.roundedRectangle(barX, ry + 8f, barW, 6f, 3f, Theme.track());
             vg.roundedRectangle(barX, ry + 8f, barW * WsaBridge.colorComponent(colorSetting, i), 6f, 3f,
                     i == 0 ? DANGER : i == 1 ? OK : ACCENT);
             colorHits.add(new RectHit(barX, ry, barW, 20f, String.valueOf(i)));
@@ -795,6 +847,336 @@ public final class ClickGui extends Screen {
         }
     }
 
+    private void renderProfiles(NVGU vg) {
+        profileHits.clear();
+        float x = 24f;
+        float y = 72f;
+        float w = 380f;
+        float h = Math.min(guiH - 96f, 460f);
+        panel(vg, x, y, w, h, 235);
+        WsaTheme.label(vg, "SERVER PROFILES", x + 16f, y + 12f, ACCENT, 220);
+        boolean enabled = ServerProfiles.isEnabled();
+        String state = enabled ? "ON" : "OFF";
+        WsaTheme.text(vg, state, x + w - 62f, y + 21f, enabled ? OK : MUTED, 230, 9.5f, true,
+                Alignment.RIGHT_MIDDLE);
+        float swx = x + w - 52f;
+        float swy = y + 11f;
+        vg.roundedRectangle(swx, swy, 36f, 18f, 9f, enabled ? ACCENT : Theme.track());
+        vg.roundedRectangleBorder(swx, swy, 36f, 18f, 9f, 1f, enabled ? ACCENT : LINE, Border.INSIDE);
+        vg.circle(swx + (enabled ? 27f : 9f), swy + 9f, 6.2f, enabled ? Theme.onAccent() : Theme.muted());
+        profileHits.add(new RectHit(swx - 4f, swy - 4f, 44f, 26f, "TOGGLE"));
+        vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, LINE);
+
+        float cy = y + 48f;
+        WsaTheme.label(vg, "HOST PATTERN", x + 16f, cy, MUTED, 205);
+        cy += 13f;
+        cy = textField(vg, x + 16f, cy, w - 32f, 30f, profilePattern,
+                "e.g. *.hypixel.net or play.example.com", profileFocus == 1, "FOCUS:1", profileHits);
+        cy += 8f;
+        WsaTheme.label(vg, "MODULE CONFIG", x + 16f, cy, MUTED, 205);
+        cy += 13f;
+        cy = textField(vg, x + 16f, cy, w - 32f, 30f, profileConfig,
+                "e.g. hypixel-legit", profileFocus == 2, "FOCUS:2", profileHits);
+        cy += 8f;
+
+        float bw = (w - 42f) / 2f;
+        pillAction(vg, x + 16f, cy, bw, 28f, "ADD PROFILE", true, "ADD", profileHits);
+        pillAction(vg, x + 26f + bw, cy, bw, 28f, "ASSIGN CURRENT", false, "ASSIGN", profileHits);
+        cy += 36f;
+        if (!profileFeedback.isEmpty()) {
+            WsaTheme.text(vg, profileFeedback, x + 16f, cy, MUTED, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+        }
+        cy += 16f;
+        vg.line(x + 16f, cy, x + w - 16f, cy, 1f, LINE);
+        cy += 10f;
+
+        List<ServerProfiles.Profile> profiles = ServerProfiles.all();
+        String host = ServerProfiles.currentHost();
+        WsaTheme.text(vg, profiles.size() + " profiles"
+                        + (host.isEmpty() ? "" : "  ·  current: " + host),
+                x + 16f, cy, MUTED, 195, 9.5f, false, Alignment.LEFT_MIDDLE);
+        cy += 16f;
+        if (profiles.isEmpty()) {
+            WsaTheme.text(vg, "No server profiles yet", x + w / 2f, cy + 30f, MUTED, 200, 11f,
+                    false, Alignment.CENTER_MIDDLE);
+            return;
+        }
+        float listBottom = y + h - 10f;
+        for (ServerProfiles.Profile p : profiles) {
+            if (cy + 34f > listBottom) break;
+            vg.roundedRectangle(x + 12f, cy, w - 24f, 32f, 8f, Theme.row(220));
+            vg.roundedRectangleBorder(x + 12f, cy, w - 24f, 32f, 8f, 1f, LINE, Border.INSIDE);
+            String left = fitText(vg, p.pattern, 11.5f, w - 140f);
+            WsaTheme.text(vg, left, x + 22f, cy + 10f, TEXT, 235, 11.5f, true, Alignment.LEFT_MIDDLE);
+            WsaTheme.text(vg, p.config, x + w - 54f, cy + 10f, ACCENT, 230, 10f, true,
+                    Alignment.RIGHT_MIDDLE);
+            float dx = x + w - 40f;
+            boolean dh = contains(dx - 3f, cy + 4f, 24f, 24f, lastMouseX, lastMouseY);
+            WsaTheme.text(vg, "×", dx + 9f, cy + 16f, dh ? DANGER : MUTED, 230, 13f, true,
+                    Alignment.CENTER_MIDDLE);
+            profileHits.add(new RectHit(dx - 3f, cy + 4f, 24f, 24f, "REMOVE:" + p.pattern));
+            cy += 36f;
+        }
+    }
+
+    private float textField(NVGU vg, float x, float y, float w, float h, String value,
+                            String placeholder, boolean focused, String hitId, List<RectHit> hits) {
+        vg.roundedRectangle(x, y, w, h, 9f, Theme.input(220));
+        vg.roundedRectangleBorder(x, y, w, h, 9f, 1f, focused ? ACCENT : LINE, Border.INSIDE);
+        String shown = value.isEmpty() ? placeholder : value + (focused ? "_" : "");
+        WsaTheme.text(vg, fitTail(vg, shown, 11f, w - 20f), x + 10f, y + h / 2f,
+                value.isEmpty() ? MUTED : TEXT, 230, 11f, false, Alignment.LEFT_MIDDLE);
+        if (hitId != null && hits != null) hits.add(new RectHit(x, y, w, h, hitId));
+        return y + h;
+    }
+
+    private void pillAction(NVGU vg, float x, float y, float w, float h, String label, boolean primary,
+                            String hitId, List<RectHit> hits) {
+        boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
+        java.awt.Color bg = primary ? (hover ? ACCENT : Theme.accent(200)) : (hover ? Theme.rowHover() : Theme.row());
+        vg.roundedRectangle(x, y, w, h, h / 2f, bg);
+        vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, primary ? ACCENT : LINE, Border.INSIDE);
+        WsaTheme.text(vg, label, x + w / 2f, y + h / 2f, primary ? Theme.onAccent() : TEXT,
+                235, 9f, true, Alignment.CENTER_MIDDLE);
+        if (hits != null && hitId != null) hits.add(new RectHit(x, y, w, h, hitId));
+    }
+
+    private void renderTools(NVGU vg) {
+        toolHits.clear();
+        float x = 24f;
+        float y = 72f;
+        float colW = Math.min(370f, (guiW - 48f - 16f) / 2f);
+        float h = Math.min(guiH - 96f, 480f);
+
+        // Anti-cheat lab + Grim feedback
+        panel(vg, x, y, colW, h, 235);
+        WsaTheme.label(vg, "BYPASS LAB", x + 16f, y + 12f, ACCENT, 220);
+        vg.line(x + 1f, y + 38f, x + colW - 1f, y + 38f, 1f, LINE);
+        float cy = y + 48f;
+        String status = BypassLab.running()
+                ? "Running " + BypassLab.activeName() + "  " + (int) (BypassLab.progress() * 100) + "%"
+                : BypassLab.status();
+        WsaTheme.text(vg, fitText(vg, status, 10f, colW - 32f), x + 16f, cy, MUTED, 220, 10f,
+                false, Alignment.LEFT_MIDDLE);
+        cy += 18f;
+        if (BypassLab.running()) {
+            float barW = colW - 32f;
+            vg.roundedRectangle(x + 16f, cy, barW, 4f, 2f, Theme.track());
+            vg.roundedRectangle(x + 16f, cy, barW * BypassLab.progress(), 4f, 2f, ACCENT);
+            cy += 12f;
+        }
+        int idx = 0;
+        for (BypassLab.Scenario sc : BypassLab.SCENARIOS) {
+            float bw = (colW - 38f) / 2f;
+            float bx = x + 16f + (idx % 2) * (bw + 6f);
+            float by = cy + (idx / 2) * 34f;
+            boolean running = BypassLab.running();
+            pillAction(vg, bx, by, bw, 28f, sc.name().toUpperCase(Locale.ROOT), false,
+                    running ? null : "LAB:" + sc.name(), running ? null : toolHits);
+            idx++;
+        }
+        cy += ((BypassLab.SCENARIOS.length + 1) / 2) * 34f + 2f;
+        if (BypassLab.running()) {
+            pillAction(vg, x + 16f, cy, colW - 32f, 26f, "CANCEL SCENARIO", false, "LAB_CANCEL", toolHits);
+            cy += 32f;
+        }
+        WsaTheme.text(vg, fitText(vg, BypassLab.lastResult(), 9.5f, colW - 32f),
+                x + 16f, cy, BypassLab.hasResult() ? (BypassLab.lastPassed() ? OK : DANGER) : MUTED,
+                220, 9.5f, false, Alignment.LEFT_MIDDLE);
+        cy += 20f;
+        vg.line(x + 16f, cy, x + colW - 16f, cy, 1f, LINE);
+        cy += 10f;
+        WsaTheme.label(vg, "GRIM FEEDBACK", x + 16f, cy, ACCENT, 220);
+        float clearW = 48f;
+        float clearH = 18f;
+        float clearX = x + colW - 16f - clearW;
+        boolean ch = contains(clearX, cy - 8f, clearW, clearH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(clearX, cy - 8f, clearW, clearH, 9f, ch ? Theme.rowHover() : Theme.row());
+        WsaTheme.text(vg, "CLEAR", clearX + clearW / 2f, cy + 1f, MUTED, 225, 8f, true,
+                Alignment.CENTER_MIDDLE);
+        toolHits.add(new RectHit(clearX, cy - 8f, clearW, clearH, "GRIM_CLEAR"));
+        cy += 14f;
+        WsaTheme.text(vg, fitText(vg, GrimFeedback.summary(), 9.5f, colW - 32f),
+                x + 16f, cy, GrimFeedback.total() == 0 ? MUTED : TEXT, 215, 9.5f, false,
+                Alignment.LEFT_MIDDLE);
+        cy += 18f;
+        List<GrimFeedback.Event> events = GrimFeedback.events();
+        if (events.isEmpty()) {
+            WsaTheme.text(vg, "Server corrections will appear here", x + 16f, cy + 12f, MUTED, 185,
+                    9.5f, false, Alignment.LEFT_MIDDLE);
+        } else {
+            int shown = 0;
+            for (GrimFeedback.Event e : events) {
+                if (cy + 30f > y + h - 8f || shown >= 7) break;
+                java.awt.Color dot = switch (e.type()) {
+                    case "SETBACK" -> DANGER;
+                    case "VELOCITY" -> Theme.accent();
+                    default -> OK;
+                };
+                vg.circle(x + 20f, cy + 8f, 2.4f, dot);
+                WsaTheme.text(vg, fitText(vg, e.type() + "  " + e.detail(), 10f, colW - 88f),
+                        x + 30f, cy + 8f, TEXT, 225, 10f, false, Alignment.LEFT_MIDDLE);
+                WsaTheme.text(vg, fitText(vg, e.modules(), 8.5f, 70f),
+                        x + colW - 16f, cy + 8f, MUTED, 190, 8.5f, false, Alignment.RIGHT_MIDDLE);
+                cy += 16f;
+                shown++;
+            }
+        }
+
+        // Right column: key conflicts + stability
+        float rx = x + colW + 16f;
+        panel(vg, rx, y, colW, h, 235);
+        WsaTheme.label(vg, "KEY CONFLICTS", rx + 16f, y + 12f, ACCENT, 220);
+        vg.line(rx + 1f, y + 38f, rx + colW - 1f, y + 38f, 1f, LINE);
+        float ry = y + 48f;
+        List<KeyConflicts.Conflict> conflicts = KeyConflicts.find();
+        if (conflicts.isEmpty()) {
+            WsaTheme.text(vg, "No conflicting keybinds", rx + 16f, ry, OK, 220, 10.5f, false,
+                    Alignment.LEFT_MIDDLE);
+            ry += 22f;
+        } else {
+            for (KeyConflicts.Conflict c : conflicts) {
+                if (ry + 30f > y + h - 130f) break;
+                vg.roundedRectangle(rx + 12f, ry - 4f, colW - 24f, 26f, 8f, Theme.row(200));
+                String key = WsaBridge.keyName(c.key()).toUpperCase(Locale.ROOT);
+                WsaTheme.text(vg, key, rx + 20f, ry + 9f, DANGER, 235, 9.5f, true, Alignment.LEFT_MIDDLE);
+                String names = fitText(vg, String.join(", ", c.names()), 9.5f, colW - 116f);
+                WsaTheme.text(vg, names, rx + 96f, ry + 9f, TEXT, 220, 9.5f, false,
+                        Alignment.LEFT_MIDDLE);
+                ry += 30f;
+            }
+        }
+        ry = Math.max(ry + 6f, y + h - 158f);
+        vg.line(rx + 16f, ry, rx + colW - 16f, ry, 1f, LINE);
+        ry += 10f;
+        WsaTheme.label(vg, "STABILITY", rx + 16f, ry, ACCENT, 220);
+        ry += 18f;
+        boolean auto = LlwvmClient.AUTO_RECONNECT.get();
+        WsaTheme.text(vg, "Auto reconnect", rx + 16f, ry, TEXT, 225, 10.5f, false, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, auto ? "ON" : "OFF", rx + colW - 62f, ry, auto ? OK : MUTED, 230, 9f, true,
+                Alignment.RIGHT_MIDDLE);
+        float asx = rx + colW - 52f;
+        float asy = ry - 9f;
+        vg.roundedRectangle(asx, asy, 36f, 18f, 9f, auto ? ACCENT : Theme.track());
+        vg.circle(asx + (auto ? 27f : 9f), asy + 9f, 6.2f, auto ? Theme.onAccent() : Theme.muted());
+        toolHits.add(new RectHit(asx - 4f, asy - 4f, 44f, 26f, "AUTORECONNECT"));
+        ry += 24f;
+        WsaTheme.text(vg, "Quick accounts  ·  " + WsaBridge.keyName(LlwvmClient.ACCOUNT_SWITCH_KEY.get()),
+                rx + 16f, ry, MUTED, 215, 9.5f, false, Alignment.LEFT_MIDDLE);
+        ry += 22f;
+        String crash = gg.llwvm.core.CrashGuard.recovered()
+                ? gg.llwvm.core.CrashGuard.recoveryMessage() : "Crash guard armed";
+        WsaTheme.text(vg, fitText(vg, crash, 9f, colW - 32f), rx + 16f, ry,
+                gg.llwvm.core.CrashGuard.recovered() ? DANGER : MUTED, 200, 9f, false,
+                Alignment.LEFT_MIDDLE);
+        ry += 24f;
+        pillAction(vg, rx + 16f, ry, colW - 32f, 26f, "NOTIFICATION HISTORY",
+                false, "OPEN_HISTORY", toolHits);
+    }
+
+    private void renderTheme(NVGU vg) {
+        themeHits.clear();
+        float x = 24f;
+        float y = 72f;
+        float w = 380f;
+        float h = Math.min(guiH - 96f, 470f);
+        panel(vg, x, y, w, h, 235);
+        WsaTheme.label(vg, "THEME", x + 16f, y + 12f, ACCENT, 220);
+        WsaTheme.text(vg, Theme.presetName().toUpperCase(Locale.ROOT), x + w - 16f, y + 21f,
+                MUTED, 215, 9f, true, Alignment.RIGHT_MIDDLE);
+        vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, LINE);
+        float cy = y + 50f;
+
+        WsaTheme.text(vg, "Surface", x + 16f, cy, TEXT, 225, 11f, false, Alignment.LEFT_MIDDLE);
+        boolean light = Theme.isLight();
+        float bw = 96f;
+        float bx = x + w - 16f - bw;
+        boolean lh = contains(bx, cy - 14f, bw, 28f, lastMouseX, lastMouseY);
+        vg.roundedRectangle(bx, cy - 14f, bw, 28f, 14f, lh ? Theme.rowHover() : Theme.row());
+        vg.roundedRectangleBorder(bx, cy - 14f, bw, 28f, 14f, 1f, LINE, Border.INSIDE);
+        WsaTheme.text(vg, light ? "LIGHT" : "DARK", bx + bw / 2f, cy, TEXT, 235, 9f, true,
+                Alignment.CENTER_MIDDLE);
+        themeHits.add(new RectHit(bx, cy - 14f, bw, 28f, "MODE"));
+        cy += 30f;
+        vg.line(x + 16f, cy, x + w - 16f, cy, 1f, LINE);
+        cy += 12f;
+
+        WsaTheme.label(vg, "ACCENT PRESETS", x + 16f, cy, MUTED, 205);
+        cy += 14f;
+        int col = 0;
+        for (Theme.Preset preset : Theme.PRESETS) {
+            float pw = (w - 38f) / 2f;
+            float px = x + 16f + (col % 2) * (pw + 6f);
+            float py = cy + (col / 2) * 34f;
+            boolean selected = Theme.matchesPreset(preset.name());
+            boolean hover = contains(px, py, pw, 28f, lastMouseX, lastMouseY);
+            vg.roundedRectangle(px, py, pw, 28f, 10f, selected ? Theme.rowHover() : Theme.row());
+            vg.roundedRectangleBorder(px, py, pw, 28f, 10f, 1f, selected ? ACCENT : LINE, Border.INSIDE);
+            java.awt.Color swatch = new java.awt.Color(preset.rgb());
+            vg.circle(px + 16f, py + 14f, 5f, swatch);
+            WsaTheme.text(vg, preset.name(), px + 28f, py + 14f, selected || hover ? TEXT : MUTED,
+                    230, 10f, selected, Alignment.LEFT_MIDDLE);
+            themeHits.add(new RectHit(px, py, pw, 28f, "PRESET:" + preset.name()));
+            col++;
+        }
+        cy += ((Theme.PRESETS.length + 1) / 2) * 34f + 4f;
+        vg.line(x + 16f, cy, x + w - 16f, cy, 1f, LINE);
+        cy += 12f;
+
+        WsaTheme.label(vg, "CUSTOM HEX OR THEME JSON", x + 16f, cy, MUTED, 205);
+        cy += 14f;
+        cy = textField(vg, x + 16f, cy, w - 32f, 30f, themeInput,
+                "#RRGGBB or paste theme JSON", themeInputFocused, "FOCUS", themeHits);
+        cy += 8f;
+        float half = (w - 38f) / 2f;
+        pillAction(vg, x + 16f, cy, half, 28f, "APPLY", true, "APPLY", themeHits);
+        pillAction(vg, x + 22f + half, cy, half, 28f, "COPY JSON", false, "COPY", themeHits);
+        cy += 34f;
+        if (!themeFeedback.isEmpty()) {
+            WsaTheme.text(vg, fitText(vg, themeFeedback, 9.5f, w - 32f), x + 16f, cy, MUTED, 220,
+                    9.5f, false, Alignment.LEFT_MIDDLE);
+        }
+        cy += 18f;
+        pillAction(vg, x + 16f, cy, w - 32f, 26f, "RESET TO BRASS DARK", false, "RESET", themeHits);
+    }
+
+    private static String fitText(NVGU vg, String text, float size, float maxWidth) {
+        return fitTail(vg, text == null ? "" : text, size, maxWidth);
+    }
+
+    private static String fitTail(NVGU vg, String text, float size, float maxWidth) {
+        if (text == null || text.isEmpty()) return "";
+        String font = wsa.llwvm.utils.nanovg.NVGFonts.INTER.getIdentifier();
+        if (vg.textWidth(text, font, size) <= maxWidth) return text;
+        String value = text;
+        while (value.length() > 1 && vg.textWidth("…" + value, font, size) > maxWidth)
+            value = value.substring(0, value.length() - 1);
+        return "…" + value;
+    }
+
+    private void applyThemeInput() {
+        String raw = themeInput == null ? "" : themeInput.trim();
+        if (raw.isEmpty()) {
+            themeFeedback = "Enter #RRGGBB or theme JSON";
+            return;
+        }
+        if (raw.startsWith("{")) {
+            if (Theme.importJson(raw)) themeFeedback = "Theme imported";
+            else themeFeedback = "Invalid theme JSON";
+            return;
+        }
+        String hex = raw.startsWith("#") ? raw.substring(1) : raw;
+        if (hex.length() == 6) {
+            try {
+                Theme.setAccent(Integer.parseInt(hex, 16));
+                themeFeedback = "Accent set to #" + hex.toUpperCase(Locale.ROOT);
+                return;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        themeFeedback = "Enter 6-digit hex or theme JSON";
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         float mx = NanoVGManager.toScaledMouseX(event.x());
@@ -808,13 +1190,89 @@ public final class ClickGui extends Screen {
             if (contains(r, mx, my)) {
                 tab = Tab.valueOf(r.id());
                 setSearchFocused(false);
-                settingsModule = null;
-                colorSetting = null;
-                editingText = null;
-                capturingKey = null;
-                editingConfigName = false;
+                resetFocus();
                 return true;
             }
+        }
+
+        if (tab == Tab.PROFILES) {
+            for (RectHit r : profileHits) {
+                if (!contains(r, mx, my)) continue;
+                if (r.id().equals("TOGGLE")) {
+                    ServerProfiles.setEnabled(!ServerProfiles.isEnabled());
+                } else if (r.id().startsWith("FOCUS:")) {
+                    profileFocus = Integer.parseInt(r.id().substring(6));
+                    profileFeedback = "";
+                    if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
+                } else if (r.id().equals("ADD")) {
+                    if (profilePattern.isBlank() || profileConfig.isBlank()) {
+                        profileFeedback = "Enter a host pattern and a config name";
+                    } else {
+                        ServerProfiles.add(profilePattern, profileConfig);
+                        profileFeedback = "Saved " + ServerProfiles.all().size() + " profile(s)";
+                    }
+                } else if (r.id().equals("ASSIGN")) {
+                    profileFeedback = ServerProfiles.assignCurrent(profileConfig);
+                } else if (r.id().startsWith("REMOVE:")) {
+                    ServerProfiles.remove(r.id().substring(7));
+                    profileFeedback = "Removed profile";
+                }
+                return true;
+            }
+            profileFocus = 0;
+            if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
+            return true;
+        }
+
+        if (tab == Tab.TOOLS) {
+            for (RectHit r : toolHits) {
+                if (!contains(r, mx, my)) continue;
+                String id = r.id();
+                if (id.startsWith("LAB:")) {
+                    BypassLab.start(id.substring(4));
+                } else if (id.equals("LAB_CANCEL")) {
+                    BypassLab.cancel("Cancelled");
+                } else if (id.equals("GRIM_CLEAR")) {
+                    GrimFeedback.clear();
+                } else if (id.equals("AUTORECONNECT")) {
+                    LlwvmClient.AUTO_RECONNECT.set(!LlwvmClient.AUTO_RECONNECT.get());
+                    ConfigManager.save();
+                } else if (id.equals("OPEN_HISTORY")) {
+                    if (minecraft != null) minecraft.gui.setScreen(new NotificationHistoryScreen());
+                }
+                return true;
+            }
+            return true;
+        }
+
+        if (tab == Tab.THEME) {
+            for (RectHit r : themeHits) {
+                if (!contains(r, mx, my)) continue;
+                String id = r.id();
+                if (id.equals("MODE")) {
+                    Theme.setLight(!Theme.isLight());
+                    themeFeedback = "Mode: " + (Theme.isLight() ? "light" : "dark");
+                } else if (id.startsWith("PRESET:")) {
+                    Theme.applyPreset(id.substring(7));
+                    themeFeedback = "Preset: " + Theme.presetName();
+                } else if (id.equals("FOCUS")) {
+                    themeInputFocused = true;
+                    if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
+                } else if (id.equals("APPLY")) {
+                    applyThemeInput();
+                } else if (id.equals("COPY")) {
+                    if (minecraft != null) minecraft.keyboardHandler.setClipboard(Theme.exportJson());
+                    themeFeedback = "Theme JSON copied to clipboard";
+                } else if (id.equals("RESET")) {
+                    Theme.reset();
+                    themeInput = "";
+                    themeFeedback = "Reset to Brass dark";
+                }
+                return true;
+            }
+            themeInputFocused = false;
+            if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
+            return true;
         }
 
         if (tab == Tab.CONFIGS) {
@@ -1006,9 +1464,9 @@ public final class ClickGui extends Screen {
     }
 
     private static void panel(NVGU vg, float x, float y, float w, float h, int alpha) {
-        vg.roundedRectangle(x, y, w, h, 4f, new java.awt.Color(0x19, 0x1A, 0x1C, alpha));
+        vg.roundedRectangle(x, y, w, h, 4f, Theme.panel(alpha));
         vg.roundedRectangleBorder(x, y, w, h, 4f, 1f,
-                new java.awt.Color(0x2E, 0x2E, 0x30, Math.min(255, alpha + 15)),
+                Theme.line(Math.min(255, alpha + 15)),
                 Border.INSIDE);
     }
 
@@ -1234,6 +1692,42 @@ public final class ClickGui extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (profileFocus != 0) {
+            String current = profileFocus == 1 ? profilePattern : profileConfig;
+            if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN) {
+                profileFocus = 0;
+                if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
+            } else if (event.key() == InputConstants.KEY_BACKSPACE && !current.isEmpty()) {
+                if (profileFocus == 1) profilePattern = profilePattern.substring(0, profilePattern.length() - 1);
+                else profileConfig = profileConfig.substring(0, profileConfig.length() - 1);
+            } else if (event.key() == InputConstants.KEY_V
+                    && (event.modifiers() & InputConstants.MOD_CONTROL) != 0 && minecraft != null) {
+                String clip = minecraft.keyboardHandler.getClipboard();
+                if (clip != null) {
+                    clip = clip.replaceAll("[\\r\\n]+", " ").trim();
+                    if (profileFocus == 1) profilePattern = (profilePattern + clip);
+                    else profileConfig = (profileConfig + clip);
+                }
+            }
+            return true;
+        }
+        if (themeInputFocused) {
+            if (event.key() == InputConstants.KEY_ESCAPE) {
+                themeInputFocused = false;
+                if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
+            } else if (event.key() == InputConstants.KEY_RETURN) {
+                themeInputFocused = false;
+                if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
+                applyThemeInput();
+            } else if (event.key() == InputConstants.KEY_BACKSPACE && !themeInput.isEmpty()) {
+                themeInput = themeInput.substring(0, themeInput.length() - 1);
+            } else if (event.key() == InputConstants.KEY_V
+                    && (event.modifiers() & InputConstants.MOD_CONTROL) != 0 && minecraft != null) {
+                String clip = minecraft.keyboardHandler.getClipboard();
+                if (clip != null) themeInput = clip.replaceAll("[\\r\\n]+", " ").trim();
+            }
+            return true;
+        }
         if (capturingKey != null) {
             WsaBridge.setKey(capturingKey, event.key());
             capturingKey = null;
@@ -1294,6 +1788,16 @@ public final class ClickGui extends Screen {
     @Override
     public boolean charTyped(CharacterEvent event) {
         int c = event.codepoint();
+        if (profileFocus != 0 && c >= 32 && c != 127) {
+            String add = new String(Character.toChars(c));
+            if (profileFocus == 1 && profilePattern.length() < 96) profilePattern += add;
+            else if (profileFocus == 2 && profileConfig.length() < 64) profileConfig += add;
+            return true;
+        }
+        if (themeInputFocused && c >= 32 && c != 127 && themeInput.length() < 512) {
+            themeInput += new String(Character.toChars(c));
+            return true;
+        }
         if (editingText != null && c >= 32 && c != 127 && textBuffer.length() < 64) {
             textBuffer += (char) c;
             return true;

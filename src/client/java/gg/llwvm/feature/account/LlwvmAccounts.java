@@ -123,6 +123,9 @@ public final class LlwvmAccounts {
    }
 
    public static void use(LlwvmAccounts.Account account) {
+      if (account == null) return;
+      account.lastUsed = System.currentTimeMillis();
+      save();
       if (account.expired() && account.renewable()) {
          refresh(account, () -> apply(account));
          return;
@@ -130,9 +133,37 @@ public final class LlwvmAccounts {
       apply(account);
    }
 
+   public static LlwvmAccounts.Account find(String name) {
+      if (name == null) return null;
+      for (LlwvmAccounts.Account account : all()) {
+         if (account.name.equalsIgnoreCase(name)) return account;
+      }
+      return null;
+   }
+
+   public static String activeProxyId() {
+      Minecraft mc = Minecraft.getInstance();
+      if (mc == null || mc.getUser() == null) return null;
+      LlwvmAccounts.Account account = find(mc.getUser().getName());
+      if (account == null || account.proxyId == null || account.proxyId.isBlank()) return null;
+      return account.proxyId;
+   }
+
+   public static void setProxy(LlwvmAccounts.Account account, String proxyId) {
+      if (account == null) return;
+      account.proxyId = proxyId == null || proxyId.isBlank() ? null : proxyId;
+      save();
+   }
+
+   public static String proxyIdOf(LlwvmAccounts.Account account) {
+      return account == null || account.proxyId == null || account.proxyId.isBlank() ? null : account.proxyId;
+   }
+
    private static void apply(LlwvmAccounts.Account account) {
+      account.lastUsed = System.currentTimeMillis();
       ((MinecraftAccessor) Minecraft.getInstance()).setLlwvmUser(
             new User(account.name, parseUuid(account.uuid), account.token, Optional.empty(), Optional.empty()));
+      save();
    }
 
    private static final java.util.Set<String> refreshing = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -528,6 +559,10 @@ public final class LlwvmAccounts {
       public long expires;
       /** Microsoft refresh token: lets an expired access token be renewed. */
       public String refresh;
+      /** Optional proxy binding (ProxyEntry.id) used for this account's connections. */
+      public String proxyId;
+      /** Epoch millis of the last time this account was selected. */
+      public long lastUsed;
 
       Account(String name, String uuid, String token, boolean microsoft) {
          this(name, uuid, token, microsoft, null);

@@ -35,11 +35,22 @@ breaks, that's expected alpha behaviour — please report it with logs.
   heads, in-game HUD editor (drag + resize), blur/glass effects with a
   Performance toggle
 - **Alt Manager** — manage multiple accounts: Microsoft device-code login,
-  session/cookie import, pasted access tokens with expiry checks
+  session/cookie import, pasted access tokens with expiry checks, recent/A-Z
+  sorting and per-account proxy binding
 - **Proxy Manager** — SOCKS5 / SOCKS4 / HTTP proxy list with optional auth,
-  active-route toggle, live `host:port` connectivity tests and persistence in
-  `llwvm/proxies.json`; outbound game connections and server pings tunnel
-  through the selected proxy
+  URL / list / subscription import, server-list ping with MOTD and latency,
+  TCP checks, host routing rules, auto-select (lowest latency) and automatic
+  fallback; game connections and server pings tunnel through the active route
+- **Server Profiles & Themes** — per-server module config profiles applied on
+  join; dark/light themes, accent presets and custom accent with JSON
+  export/import
+- **Command palette & quick accounts** — Ctrl+K fuzzy palette for screens,
+  modules, configs, accounts, proxies and tools; F6 quick account switcher
+- **Grim tools** — passive Grim Feedback overlay (corrections, setbacks,
+  velocity) and scripted Bypass Lab scenarios for Speed, LongJump and KillAura
+- **Stability** — crash guard with config backup/quarantine on unclean exit,
+  auto-reconnect after unexpected disconnects, keybind conflict detector and
+  notification history
 - **Vulkan rendering path** — custom NanoVG Vulkan renderer with an OpenGL
   compatibility fallback (now the vanilla backend in 26.4)
 
@@ -51,7 +62,10 @@ breaks, that's expected alpha behaviour — please report it with logs.
 | Search modules         | Type in ClickGUI search box |
 | Navigate ClickGUI      | Arrow keys / Tab / Enter |
 | Open Alt Manager       | Button on the title screen |
+| Command palette        | Ctrl+K |
+| Quick account switcher | F6 |
 | Close ClickGUI         | Right Shift / Esc |
+| Cancel auto-reconnect  | Esc on the disconnect screen |
 
 Keybinds are rebindable per module in the ClickGUI settings panel.
 

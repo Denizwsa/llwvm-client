@@ -80,12 +80,17 @@ public class Client implements IMinecraft {
         ModuleManager.onInitialize();
         ChatUtil.showLog("Initialized Module Manager");
 
+        gg.llwvm.core.CrashGuard.beforeLoad();
         configManager.load();
         ChatUtil.showLog("Loaded config");
 
         FileUtil.INSTANCE.updateCheckAsync();
         Yomi.start();
 
+        try {
+            gg.llwvm.feature.tools.Systems.start();
+        } catch (Throwable ignored) {
+        }
 
         ChatUtil.showLog("Loaded Wsa Client " + clientVersion);
         loaded = true;

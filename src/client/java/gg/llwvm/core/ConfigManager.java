@@ -49,6 +49,8 @@ public final class ConfigManager {
     private static List<Setting<?>> uiSettings() {
         List<Setting<?>> out = new ArrayList<>();
         out.add(LlwvmClient.GUI_KEY);
+        out.add(LlwvmClient.ACCOUNT_SWITCH_KEY);
+        out.add(LlwvmClient.AUTO_RECONNECT);
         out.addAll(Hud.uiSettings());
         out.addAll(ClickGui.columnSettings());
         return out;

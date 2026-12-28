@@ -22,12 +22,23 @@ import org.nvgu.util.Border;
 
 /** NanoVG Alt Manager styled like the ClickGUI; backed by LlwvmAccounts. */
 public final class AltManagerScreen extends Screen {
-    private static final java.awt.Color ACCENT = new java.awt.Color(0xA9, 0x8A, 0x56);
-    private static final java.awt.Color TEXT = new java.awt.Color(0xEB, 0xEB, 0xE8);
-    private static final java.awt.Color MUTED = new java.awt.Color(0x9A, 0x9A, 0x96);
-    private static final java.awt.Color LINE = new java.awt.Color(0x2E, 0x2E, 0x30);
-    private static final java.awt.Color OK = new java.awt.Color(0x7E, 0x9B, 0x76);
-    private static final java.awt.Color DANGER = new java.awt.Color(0xB5, 0x6A, 0x5E);
+    private static java.awt.Color ACCENT = Theme.accent();
+    private static java.awt.Color TEXT = Theme.text();
+    private static java.awt.Color MUTED = Theme.muted();
+    private static java.awt.Color LINE = Theme.line();
+    private static java.awt.Color OK = Theme.ok();
+    private static java.awt.Color DANGER = Theme.danger();
+    private boolean sortByName;
+
+    private static void syncTheme() {
+        ACCENT = Theme.accent();
+        TEXT = Theme.text();
+        MUTED = Theme.muted();
+        LINE = Theme.line();
+        OK = Theme.ok();
+        DANGER = Theme.danger();
+    }
+
     private final List<ClickTarget> targets = new ArrayList<>();
     private record ClickTarget(float x, float y, float w, float h, Runnable action, Runnable secondary) {}
 
@@ -78,9 +89,10 @@ public final class AltManagerScreen extends Screen {
             lastMouseX = NanoVGManager.toScaledMouseX(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()));
             lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
         }
+        syncTheme();
         openAlpha = WsaTheme.easeOutCubic((float) (System.currentTimeMillis() - openedAt) / 180f);
         float offY = (1f - openAlpha) * 10f;
-        WsaTheme.backdrop(vg, guiW, guiH, 14f, 110);
+        Theme.backdrop(vg, guiW, guiH, 14f, 110);
 
         float pad = 24f;
         float headerH = 44f;
@@ -110,6 +122,10 @@ public final class AltManagerScreen extends Screen {
             boolean aa = LlwvmAccounts.isActive(a);
             boolean ab = LlwvmAccounts.isActive(b);
             if (aa != ab) return aa ? -1 : 1;
+            if (!sortByName) {
+                int recent = Long.compare(b.lastUsed, a.lastUsed);
+                if (recent != 0) return recent;
+            }
             if (a.microsoft != b.microsoft) return a.microsoft ? -1 : 1;
             return a.name.compareToIgnoreCase(b.name);
         });
@@ -120,7 +136,13 @@ public final class AltManagerScreen extends Screen {
         }
         String count = accounts.size() == total ? String.valueOf(total) : accounts.size() + "/" + total;
         WsaTheme.label(vg, "ACCOUNTS (" + count + ")", x + 14f, y + 12f, ACCENT, 220);
-        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, WsaTheme.line(180));
+        boolean sortHover = lastMouseX >= x + w - 72f && lastMouseX <= x + w - 12f
+                && lastMouseY >= y + 4f && lastMouseY <= y + 26f;
+        WsaTheme.text(vg, sortByName ? "SORT: A-Z" : "SORT: RECENT", x + w - 14f, y + 15f,
+                sortHover ? TEXT : MUTED, 215, 8.5f, true, Alignment.RIGHT_MIDDLE);
+        targets.add(new ClickTarget(x + w - 84f, y + 4f, 76f, 24f,
+                () -> sortByName = !sortByName, null));
+        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, Theme.line(180));
 
         float filterY = y + 42f;
         flatPanel(vg, x + 12f, filterY, w - 24f, 28f, 175);
@@ -141,25 +163,44 @@ public final class AltManagerScreen extends Screen {
                     x + w / 2f, rowY + 30f, MUTED, 200, 12f, false, Alignment.CENTER_MIDDLE);
         }
         for (LlwvmAccounts.Account account : accounts) {
-            if (rowY + 28f > listBottom) break;
+            if (rowY + 32f > listBottom) break;
             boolean active = LlwvmAccounts.isActive(account);
             boolean hover = lastMouseX >= x + 6f && lastMouseX <= x + w - 6f
-                    && lastMouseY >= rowY && lastMouseY <= rowY + 26f;
-            if (active) vg.roundedRectangle(x + 6f, rowY, w - 12f, 26f, 8f, WsaTheme.raised(190));
-            else if (hover) vg.roundedRectangle(x + 6f, rowY, w - 12f, 26f, 8f, new java.awt.Color(255, 255, 255, 14));
-            java.awt.Color dot = active ? OK : account.expired() ? DANGER : new java.awt.Color(0x55, 0x57, 0x5C);
-            vg.roundedRectangle(x + 13f, rowY + 10f, 6f, 6f, 3f, dot);
-            WsaTheme.text(vg, account.name, x + 26f, rowY + 13f,
-                    active ? TEXT : MUTED, 235, 12.5f,
-                    false, Alignment.LEFT_MIDDLE);
-            String tag = account.expired() ? "EXPIRED" : account.microsoft ? "MICROSOFT" : "OFFLINE";
-            WsaTheme.text(vg, tag, x + w - 14f, rowY + 13f,
-                    account.expired() ? DANGER : account.microsoft ? ACCENT : MUTED, 210, 10f,
-                    true, Alignment.RIGHT_MIDDLE);
+                    && lastMouseY >= rowY && lastMouseY <= rowY + 30f;
+            if (active) vg.roundedRectangle(x + 6f, rowY, w - 12f, 30f, 9f, Theme.rowHover(235));
+            else if (hover) vg.roundedRectangle(x + 6f, rowY, w - 12f, 30f, 9f, Theme.row(230));
+            java.awt.Color dot = active ? OK : account.expired() ? DANGER : Theme.dim();
+            vg.roundedRectangle(x + 13f, rowY + 12f, 6f, 6f, 3f, dot);
             LlwvmAccounts.Account a = account;
-            targets.add(new ClickTarget(x + 6f, rowY, w - 12f, 26f,
+            String proxyId = LlwvmAccounts.proxyIdOf(account);
+            gg.llwvm.feature.proxy.ProxyEntry boundProxy = proxyId == null ? null : gg.llwvm.feature.proxy.LlwvmProxies.find(proxyId);
+            String chipLabel = boundProxy == null ? "DIRECT" : boundProxy.type + " " + boundProxy.label();
+            if (chipLabel.length() > 17) chipLabel = chipLabel.substring(0, 16) + "…";
+            float chipW = 86f;
+            float chipX = x + w - 10f - chipW;
+            float chipY = rowY + 5f;
+            boolean chipHover = lastMouseX >= chipX && lastMouseX <= chipX + chipW
+                    && lastMouseY >= chipY && lastMouseY <= chipY + 20f;
+            vg.roundedRectangle(chipX, chipY, chipW, 20f, 10f,
+                    boundProxy != null ? Theme.accent(chipHover ? 60 : 34) : Theme.input(chipHover ? 230 : 190));
+            vg.roundedRectangleBorder(chipX, chipY, chipW, 20f, 10f, 1f,
+                    boundProxy != null ? Theme.accent(170) : Theme.line(190), Border.INSIDE);
+            WsaTheme.text(vg, chipLabel, chipX + chipW / 2f, chipY + 10f,
+                    boundProxy != null ? ACCENT : MUTED, 220, 8f, true, Alignment.CENTER_MIDDLE);
+
+            String tag = account.expired() ? "EXPIRED" : account.microsoft ? "MS" : "OFFLINE";
+            String shownName = account.name;
+            if (shownName.length() > 14) shownName = shownName.substring(0, 13) + "…";
+            WsaTheme.text(vg, shownName, x + 26f, rowY + 15f,
+                    active ? TEXT : MUTED, 235, 12f,
+                    false, Alignment.LEFT_MIDDLE);
+            WsaTheme.text(vg, tag, chipX - 6f, rowY + 15f,
+                    account.expired() ? DANGER : account.microsoft ? ACCENT : MUTED, 200, 8f,
+                    true, Alignment.RIGHT_MIDDLE);
+            targets.add(new ClickTarget(x + 6f, rowY, w - 12f, 30f,
                     () -> LlwvmAccounts.use(a), () -> LlwvmAccounts.remove(a)));
-            rowY += 28f;
+            targets.add(new ClickTarget(chipX, chipY, chipW, 20f, () -> cycleAccountProxy(a), null));
+            rowY += 32f;
         }
 
         WsaTheme.text(vg, "Click to sign in · Right-click to remove",
@@ -178,7 +219,7 @@ public final class AltManagerScreen extends Screen {
     private void renderLoginPanel(NVGU vg, float x, float y, float w, float h) {
         flatPanel(vg, x, y, w, h, 185);
         WsaTheme.label(vg, "SESSION / LOGIN", x + 16f, y + 12f, ACCENT, 220);
-        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, WsaTheme.line(180));
+        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, Theme.line(180));
 
         float fieldY = y + 48f;
         flatPanel(vg, x + 14f, fieldY, w - 28f, 34f, 175);
@@ -224,17 +265,42 @@ public final class AltManagerScreen extends Screen {
         WsaTheme.text(vg, first, x + 24f, statusY + 27f, TEXT, 225, 12f,
                 false, Alignment.LEFT_TOP);
         if (!second.isEmpty()) {
-            WsaTheme.text(vg, second, x + 24f, statusY + 42f, WsaTheme.MUTED, 210, 11f,
+            WsaTheme.text(vg, second, x + 24f, statusY + 42f, MUTED, 210, 11f,
                     false, Alignment.LEFT_TOP);
+        }
+    }
+
+    private void cycleAccountProxy(LlwvmAccounts.Account account) {
+        List<gg.llwvm.feature.proxy.ProxyEntry> proxies = gg.llwvm.feature.proxy.LlwvmProxies.all();
+        String current = LlwvmAccounts.proxyIdOf(account);
+        if (current == null) {
+            if (proxies.isEmpty()) {
+                Hud.notify("Proxy", "No proxies configured", false);
+                return;
+            }
+            LlwvmAccounts.setProxy(account, proxies.get(0).id);
+            Hud.notify("Proxy binding", account.name + " → " + proxies.get(0).type + " " + proxies.get(0).label(), true);
+            return;
+        }
+        int idx = -1;
+        for (int i = 0; i < proxies.size(); i++) {
+            if (proxies.get(i).id.equals(current)) { idx = i; break; }
+        }
+        if (idx >= 0 && idx + 1 < proxies.size()) {
+            LlwvmAccounts.setProxy(account, proxies.get(idx + 1).id);
+            Hud.notify("Proxy binding", account.name + " → " + proxies.get(idx + 1).type + " " + proxies.get(idx + 1).label(), true);
+        } else {
+            LlwvmAccounts.setProxy(account, null);
+            Hud.notify("Proxy binding", account.name + " → direct", true);
         }
     }
 
     private void addButton(NVGU vg, float x, float y, float w, float h, String label,
                            Runnable action, Runnable secondary, boolean centered) {
         boolean hover = lastMouseX >= x && lastMouseX <= x + w && lastMouseY >= y && lastMouseY <= y + h;
-        Color bg = WsaTheme.raised(hover ? 215 : 165);
+        Color bg = hover ? Theme.rowHover(235) : Theme.row(215);
         vg.roundedRectangle(x, y, w, h, h / 2f, bg);
-        vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, WsaTheme.line(210), Border.INSIDE);
+        vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, Theme.line(210), Border.INSIDE);
         WsaTheme.text(vg, label, centered ? x + w / 2f : x + 12f, y + h / 2f,
                 TEXT, 235, 12f, true,
                 centered ? Alignment.CENTER_MIDDLE : Alignment.LEFT_MIDDLE);
@@ -244,9 +310,9 @@ public final class AltManagerScreen extends Screen {
 
     private void flatPanel(NVGU vg, float x, float y, float w, float h, int alpha) {
         int a = (int) (alpha * openAlpha);
-        vg.roundedRectangle(x, y, w, h, 12f, new java.awt.Color(0x19, 0x1A, 0x1C, a));
+        vg.roundedRectangle(x, y, w, h, 12f, Theme.panel(a));
         vg.roundedRectangleBorder(x, y, w, h, 12f, 1f,
-                new java.awt.Color(0x2E, 0x2E, 0x30, Math.min(255, a + 15)),
+                Theme.line(Math.min(255, a + 15)),
                 org.nvgu.util.Border.INSIDE);
     }
 

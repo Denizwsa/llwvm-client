@@ -133,20 +133,43 @@ public final class WsaBridge {
 
     public static String keyName(int key) {
         if (key == wsa.llwvm.utils.input.Keys.KEY_UNKNOWN) return "None";
-        if (key >= 290 && key <= 301) return "F" + (key - 289);
-        if (key >= 65 && key <= 90) return String.valueOf((char) key);
-        if (key >= 48 && key <= 57) return String.valueOf((char) key);
+        if (wsa.llwvm.utils.input.Keys.isMouseKey(key)) return wsa.llwvm.utils.input.Keys.mouseKeyName(key);
+        String printable = wsa.llwvm.utils.input.Keys.printableKeyName(key);
+        if (printable != null) return printable.toUpperCase(Locale.ROOT);
         return switch (key) {
-            case 32 -> "Space";
-            case 340 -> "LShift";
-            case 344 -> "RShift";
-            case 341 -> "LCtrl";
-            case 345 -> "RCtrl";
-            case 342 -> "LAlt";
-            case 346 -> "RAlt";
-            case 256, 41 -> "Esc";
-            case 259, 42 -> "Backspace";
-            case 261 -> "Tab";
+            case wsa.llwvm.utils.input.Keys.KEY_SPACE -> "Space";
+            case wsa.llwvm.utils.input.Keys.KEY_ESCAPE -> "Esc";
+            case wsa.llwvm.utils.input.Keys.KEY_ENTER -> "Enter";
+            case wsa.llwvm.utils.input.Keys.KEY_TAB -> "Tab";
+            case wsa.llwvm.utils.input.Keys.KEY_BACKSPACE -> "Backspace";
+            case wsa.llwvm.utils.input.Keys.KEY_INSERT -> "Insert";
+            case wsa.llwvm.utils.input.Keys.KEY_DELETE -> "Delete";
+            case wsa.llwvm.utils.input.Keys.KEY_RIGHT -> "Right";
+            case wsa.llwvm.utils.input.Keys.KEY_LEFT -> "Left";
+            case wsa.llwvm.utils.input.Keys.KEY_DOWN -> "Down";
+            case wsa.llwvm.utils.input.Keys.KEY_UP -> "Up";
+            case wsa.llwvm.utils.input.Keys.KEY_PAGE_UP -> "Page Up";
+            case wsa.llwvm.utils.input.Keys.KEY_PAGE_DOWN -> "Page Down";
+            case wsa.llwvm.utils.input.Keys.KEY_HOME -> "Home";
+            case wsa.llwvm.utils.input.Keys.KEY_END -> "End";
+            case wsa.llwvm.utils.input.Keys.KEY_LEFT_SHIFT -> "LShift";
+            case wsa.llwvm.utils.input.Keys.KEY_LEFT_CONTROL -> "LCtrl";
+            case wsa.llwvm.utils.input.Keys.KEY_LEFT_ALT -> "LAlt";
+            case wsa.llwvm.utils.input.Keys.KEY_RIGHT_SHIFT -> "RShift";
+            case wsa.llwvm.utils.input.Keys.KEY_RIGHT_CONTROL -> "RCtrl";
+            case wsa.llwvm.utils.input.Keys.KEY_RIGHT_ALT -> "RAlt";
+            case wsa.llwvm.utils.input.Keys.KEY_F1 -> "F1";
+            case wsa.llwvm.utils.input.Keys.KEY_F2 -> "F2";
+            case wsa.llwvm.utils.input.Keys.KEY_F3 -> "F3";
+            case wsa.llwvm.utils.input.Keys.KEY_F4 -> "F4";
+            case wsa.llwvm.utils.input.Keys.KEY_F5 -> "F5";
+            case wsa.llwvm.utils.input.Keys.KEY_F6 -> "F6";
+            case wsa.llwvm.utils.input.Keys.KEY_F7 -> "F7";
+            case wsa.llwvm.utils.input.Keys.KEY_F8 -> "F8";
+            case wsa.llwvm.utils.input.Keys.KEY_F9 -> "F9";
+            case wsa.llwvm.utils.input.Keys.KEY_F10 -> "F10";
+            case wsa.llwvm.utils.input.Keys.KEY_F11 -> "F11";
+            case wsa.llwvm.utils.input.Keys.KEY_F12 -> "F12";
             default -> "Key " + key;
         };
     }

@@ -28,19 +28,35 @@ import wsa.llwvm.utils.render.WsaTheme;
 
 /** NanoVG Proxy Manager: SOCKS5 / SOCKS4 / HTTP proxies, routing toggle and live checks. */
 public final class ProxyManagerScreen extends Screen {
-   private static final Color ACCENT = new Color(0xA9, 0x8A, 0x56);
-   private static final Color ACCENT_BRIGHT = new Color(0xC4, 0xA4, 0x6D);
-   private static final Color TEXT = new Color(0xEB, 0xEB, 0xE8);
-   private static final Color MUTED = new Color(0x9A, 0x9A, 0x96);
-   private static final Color DIM = new Color(0x6B, 0x6C, 0x6E);
-   private static final Color LINE = new Color(0x2E, 0x2E, 0x30);
-   private static final Color PANEL = new Color(0x19, 0x1A, 0x1C);
-   private static final Color INPUT = new Color(0x14, 0x15, 0x17);
-   private static final Color ROW = new Color(0x1E, 0x1F, 0x21);
-   private static final Color ROW_HOVER = new Color(0x25, 0x26, 0x28);
-   private static final Color OK = new Color(0x7E, 0x9B, 0x76);
-   private static final Color DANGER = new Color(0xB5, 0x6A, 0x5E);
-   private static final Color DARK_TEXT = new Color(0x15, 0x14, 0x12);
+   private static Color ACCENT = Theme.accent();
+   private static Color ACCENT_BRIGHT = Theme.accentBright();
+   private static Color TEXT = Theme.text();
+   private static Color MUTED = Theme.muted();
+   private static Color DIM = Theme.dim();
+   private static Color LINE = Theme.line();
+   private static Color PANEL = Theme.panel();
+   private static Color INPUT = Theme.input();
+   private static Color ROW = Theme.row();
+   private static Color ROW_HOVER = Theme.rowHover();
+   private static Color OK = Theme.ok();
+   private static Color DANGER = Theme.danger();
+   private static Color DARK_TEXT = Theme.onAccent();
+
+   private static void syncTheme() {
+      ACCENT = Theme.accent();
+      ACCENT_BRIGHT = Theme.accentBright();
+      TEXT = Theme.text();
+      MUTED = Theme.muted();
+      DIM = Theme.dim();
+      LINE = Theme.line();
+      PANEL = Theme.panel();
+      INPUT = Theme.input();
+      ROW = Theme.row();
+      ROW_HOVER = Theme.rowHover();
+      OK = Theme.ok();
+      DANGER = Theme.danger();
+      DARK_TEXT = Theme.onAccent();
+   }
 
    private static final String[] TYPES = {ProxyEntry.SOCKS5, ProxyEntry.SOCKS4, ProxyEntry.HTTP};
 
@@ -48,8 +64,22 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private enum Field {
-      HOST, USER, PASS, TARGET
+      HOST, USER, PASS, TARGET, RULE_PATTERN, IMPORT_TEXT, IMPORT_URL
    }
+
+   private enum View {
+      LIST, RULES, IMPORT
+   }
+
+   private View view = View.LIST;
+   private String rulePattern = "";
+   private String ruleTarget = LlwvmProxies.DIRECT;
+   private String importText = "";
+   private String importUrl = "";
+   private volatile String importNotice = "";
+   private volatile boolean fetching;
+   private boolean importFocused;
+   private float importScroll;
 
    private record ParsedProxy(String type, String host, int port, String username, String password, String error) {
       static ParsedProxy fail(String message) {
@@ -118,6 +148,7 @@ public final class ProxyManagerScreen extends Screen {
    // ------------------------------------------------------------------ render
 
    private void render(NVGU vg) {
+      syncTheme();
       targets.clear();
       long nowNanos = System.nanoTime();
       dt = Math.min(0.05f, Math.max(0.001f, (nowNanos - lastFrameNanos) / 1_000_000_000f));
@@ -131,24 +162,353 @@ public final class ProxyManagerScreen extends Screen {
       long nowMs = System.currentTimeMillis();
       float elapsed = nowMs - openedAt;
 
-      WsaTheme.backdrop(vg, guiW, guiH, 14f, 110);
+      Theme.backdrop(vg, guiW, guiH, 14f, 110);
       vg.rectangle(0f, 0f, guiW, guiH, new Color(0x10, 0x11, 0x12, 70));
 
       float pad = 24f;
       float headerT = WsaTheme.easeOutCubic(elapsed / 190f);
       renderHeader(vg, pad, 20f - (1f - headerT) * 12f, guiW - pad * 2f, 44f, headerT, nowMs);
+      renderTabs(vg, pad, 70f, guiW - pad * 2f, 30f, headerT);
 
-      float colY = 76f;
+      float colY = 108f;
       float colH = Math.max(180f, guiH - colY - 24f);
       float leftW = Math.clamp(guiW * 0.44f, 280f, 560f);
       float rightX = pad + leftW + 16f;
       float rightW = Math.max(220f, guiW - rightX - pad);
 
       float leftT = WsaTheme.easeOutCubic((elapsed - 35f) / 230f);
-      renderProxyList(vg, pad - (1f - leftT) * 18f, colY, leftW, colH, leftT, nowMs);
-
       float rightT = WsaTheme.easeOutCubic((elapsed - 70f) / 230f);
-      renderEditor(vg, rightX + (1f - rightT) * 18f, colY, rightW, colH, rightT, nowMs);
+      switch (view) {
+         case LIST -> {
+            renderProxyList(vg, pad - (1f - leftT) * 18f, colY, leftW, colH, leftT, nowMs);
+            renderEditor(vg, rightX + (1f - rightT) * 18f, colY, rightW, colH, rightT, nowMs);
+         }
+         case RULES -> {
+            renderRulesList(vg, pad - (1f - leftT) * 18f, colY, leftW, colH, leftT);
+            renderRuleEditor(vg, rightX + (1f - rightT) * 18f, colY, rightW, colH, rightT);
+         }
+         case IMPORT -> renderImport(vg, pad, colY, guiW - pad * 2f, colH, leftT);
+      }
+   }
+
+   private void renderTabs(NVGU vg, float x, float y, float w, float h, float alpha) {
+      vg.save();
+      vg.globalAlpha(alpha, () -> {
+         float bw = 82f;
+         float bh = 26f;
+         float cx = x;
+         View[] views = View.values();
+         for (View v : views) {
+            boolean active = v == view;
+            boolean hover = inRect(lastMouseX, lastMouseY, cx, y + (h - bh) / 2f, bw, bh);
+            Color bg = active ? a(ACCENT, 190f) : hover ? a(ROW_HOVER, 230f) : a(ROW, 170f);
+            Color fg = active ? a(DARK_TEXT, 255f) : hover ? TEXT : MUTED;
+            vg.roundedRectangle(cx, y + (h - bh) / 2f, bw, bh, bh / 2f, bg);
+            vg.roundedRectangleBorder(cx, y + (h - bh) / 2f, bw, bh, bh / 2f, 1f,
+                  active ? a(ACCENT_BRIGHT, 150f) : a(LINE, 190f), Border.INSIDE);
+            WsaTheme.text(vg, v.name(), cx + bw / 2f, y + h / 2f, fg, 240, 9f, true, Alignment.CENTER_MIDDLE);
+            targets.add(new ClickTarget(cx, y + (h - bh) / 2f, bw, bh, () -> {
+               view = v;
+               setFocusedField(null);
+            }));
+            cx += bw + 6f;
+         }
+
+         float right = x + w;
+         float toggleW = 36f;
+         float pillW = 112f;
+         boolean room = right - cx > pillW * 2f + 20f;
+         if (room) {
+            float py = y + (h - 24f) / 2f;
+            for (int i = 0; i < 2; i++) {
+               boolean auto = i == 0 ? LlwvmProxies.isAutoSelect() : LlwvmProxies.isFallback();
+               String label = i == 0 ? "AUTO" : "FALLBACK";
+               float px = right - pillW * (2 - i) - (i == 0 ? 6f : 0f);
+               boolean hover = inRect(lastMouseX, lastMouseY, px, py, pillW, 24f);
+               vg.roundedRectangle(px, py, pillW, 24f, 12f, hover ? a(ROW_HOVER, 220f) : a(ROW, 160f));
+               vg.roundedRectangleBorder(px, py, pillW, 24f, 12f, 1f, a(LINE, 180f), Border.INSIDE);
+               WsaTheme.text(vg, label, px + 10f, py + 12f, auto ? ACCENT_BRIGHT : MUTED, 235, 8.5f, true,
+                     Alignment.LEFT_MIDDLE);
+               float tx = px + pillW - 8f - toggleW;
+               vg.roundedRectangle(tx, py + 3f, toggleW, 18f, 9f, auto ? a(ACCENT, 225f) : a(new Color(0x30, 0x31, 0x33), 235f));
+               vg.roundedRectangleBorder(tx, py + 3f, toggleW, 18f, 9f, 1f, auto ? ACCENT_BRIGHT : LINE, Border.INSIDE);
+               vg.circle(tx + (auto ? 27f : 9f), py + 12f, 6.2f, auto ? a(DARK_TEXT, 255f) : MUTED);
+               boolean isAuto = i == 0;
+               targets.add(new ClickTarget(px, py, pillW, 24f, () -> {
+                  if (isAuto) LlwvmProxies.setAutoSelect(!LlwvmProxies.isAutoSelect());
+                  else LlwvmProxies.setFallback(!LlwvmProxies.isFallback());
+               }));
+            }
+         }
+      });
+      vg.restore();
+   }
+
+   private void renderRulesList(NVGU vg, float x, float y, float w, float h, float alpha) {
+      List<LlwvmProxies.Rule> rules = LlwvmProxies.rules();
+      vg.save();
+      vg.globalAlpha(alpha, () -> {
+         panelBox(vg, x, y, w, h, 190);
+         WsaTheme.label(vg, "ROUTING RULES (" + rules.size() + ")", x + 16f, y + 12f, ACCENT, 230);
+         vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, a(LINE, 185f));
+         float ry = y + 52f;
+         if (rules.isEmpty()) {
+            WsaTheme.text(vg, "No host rules yet", x + w / 2f, ry + 28f, MUTED, 200, 11f, false,
+                  Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "Rules override the global proxy for matching servers",
+                  x + w / 2f, ry + 46f, MUTED, 170, 9f, false, Alignment.CENTER_MIDDLE);
+            return;
+         }
+         for (LlwvmProxies.Rule rule : rules) {
+            if (ry + 46f > y + h - 12f) break;
+            boolean hover = inRect(lastMouseX, lastMouseY, x + 8f, ry, w - 16f, 40f);
+            vg.roundedRectangle(x + 8f, ry, w - 16f, 40f, 10f, hover ? a(ROW_HOVER, 220f) : a(ROW, 190f));
+            vg.roundedRectangleBorder(x + 8f, ry, w - 16f, 40f, 10f, 1f, a(LINE, 175f), Border.INSIDE);
+            WsaTheme.text(vg, fitText(vg, rule.pattern, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 11.5f, w - 130f),
+                  x + 20f, ry + 13f, TEXT, 240, 11.5f, true, Alignment.LEFT_MIDDLE);
+            String targetLabel;
+            Color targetColor;
+            if (LlwvmProxies.DIRECT.equalsIgnoreCase(rule.proxyId)) {
+               targetLabel = "DIRECT";
+               targetColor = MUTED;
+            } else {
+               ProxyEntry proxy = LlwvmProxies.find(rule.proxyId);
+               targetLabel = proxy == null ? "missing proxy" : proxy.type + " " + proxy.label();
+               targetColor = proxy == null ? DANGER : ACCENT_BRIGHT;
+            }
+            WsaTheme.text(vg, fitText(vg, targetLabel, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f, w - 80f),
+                  x + 20f, ry + 28f, targetColor, 225, 10f, true, Alignment.LEFT_MIDDLE);
+            float dx = x + w - 34f;
+            boolean dh = inRect(lastMouseX, lastMouseY, dx, ry + 8f, 24f, 24f);
+            icon(vg, MaterialIcon.DELETE, dx + 12f, ry + 20f, 13f, dh ? DANGER : MUTED, Alignment.CENTER_MIDDLE);
+            String pattern = rule.pattern;
+            targets.add(new ClickTarget(dx, ry + 8f, 24f, 24f, () -> LlwvmProxies.removeRule(pattern)));
+            ry += 48f;
+         }
+      });
+      vg.restore();
+   }
+
+   private void renderRuleEditor(NVGU vg, float x, float y, float w, float h, float alpha) {
+      vg.save();
+      vg.globalAlpha(alpha, () -> {
+         panelBox(vg, x, y, w, h, 190);
+         WsaTheme.label(vg, "ADD RULE", x + 16f, y + 12f, ACCENT, 230);
+         vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, a(LINE, 185f));
+         float px = x + 16f;
+         float pw = w - 32f;
+         float cy = y + 50f;
+         WsaTheme.label(vg, "HOST PATTERN", px, cy, MUTED, 220);
+         cy += 14f;
+         renderInputField(vg, Field.RULE_PATTERN, px, cy, pw, 30f, "*.hypixel.net or play.example.com",
+               MaterialIcon.PUBLIC, false, System.currentTimeMillis());
+         cy += 40f;
+         WsaTheme.label(vg, "TARGET", px, cy, MUTED, 220);
+         cy += 14f;
+         String targetLabel;
+         Color targetFg = TEXT;
+         if (LlwvmProxies.DIRECT.equalsIgnoreCase(ruleTarget)) {
+            targetLabel = "DIRECT  (bypass proxies)";
+            targetFg = MUTED;
+         } else {
+            ProxyEntry proxy = LlwvmProxies.find(ruleTarget);
+            targetLabel = proxy == null ? "Pick a target" : proxy.type + "  " + proxy.label();
+            targetFg = ACCENT_BRIGHT;
+         }
+         boolean tHover = inRect(lastMouseX, lastMouseY, px, cy, pw, 30f);
+         vg.roundedRectangle(px, cy, pw, 30f, 10f, tHover ? a(ROW_HOVER, 230f) : a(INPUT, 200f));
+         vg.roundedRectangleBorder(px, cy, pw, 30f, 10f, 1f, a(LINE, 190f), Border.INSIDE);
+         WsaTheme.text(vg, fitText(vg, targetLabel, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10.5f, pw - 44f),
+               px + 12f, cy + 15f, targetFg, 235, 10.5f, true, Alignment.LEFT_MIDDLE);
+         icon(vg, MaterialIcon.RELOAD, px + pw - 18f, cy + 15f, 12f, MUTED, Alignment.CENTER_MIDDLE);
+         targets.add(new ClickTarget(px, cy, pw, 30f, () -> {
+            List<String> ids = new ArrayList<>();
+            ids.add(LlwvmProxies.DIRECT);
+            for (ProxyEntry proxy : LlwvmProxies.all()) ids.add(proxy.id);
+            int idx = ids.indexOf(ruleTarget);
+            ruleTarget = ids.get((idx + 1) % ids.size());
+         }));
+         cy += 42f;
+         pillButton(vg, "btn:addRule", px, cy, pw, 30f, "ADD RULE", MaterialIcon.ADD, true, true, true, () -> {
+            String pattern = rulePattern.trim();
+            if (pattern.isEmpty()) {
+               importNotice = "";
+               return;
+            }
+            LlwvmProxies.addRule(pattern, ruleTarget);
+            rulePattern = "";
+         });
+         cy += 44f;
+         vg.line(px, cy, px + pw, cy, 1f, a(LINE, 160f));
+         cy += 14f;
+         WsaTheme.label(vg, "HOW ROUTING RESOLVES", px, cy, MUTED, 220);
+         cy += 16f;
+         String[] order = {
+               "1. First matching host rule (DIRECT or proxy)",
+               "2. Account-bound proxy from Alt Manager",
+               "3. Auto-select: lowest latency online proxy",
+               "4. Global active proxy"
+         };
+         for (String line : order) {
+            WsaTheme.text(vg, fitText(vg, line, NVGFonts.INTER.getIdentifier(), 9.5f, pw),
+                  px, cy, MUTED, 200, 9.5f, false, Alignment.LEFT_MIDDLE);
+            cy += 16f;
+         }
+         cy += 8f;
+         pillButton(vg, "btn:clearRules", px, Math.min(cy, y + h - 40f), pw, 28f, "CLEAR ALL RULES",
+               MaterialIcon.DELETE, false, !LlwvmProxies.rules().isEmpty(), true,
+               () -> LlwvmProxies.clearRules());
+      });
+      vg.restore();
+   }
+
+   private void renderImport(NVGU vg, float x, float y, float w, float h, float alpha) {
+      vg.save();
+      vg.globalAlpha(alpha, () -> {
+         panelBox(vg, x, y, w, h, 190);
+         WsaTheme.label(vg, "IMPORT PROXIES", x + 16f, y + 12f, ACCENT, 230);
+         vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, a(LINE, 185f));
+         float px = x + 16f;
+         float pw = w - 32f;
+         float cy = y + 50f;
+
+         WsaTheme.label(vg, "PASTE LIST  ·  one per line", px, cy, MUTED, 220);
+         cy += 14f;
+         float boxH = Math.min(Math.max(96f, h - 300f), 260f);
+         boolean focused = focusedField == Field.IMPORT_TEXT;
+         vg.roundedRectangle(px, cy, pw, boxH, 12f, a(INPUT, 230f));
+         vg.roundedRectangleBorder(px, cy, pw, boxH, 12f, 1f, focused ? ACCENT : a(LINE, 190f), Border.INSIDE);
+         List<String> lines = wrapImportLines(vg, importText, pw - 24f);
+         final float boxTop = cy;
+         final float boxHeight = boxH;
+         vg.scissor(px + 2f, boxTop + 6f, pw - 4f, boxHeight - 12f, () -> {
+            if (lines.isEmpty()) {
+               WsaTheme.text(vg, "socks5://user:pass@host:1080\nhost:port\nhttp://host:8080",
+                     px + 12f, boxTop + 12f, MUTED, 150, 10f, false, Alignment.LEFT_TOP);
+            } else {
+               float ly = boxTop + 9f - importScroll;
+               for (String line : lines) {
+                  if (ly > boxTop - 12f && ly < boxTop + boxHeight + 4f) {
+                     WsaTheme.text(vg, line, px + 12f, ly, TEXT, 225, 10f, false, Alignment.LEFT_TOP);
+                  }
+                  ly += 14f;
+               }
+            }
+         });
+         float maxImp = Math.max(0f, lines.size() * 14f - boxH + 18f);
+         importScroll = Math.clamp(importScroll, 0f, maxImp);
+         targets.add(new ClickTarget(px, cy, pw, boxH, () -> setFocusedField(Field.IMPORT_TEXT)));
+         cy += boxH + 10f;
+
+         float half = (pw - 10f) / 2f;
+         pillButton(vg, "btn:doImport", px, cy, half, 30f, "IMPORT", MaterialIcon.ADD, true, true, true, this::submitImport);
+         pillButton(vg, "btn:clearImport", px + half + 10f, cy, half, 30f, "CLEAR", MaterialIcon.DELETE, false,
+               !importText.isEmpty(), true, () -> { importText = ""; importNotice = ""; });
+         cy += 42f;
+
+         vg.line(px, cy, px + pw, cy, 1f, a(LINE, 160f));
+         cy += 14f;
+         WsaTheme.label(vg, "SUBSCRIPTION URL", px, cy, MUTED, 220);
+         cy += 14f;
+         float urlW = Math.max(120f, pw - 112f);
+         renderInputField(vg, Field.IMPORT_URL, px, cy, urlW, 30f, "https://example.com/proxies.txt",
+               MaterialIcon.PUBLIC, false, System.currentTimeMillis());
+         pillButton(vg, "btn:fetchImport", px + urlW + 8f, cy, pw - urlW - 8f, 30f,
+               fetching ? "FETCHING" : "FETCH", MaterialIcon.RELOAD, false, !fetching, true, this::fetchImport);
+         cy += 42f;
+
+         if (!importNotice.isEmpty()) {
+            WsaTheme.text(vg, fitText(vg, importNotice, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f, pw),
+                  px, cy, ACCENT_BRIGHT, 225, 10f, false, Alignment.LEFT_MIDDLE);
+            cy += 18f;
+         }
+         WsaTheme.text(vg, "Supported: socks5://, socks4://, http:// with optional user:pass@",
+               px, cy, MUTED, 185, 9.5f, false, Alignment.LEFT_MIDDLE);
+         cy += 14f;
+         WsaTheme.text(vg, "Bare host:port defaults to SOCKS5. Duplicates are skipped.",
+               px, cy, MUTED, 170, 9.5f, false, Alignment.LEFT_MIDDLE);
+      });
+      vg.restore();
+   }
+
+   private List<String> wrapImportLines(NVGU vg, String text, float maxWidth) {
+      List<String> out = new ArrayList<>();
+      if (text == null || text.isEmpty()) return out;
+      String font = NVGFonts.INTER.getIdentifier();
+      for (String raw : text.split("\\r?\\n", -1)) {
+         if (raw.isEmpty()) { out.add(""); continue; }
+         String rest = raw;
+         while (vg.textWidth(rest, font, 10f) > maxWidth && rest.length() > 1) {
+            int cut = rest.length() - 1;
+            while (cut > 1 && vg.textWidth(rest.substring(0, cut), font, 10f) > maxWidth) cut--;
+            out.add(rest.substring(0, cut));
+            rest = rest.substring(cut);
+         }
+         out.add(rest);
+      }
+      return out;
+   }
+
+   private void submitImport() {
+      List<ProxyEntry> parsed = new ArrayList<>();
+      int skipped = 0;
+      for (String raw : importText.split("\\r?\\n")) {
+         String line = raw.trim();
+         if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
+         ParsedProxy p = parseProxy(line, ProxyEntry.SOCKS5, "", "");
+         if (p.error != null) { skipped++; continue; }
+         parsed.add(new ProxyEntry(p.type, p.host, p.port, p.username, p.password));
+      }
+      int added = LlwvmProxies.addAll(parsed);
+      importNotice = "Imported " + added + " proxy(s)" + (skipped > 0 ? " · skipped " + skipped : "")
+            + " · total " + LlwvmProxies.all().size();
+   }
+
+   private void fetchImport() {
+      String url = importUrl.trim();
+      if (url.isEmpty()) {
+         importNotice = "Enter a subscription URL first";
+         return;
+      }
+      if (!url.startsWith("http://") && !url.startsWith("https://")) {
+         importNotice = "URL must start with http:// or https://";
+         return;
+      }
+      fetching = true;
+      importNotice = "Fetching subscription...";
+      Thread worker = new Thread(() -> {
+         try {
+            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                  .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                  .connectTimeout(java.time.Duration.ofSeconds(10)).build();
+            java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+                  .timeout(java.time.Duration.ofSeconds(15)).GET().build();
+            java.net.http.HttpResponse<String> response = client.send(request,
+                  java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() / 100 != 2) {
+               importNotice = "Fetch failed · HTTP " + response.statusCode();
+               return;
+            }
+            List<ProxyEntry> parsed = new ArrayList<>();
+            int skipped = 0;
+            for (String raw : response.body().split("\\r?\\n")) {
+               String line = raw.trim();
+               if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
+               ParsedProxy p = parseProxy(line, ProxyEntry.SOCKS5, "", "");
+               if (p.error != null) { skipped++; continue; }
+               parsed.add(new ProxyEntry(p.type, p.host, p.port, p.username, p.password));
+            }
+            int added = LlwvmProxies.addAll(parsed);
+            importNotice = "Subscription: added " + added + (skipped > 0 ? " · skipped " + skipped : "")
+                  + " · total " + LlwvmProxies.all().size();
+         } catch (Throwable error) {
+            importNotice = "Fetch failed · " + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+         } finally {
+            fetching = false;
+         }
+      }, "llwvm-proxy-import");
+      worker.setDaemon(true);
+      worker.start();
    }
 
    private void renderHeader(NVGU vg, float x, float y, float w, float h, float alpha, long nowMs) {
@@ -269,12 +629,22 @@ public final class ProxyManagerScreen extends Screen {
 
          float footerY = y + h - footerH;
          vg.line(x + 1f, footerY, x + w - 1f, footerY, 1f, a(LINE, 160f));
-         float bw = 92f;
+         float bw = 78f;
          float bh = 26f;
          float bx = x + w - 16f - bw;
          float by = footerY + (footerH - bh) / 2f;
+         float pingX = bx - 6f - bw;
+         if (pingX > x + 30f) {
+            pillButton(vg, "btn:pingAll", pingX, by, bw, bh, "PING ALL", MaterialIcon.SIGNAL, false,
+                  !entries.isEmpty(), true, () -> {
+                     saveTarget();
+                     ProxyChecker.pingAll(LlwvmProxies.all(), currentTarget());
+                  });
+         } else {
+            pingX = bx;
+         }
          String hint = fitText(vg, "Click a row to edit", NVGFonts.INTER.getIdentifier(), 9.5f,
-               Math.max(40f, bx - (x + 16f) - 10f));
+               Math.max(20f, pingX - (x + 16f) - 10f));
          WsaTheme.text(vg, hint, x + 16f, footerY + footerH / 2f, MUTED, 185, 9.5f, false, Alignment.LEFT_MIDDLE);
          pillButton(vg, "btn:testAll", bx, by, bw, bh, "TEST ALL", MaterialIcon.RELOAD, false,
                !entries.isEmpty(), true, () -> {
@@ -374,7 +744,14 @@ public final class ProxyManagerScreen extends Screen {
             statusColor = ACCENT_BRIGHT;
          } else if (res.state == ProxyChecker.State.OK) {
             vg.circle(leftX + 3f, statusY, 2.2f, OK);
+            ProxyChecker.PingResult ping = ProxyChecker.pingResult(p.id);
             statusText = "Online · " + res.latencyMs + " ms";
+            if (ping.state == ProxyChecker.State.OK) {
+               statusText += " · " + ping.players + "/" + ping.maxPlayers
+                     + (ping.version.isEmpty() ? "" : " · " + ping.version);
+            } else if (ping.state == ProxyChecker.State.CHECKING) {
+               statusText += " · pinging";
+            }
             statusColor = OK;
          } else if (res.state == ProxyChecker.State.FAIL) {
             vg.circle(leftX + 3f, statusY, 2.2f, DANGER);
@@ -913,6 +1290,9 @@ public final class ProxyManagerScreen extends Screen {
          case USER -> userInput;
          case PASS -> passInput;
          case TARGET -> targetInput == null ? "" : targetInput;
+         case RULE_PATTERN -> rulePattern;
+         case IMPORT_TEXT -> importText;
+         case IMPORT_URL -> importUrl;
       };
    }
 
@@ -922,6 +1302,9 @@ public final class ProxyManagerScreen extends Screen {
          case USER -> userInput = value;
          case PASS -> passInput = value;
          case TARGET -> targetInput = value;
+         case RULE_PATTERN -> rulePattern = value;
+         case IMPORT_TEXT -> importText = value;
+         case IMPORT_URL -> importUrl = value;
       }
    }
 
@@ -935,6 +1318,20 @@ public final class ProxyManagerScreen extends Screen {
       if (clip.isEmpty())
          return;
 
+      if (focusedField == Field.IMPORT_TEXT) {
+         String raw = minecraft.keyboardHandler.getClipboard();
+         if (raw == null) return;
+         raw = raw.replace("\r\n", "\n").replace('\r', '\n');
+         String merged = importText.isEmpty() ? raw : importText + "\n" + raw;
+         if (merged.length() > 16384) merged = merged.substring(0, 16384);
+         importText = merged.trim();
+         importScroll = 0f;
+         importNotice = "";
+         return;
+      }
+      if (focusedField == Field.IMPORT_URL) {
+         clip = clip.replaceAll("\\s+", "");
+      }
       if (focusedField == Field.HOST && (clip.contains("://") || clip.contains("@"))) {
          ParsedProxy parsed = parseProxy(clip, formType, userInput, passInput);
          if (parsed.error == null) {
@@ -948,12 +1345,12 @@ public final class ProxyManagerScreen extends Screen {
       }
 
       String allowed = clip;
-      if (focusedField == Field.HOST || focusedField == Field.TARGET)
+      if (focusedField == Field.HOST || focusedField == Field.TARGET || focusedField == Field.IMPORT_URL)
          allowed = allowed.replaceAll("\\s+", "");
       if (allowed.isEmpty())
          return;
       String current = fieldText(focusedField);
-      int limit = focusedField == Field.HOST ? 192 : 128;
+      int limit = focusedField == Field.HOST || focusedField == Field.IMPORT_URL ? 512 : 192;
       String merged = current + allowed;
       if (merged.length() > limit)
          merged = merged.substring(0, limit);
@@ -987,6 +1384,10 @@ public final class ProxyManagerScreen extends Screen {
    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
       float mx = NanoVGManager.toScaledMouseX(mouseX);
       float my = NanoVGManager.toScaledMouseY(mouseY);
+      if (view == View.IMPORT) {
+         importScroll = Math.max(0f, importScroll - (float) verticalAmount * 24f);
+         return true;
+      }
       if (mx >= listAreaX && mx <= listAreaX + listAreaW && my >= listAreaY && my <= listAreaY + listAreaH) {
          scrollTarget = Math.clamp(scrollTarget - (float) verticalAmount * 52f, 0f, maxScroll);
          return true;
@@ -1015,7 +1416,20 @@ public final class ProxyManagerScreen extends Screen {
          }
          return true;
       }
+      if (event.key() == InputConstants.KEY_RETURN
+            && (focusedField == Field.IMPORT_TEXT || focusedField == Field.RULE_PATTERN || focusedField == Field.IMPORT_URL)) {
+         if (focusedField == Field.IMPORT_TEXT) {
+            if (importText.length() < 16384) importText += "\n";
+            return true;
+         }
+         setFocusedField(null);
+         return true;
+      }
       if (event.key() == InputConstants.KEY_TAB) {
+         if (focusedField == Field.IMPORT_TEXT || focusedField == Field.IMPORT_URL || focusedField == Field.RULE_PATTERN) {
+            setFocusedField(null);
+            return true;
+         }
          Field[] order = {Field.HOST, Field.USER, Field.PASS, Field.TARGET};
          int index = 0;
          for (int i = 0; i < order.length; i++)
@@ -1048,10 +1462,18 @@ public final class ProxyManagerScreen extends Screen {
       int codepoint = event.codepoint();
       if (codepoint < 32 || codepoint == 127)
          return false;
-      if ((focusedField == Field.HOST || focusedField == Field.TARGET) && Character.isWhitespace(codepoint))
+      if ((focusedField == Field.HOST || focusedField == Field.TARGET || focusedField == Field.IMPORT_URL)
+            && Character.isWhitespace(codepoint))
+         return false;
+      if (focusedField == Field.RULE_PATTERN && Character.isWhitespace(codepoint))
          return false;
       String text = fieldText(focusedField);
-      int limit = focusedField == Field.HOST ? 192 : 128;
+      int limit = switch (focusedField) {
+         case HOST -> 192;
+         case IMPORT_TEXT -> 16384;
+         case IMPORT_URL -> 512;
+         default -> 192;
+      };
       if (text.length() >= limit)
          return false;
       setFieldText(focusedField, text + new String(Character.toChars(codepoint)));

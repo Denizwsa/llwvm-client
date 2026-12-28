@@ -16,6 +16,8 @@ public final class LlwvmClient implements ClientModInitializer {
     public static final EventBus BUS = new EventBus();
 
     public static final Setting.Key GUI_KEY = new Setting.Key("ClickGUI key", InputConstants.KEY_RSHIFT);
+    public static final Setting.Key ACCOUNT_SWITCH_KEY = new Setting.Key("Account switcher key", InputConstants.KEY_F6);
+    public static final Setting.Bool AUTO_RECONNECT = new Setting.Bool("Auto reconnect", true);
     // False by default so the ported 1.21.11 Interface HUD (scoreboard, target hud,
     // watermark, etc.) is active. Enabling this switches to our own NanoVG HUD.
     public static final Setting.Bool HUD_ENABLED = new Setting.Bool("Llwvm HUD", false);
@@ -25,6 +27,7 @@ public final class LlwvmClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        gg.llwvm.gui.Theme.load();
         ConfigManager.load();
         clickGui = new ClickGui();
         hud = new Hud();

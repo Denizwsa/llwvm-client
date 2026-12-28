@@ -1,7 +1,12 @@
 package gg.llwvm.feature.proxy;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,11 +49,38 @@ public final class ProxyChecker {
       }
    }
 
+   /** Result of a Minecraft server-list ping routed through the proxy. */
+   public static final class PingResult {
+      public final State state;
+      public final long latencyMs;
+      public final String motd;
+      public final String version;
+      public final int players;
+      public final int maxPlayers;
+      public final String message;
+      public final long timestamp;
+
+      private PingResult(State state, long latencyMs, String motd, String version,
+                         int players, int maxPlayers, String message) {
+         this.state = state;
+         this.latencyMs = latencyMs;
+         this.motd = motd == null ? "" : motd;
+         this.version = version == null ? "" : version;
+         this.players = players;
+         this.maxPlayers = maxPlayers;
+         this.message = message == null ? "" : message;
+         this.timestamp = System.currentTimeMillis();
+      }
+   }
+
    private static final Result IDLE = new Result(State.IDLE, 0L, "");
    private static final Result CHECKING = new Result(State.CHECKING, 0L, "");
+   private static final PingResult PING_IDLE = new PingResult(State.IDLE, 0L, "", "", 0, 0, "");
+   private static final PingResult PING_CHECKING = new PingResult(State.CHECKING, 0L, "", "", 0, 0, "");
    private static final int TIMEOUT_MS = 8000;
 
    private static final Map<String, Result> RESULTS = new ConcurrentHashMap<>();
+   private static final Map<String, PingResult> PINGS = new ConcurrentHashMap<>();
    private static final ExecutorService POOL = Executors.newCachedThreadPool(runnable -> {
       Thread thread = new Thread(runnable, "llwvm-proxy-check");
       thread.setDaemon(true);
@@ -64,9 +96,55 @@ public final class ProxyChecker {
       return RESULTS.getOrDefault(id, IDLE);
    }
 
+   public static PingResult pingResult(String id) {
+      if (id == null)
+         return PING_IDLE;
+      return PINGS.getOrDefault(id, PING_IDLE);
+   }
+
    public static void clear(String id) {
-      if (id != null)
+      if (id != null) {
          RESULTS.remove(id);
+         PINGS.remove(id);
+      }
+   }
+
+   /** Runs a TCP probe and a server-list ping through the proxy on the shared pool. */
+   public static void ping(ProxyEntry entry, String target) {
+      if (entry == null || !entry.isValid())
+         return;
+      String id = entry.id;
+      PingResult previous = PINGS.get(id);
+      if (previous != null && previous.state == State.CHECKING
+            && System.currentTimeMillis() - previous.timestamp < TIMEOUT_MS * 2L)
+         return;
+      ProxyEntry snapshot = entry.copy();
+      String targetText = target;
+      PINGS.put(id, PING_CHECKING);
+      POOL.submit(() -> {
+         try {
+            long latency = probe(snapshot, targetText);
+            RESULTS.put(id, new Result(State.OK, latency, ""));
+         } catch (Throwable error) {
+            RESULTS.put(id, new Result(State.FAIL, 0L, shortMessage(error)));
+            PINGS.put(id, new PingResult(State.FAIL, 0L, "", "", 0, 0, shortMessage(error)));
+            return;
+         }
+         try {
+            Pings info = pingServer(snapshot, targetText);
+            PINGS.put(id, new PingResult(State.OK, info.latencyMs, info.motd, info.version,
+                  info.players, info.maxPlayers, ""));
+         } catch (Throwable error) {
+            PINGS.put(id, new PingResult(State.FAIL, 0L, "", "", 0, 0, shortMessage(error)));
+         }
+      });
+   }
+
+   public static void pingAll(List<ProxyEntry> entries, String target) {
+      if (entries == null)
+         return;
+      for (ProxyEntry entry : entries)
+         ping(entry, target);
    }
 
    public static void check(ProxyEntry entry, String target) {
@@ -101,8 +179,15 @@ public final class ProxyChecker {
    private static long probe(ProxyEntry entry, String targetText) throws IOException {
       Target target = parseTarget(targetText);
       long start = System.nanoTime();
+      try (Socket ignored = connectTunnel(entry, target)) {
+      }
+      long elapsed = (System.nanoTime() - start) / 1_000_000L;
+      return Math.max(1L, elapsed);
+   }
 
-      try (Socket socket = new Socket()) {
+   private static Socket connectTunnel(ProxyEntry entry, Target target) throws IOException {
+      Socket socket = new Socket();
+      try {
          InetSocketAddress proxyAddress = new InetSocketAddress(entry.host, entry.port);
          if (proxyAddress.isUnresolved())
             throw new IOException("Unknown proxy host");
@@ -115,16 +200,139 @@ public final class ProxyChecker {
          }
          socket.setSoTimeout(TIMEOUT_MS);
          socket.setTcpNoDelay(true);
-
          switch (ProxyEntry.normalizeType(entry.type)) {
             case ProxyEntry.SOCKS4 -> socks4(socket, entry, target);
             case ProxyEntry.HTTP -> httpConnect(socket, entry, target);
             default -> socks5(socket, entry, target);
          }
+         return socket;
+      } catch (IOException error) {
+         try {
+            socket.close();
+         } catch (IOException ignored) {
+         }
+         throw error;
       }
+   }
 
-      long elapsed = (System.nanoTime() - start) / 1_000_000L;
-      return Math.max(1L, elapsed);
+   private record Pings(long latencyMs, String motd, String version, int players, int maxPlayers) {}
+
+   private static Pings pingServer(ProxyEntry entry, String targetText) throws IOException {
+      Target target = parseTarget(targetText);
+      long start = System.nanoTime();
+      try (Socket socket = connectTunnel(entry, target)) {
+         DataInputStream in = new DataInputStream(socket.getInputStream());
+         OutputStream out = socket.getOutputStream();
+
+         ByteArrayOutputStream handshake = new ByteArrayOutputStream();
+         writeVarInt(handshake, 0x00);
+         writeVarInt(handshake, 769);
+         byte[] hostBytes = target.host.getBytes(StandardCharsets.UTF_8);
+         writeVarInt(handshake, hostBytes.length);
+         handshake.write(hostBytes);
+         handshake.write((target.port >> 8) & 0xFF);
+         handshake.write(target.port & 0xFF);
+         writeVarInt(handshake, 1);
+         writeVarInt(out, handshake.size());
+         out.write(handshake.toByteArray());
+         out.write(new byte[]{0x01, 0x00});
+         out.flush();
+
+         int length = readVarInt(in);
+         if (length <= 0 || length > 1_048_576)
+            throw new IOException("Bad status packet");
+         int packetId = readVarInt(in);
+         if (packetId != 0x00)
+            throw new IOException("Unexpected packet");
+         String json = readString(in, 1_048_576);
+         long latency = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
+         return parseStatus(json, latency);
+      }
+   }
+
+   private static Pings parseStatus(String json, long latency) {
+      try {
+         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+         String version = root.has("version") && root.get("version").isJsonObject()
+               ? stringOr(root.getAsJsonObject("version"), "name", "") : "";
+         int players = 0;
+         int max = 0;
+         if (root.has("players") && root.get("players").isJsonObject()) {
+            JsonObject p = root.getAsJsonObject("players");
+            if (p.has("online")) players = p.get("online").getAsInt();
+            if (p.has("max")) max = p.get("max").getAsInt();
+         }
+         String motd = "";
+         if (root.has("description")) {
+            motd = flattenText(root.get("description"));
+         }
+         return new Pings(latency, motd, version, players, max);
+      } catch (Exception ignored) {
+         return new Pings(latency, "", "", 0, 0);
+      }
+   }
+
+   private static String stringOr(JsonObject obj, String key, String fallback) {
+      return obj.has(key) && obj.get(key).isJsonPrimitive() ? obj.get(key).getAsString() : fallback;
+   }
+
+   private static String flattenText(JsonElement element) {
+      if (element == null || element.isJsonNull())
+         return "";
+      if (element.isJsonPrimitive())
+         return element.getAsString();
+      StringBuilder sb = new StringBuilder();
+      if (element.isJsonObject()) {
+         JsonObject obj = element.getAsJsonObject();
+         if (obj.has("text")) sb.append(obj.get("text").getAsString());
+         if (obj.has("extra") && obj.get("extra").isJsonArray()) {
+            JsonArray extra = obj.getAsJsonArray("extra");
+            for (JsonElement child : extra) sb.append(flattenText(child));
+         }
+      } else if (element.isJsonArray()) {
+         for (JsonElement child : element.getAsJsonArray()) sb.append(flattenText(child));
+      }
+      return sb.toString().replaceAll("§.", "").trim();
+   }
+
+   private static void writeVarInt(OutputStream out, int value) throws IOException {
+      while ((value & ~0x7F) != 0) {
+         out.write((value & 0x7F) | 0x80);
+         value >>>= 7;
+      }
+      out.write(value & 0x7F);
+   }
+
+   private static void writeVarInt(ByteArrayOutputStream out, int value) {
+      while ((value & ~0x7F) != 0) {
+         out.write((value & 0x7F) | 0x80);
+         value >>>= 7;
+      }
+      out.write(value & 0x7F);
+   }
+
+   private static int readVarInt(InputStream in) throws IOException {
+      int value = 0;
+      int position = 0;
+      while (true) {
+         int current = in.read();
+         if (current < 0)
+            throw new EOFException("Connection closed");
+         value |= (current & 0x7F) << position;
+         if ((current & 0x80) == 0)
+            return value;
+         position += 7;
+         if (position >= 35)
+            throw new IOException("VarInt too big");
+      }
+   }
+
+   private static String readString(InputStream in, int maxBytes) throws IOException {
+      int length = readVarInt(in);
+      if (length < 0 || length > maxBytes)
+         throw new IOException("Bad status length");
+      byte[] data = readFully(in, length);
+      return new String(data, StandardCharsets.UTF_8);
    }
 
    private static void socks5(Socket socket, ProxyEntry entry, Target target) throws IOException {
