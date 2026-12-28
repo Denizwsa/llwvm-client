@@ -1018,9 +1018,13 @@ public class KillAura extends Module {
             case "basic":
             case "interact2":
             case "spoof":
+            case "grim":
+                // Block was refreshed pre-attack in finishAutoBlock; the
+                // hit is already out, nothing more to send this tick.
+                break;
+
             case "delayed":
             case "post attack":
-            case "grim":
                 if (canAutoBlock)
                     startAutoBlock(autoBlockMode, yaw, pitch, blockTarget, true);
                 break;
@@ -1538,7 +1542,10 @@ public class KillAura extends Module {
                 break;
 
             case "grim":
-                // Full autoblock: block stays held through the hit.
+                // Refresh the held block at the start of the attack tick:
+                // interact -> use must come BEFORE swing/attack, otherwise
+                // PacketOrderB flags the packets sent after the attack.
+                sendGrimAutoBlock(closestEntity, yaw, pitch);
                 break;
 
             case "1.8 full":
@@ -1578,7 +1585,7 @@ public class KillAura extends Module {
     // USE_ITEM is only legal in a tick after a non-attack INTERACT, and all
     // action packets must precede the tick's flying packet. The block is
     // HELD between attacks AND through the hit (1.8-full style);
-    // finishAttackCycle refreshes it with this sequence after each attack.
+    // finishAutoBlock refreshes it pre-attack each tick (before swing/attack).
     // Why this does not flag MultiActionsA/E: GrimAC only sets its
     // slowed-by-using state when the used item passes ItemBehaviour.canUse,
     // and swords fail that check on modern clients/servers (no CONSUMABLE
@@ -1588,14 +1595,18 @@ public class KillAura extends Module {
     // pre-1.9 servers through ViaVersion.)
     private void sendGrimAutoBlock(Entity target, float yaw, float pitch) {
         if (target == null || mc.player == null) return;
-        syncSelectedSlot();
         PacketUtil.sendPacket(new ServerboundInteractPacket(
                 target.getId(),
                 InteractionHand.MAIN_HAND,
                 interactionLocation(target, yaw, pitch),
                 false
         ));
-        PacketUtil.sendPacket(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, yaw, pitch));
+        if (mc.gameMode != null && mc.level != null) {
+            mc.gameMode.startPrediction(mc.level,
+                    seq -> new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, seq, yaw, pitch));
+        } else {
+            PacketUtil.sendPacket(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, yaw, pitch));
+        }
     }
 
     private void sendUseItemAutoBlock(float yaw, float pitch) {

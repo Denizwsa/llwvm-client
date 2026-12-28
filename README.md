@@ -36,7 +36,6 @@ breaks, that's expected alpha behaviour — please report it with logs.
   Performance toggle
 - **Alt Manager** — manage multiple accounts: Microsoft device-code login,
   session/cookie import, pasted access tokens with expiry checks
-- **ViaFabricPlus bundled** — connect to older server versions from 26.4
 - **Vulkan rendering path** — custom NanoVG Vulkan renderer with an OpenGL
   compatibility fallback (now the vanilla backend in 26.4)
 
@@ -66,9 +65,6 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk   # adjust to your JDK 25 path
 - Dev launch: `./gradlew runClient`
 - Release jar: `build/libs/llwvm-0.1.0.jar` (drop into a Fabric 26.4
   `mods/` folder with Fabric API installed)
-
-ViaFabricPlus is bundled into the jar via JiJ (jar-in-jar), so no extra
-mod downloads are needed for version switching.
 
 ## Project layout
 

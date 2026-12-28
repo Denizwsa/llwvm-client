@@ -23,6 +23,7 @@ public class BurstSpeed implements SpeedEvent {
 
     private static double debtMs;
     private static long lastMoveMs;
+    private static boolean bursting = true;
 
     @Override
     public String getName() {
@@ -32,7 +33,14 @@ public class BurstSpeed implements SpeedEvent {
     public static void reset() {
         debtMs = 0.0;
         lastMoveMs = 0L;
+        bursting = true;
         TimerUtil.reset();
+    }
+
+    private static int estimatedPing() {
+        if (mc.getConnection() == null) return 50;
+        var info = mc.getConnection().getPlayerInfo(mc.getUser().getProfileId());
+        return info != null ? info.getLatency() : 50;
     }
 
     @Override
@@ -62,15 +70,36 @@ public class BurstSpeed implements SpeedEvent {
     public void onTick(TickEvent event) {
         if (mc.player == null) return;
 
+        if (!MovementUtil.isMoving() || !mc.player.isSprinting()) {
+            bursting = false;
+            TimerUtil.timerSpeed = 1.0F;
+            return;
+        }
+
         // Vanilla sprint-jump covers ~5.7 blocks/second at timer 1.0.
+        // GrimAC's Timer balance can run ahead of the player clock by up to
+        // its drift (120ms) plus roughly half the ping before packets get
+        // cancelled, so scale the working budget with measured latency.
+        double budget = Math.clamp(100.0 + estimatedPing() / 2.0, 120.0, 300.0);
         float target = Math.clamp(SpeedModule.burstBps.get() / 5.7f, 1.0f, 3.0f);
         double costPerTick = (target - 1.0) * 50.0;
-        if (MovementUtil.isMoving() && mc.player.isSprinting() && debtMs + costPerTick <= 100.0) {
-            TimerUtil.timerSpeed = target;
-            debtMs += costPerTick;
-        } else {
-            TimerUtil.timerSpeed = 1.0F;
+
+        if (bursting) {
+            if (debtMs + costPerTick > budget) {
+                bursting = false;
+            } else {
+                TimerUtil.timerSpeed = target;
+                debtMs += costPerTick;
+                return;
+            }
         }
+
+        // Recovery phase: run slightly slow so the balance debt drains
+        // while still moving, then burst again.
+        TimerUtil.timerSpeed = 0.9F;
+        debtMs = Math.max(0.0, debtMs - (50.0 / 0.9 - 50.0));
+        if (debtMs <= budget * 0.25)
+            bursting = true;
     }
 
     @Override

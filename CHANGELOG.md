@@ -12,6 +12,10 @@ This project is in **alpha** — formats and features may change without notice.
 - Favorite modules: middle-click a module row to pin it; favorites sort to
   the top of their column and persist in `llwvm/ui.json`
 - Fuzzy module search in the ClickGUI
+- Removed bundled ViaFabricPlus
+- KillAura Grim autoblock: block refresh moved before swing/attack
+  (PacketOrderB-legal), no slot packet, predicted use sequence
+- Speed Burst: duty-cycle fix (burst/recover phases, ping-scaled budget)
 - Speed "Burst" mode: ~10 bps via GrimAC Timer-balance duty-cycled burst
   (Target BPS setting), prediction-exact sprint bhop at raised tick rate
 - LongJump "OldGrim" mode: the previous packet-spam + timer technique,
