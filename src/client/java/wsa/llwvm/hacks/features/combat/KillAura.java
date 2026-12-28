@@ -173,7 +173,7 @@ public class KillAura extends Module {
     @Setting
     public static final ListValue autoBlockMode = new ListValue(
             "Auto Block Mode",
-            new String[]{"Vanilla", "Blink1", "Hypixel NCP", "Lag1", "Lag2", "Lag3", "Lag4", "Swap", "Legit", "Interact1", "Interact2", "Basic", "Spoof", "Delayed", "Post Attack", "1.8", "1.8 Full", "No Order"},
+            new String[]{"Vanilla", "Blink1", "Hypixel NCP", "Lag1", "Lag2", "Lag3", "Lag4", "Swap", "Legit", "Interact1", "Interact2", "Basic", "Spoof", "Delayed", "Post Attack", "1.8", "1.8 Full", "Grim", "No Order"},
             "No Order"
     );
 
@@ -886,6 +886,7 @@ public class KillAura extends Module {
                 case "delayed":
                 case "1.8":
                 case "1.8 full":
+                case "grim":
                     if (canAutoBlock)
                         startAutoBlock(currentAutoBlockMode, yaw, pitch, closestEntity, false);
                     break;
@@ -1019,6 +1020,7 @@ public class KillAura extends Module {
             case "spoof":
             case "delayed":
             case "post attack":
+            case "grim":
                 if (canAutoBlock)
                     startAutoBlock(autoBlockMode, yaw, pitch, blockTarget, true);
                 break;
@@ -1364,7 +1366,7 @@ public class KillAura extends Module {
         if (mode == null) return false;
 
         return switch (mode.toLowerCase(Locale.ROOT)) {
-            case "hypixel ncp", "swap", "legit", "interact1", "interact2", "basic", "spoof", "delayed", "post attack", "1.8", "1.8 full" -> true;
+            case "hypixel ncp", "swap", "legit", "interact1", "interact2", "basic", "spoof", "delayed", "post attack", "1.8", "1.8 full", "grim" -> true;
             default -> false;
         };
     }
@@ -1447,6 +1449,7 @@ public class KillAura extends Module {
         if ("post attack".equals(mode) && !attacked)
             return false;
 
+
         switch (mode) {
             case "interact1":
                 sendInteractAutoBlock(target, yaw, pitch);
@@ -1458,6 +1461,10 @@ public class KillAura extends Module {
 
             case "interact2":
                 interactWithFacingAutoBlock(yaw, pitch, blockHand);
+                break;
+
+            case "grim":
+                sendGrimAutoBlock(target, yaw, pitch);
                 break;
 
             case "1.8":
@@ -1486,7 +1493,7 @@ public class KillAura extends Module {
     }
 
     private boolean shouldFinishAutoBlock(String mode, Entity target) {
-        if ("1.8 full".equals(mode))
+        if ("1.8 full".equals(mode) || "grim".equals(mode))
             return isAttackReady(target);
 
         if (isLegacyAutoBlockMode(mode))
@@ -1526,6 +1533,7 @@ public class KillAura extends Module {
             case "spoof":
             case "delayed":
             case "post attack":
+            case "grim":
             case "1.8":
                 releaseAutoBlock();
                 break;
@@ -1561,6 +1569,24 @@ public class KillAura extends Module {
             case "basic", "interact2" -> true;
             default -> false;
         };
+    }
+
+    // GrimAC full autoblock, built from PacketOrderJ/M + Post + MultiActionsA/E:
+    // USE_ITEM is only legal in a tick after a non-attack INTERACT, and all
+    // action packets must precede the tick's flying packet. The block is
+    // HELD between attacks; finishAutoBlock releases it right before the
+    // attack (so the hit and swing never happen "while using"), and
+    // finishAttackCycle immediately re-blocks with this same sequence.
+    private void sendGrimAutoBlock(Entity target, float yaw, float pitch) {
+        if (target == null || mc.player == null) return;
+        syncSelectedSlot();
+        PacketUtil.sendPacket(new ServerboundInteractPacket(
+                target.getId(),
+                InteractionHand.MAIN_HAND,
+                interactionLocation(target, yaw, pitch),
+                false
+        ));
+        PacketUtil.sendPacket(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 0, yaw, pitch));
     }
 
     private void sendUseItemAutoBlock(float yaw, float pitch) {
