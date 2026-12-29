@@ -10,9 +10,11 @@ import java.awt.Color;
 import java.io.File;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -94,8 +96,13 @@ public final class ProxyManagerScreen extends Screen {
    private String importUrl = "";
    private volatile String importNotice = "";
    private volatile boolean fetching;
-   private volatile boolean filePickerOpen;
    private final AtomicInteger importGeneration = new AtomicInteger();
+   private boolean fileBrowserOpen;
+   private Path browserDir;
+   private List<Path> browserEntries = new ArrayList<>();
+   private float browserScroll;
+   private float browserMaxScroll;
+   private int browserTargetStart = -1;
    private boolean importFocused;
    private float importScroll;
 
@@ -155,6 +162,7 @@ public final class ProxyManagerScreen extends Screen {
 
    @Override
    public void removed() {
+      closeFileBrowser();
       saveTarget();
       if (focusedField != null) {
          focusedField = null;
@@ -207,6 +215,12 @@ public final class ProxyManagerScreen extends Screen {
             renderRuleEditor(vg, rightX + (1f - rightT) * 18f, colY, rightW, colH, rightT);
          }
          case IMPORT -> renderImport(vg, pad, colY, guiW - pad * 2f, colH, leftT);
+      }
+      if (fileBrowserOpen) {
+         browserTargetStart = targets.size();
+         renderFileBrowser(vg);
+      } else {
+         browserTargetStart = -1;
       }
    }
 
@@ -394,8 +408,8 @@ public final class ProxyManagerScreen extends Screen {
          WsaTheme.label(vg, "FROM FILE  ·  auto-detects proxy type", px, cy, MUTED, 220);
          cy += 14f;
          float fileBtnW = Math.min(176f, pw);
-         pillButton(vg, "btn:chooseFile", px, cy, fileBtnW, 30f, filePickerOpen ? "SELECTING" : "CHOOSE FILE",
-               MaterialIcon.FILE_OPEN, false, !filePickerOpen, true, this::chooseImportFile);
+         pillButton(vg, "btn:chooseFile", px, cy, fileBtnW, 30f, "CHOOSE FILE",
+               MaterialIcon.FILE_OPEN, false, true, true, this::openFileBrowser);
          if (pw - fileBtnW - 12f > 60f) {
             WsaTheme.text(vg, fitText(vg, "or drag & drop a .txt file", NVGFonts.INTER.getIdentifier(), 9.5f,
                   pw - fileBtnW - 12f), px + fileBtnW + 12f, cy + 15f, MUTED, 185, 9.5f, false,
@@ -619,39 +633,230 @@ public final class ProxyManagerScreen extends Screen {
       coordinator.start();
    }
 
-   private void chooseImportFile() {
-      if (filePickerOpen)
-         return;
+   private void openFileBrowser() {
       setFocusedField(null);
-      filePickerOpen = true;
-      importNotice = "Opening file picker...";
-      Thread picker = new Thread(() -> {
-         try {
-            java.awt.FileDialog dialog = new java.awt.FileDialog((java.awt.Frame) null, "Import proxies",
-                  java.awt.FileDialog.LOAD);
-            dialog.setMultipleMode(false);
-            dialog.setAlwaysOnTop(true);
-            dialog.setVisible(true);
-            String directory = dialog.getDirectory();
-            String fileName = dialog.getFile();
-            dialog.dispose();
-            if (fileName == null || fileName.isBlank()) {
-               if (importNotice.equals("Opening file picker..."))
-                  importNotice = "";
-               return;
-            }
-            File chosen = directory == null ? new File(fileName) : new File(directory, fileName);
-            importFromFile(chosen);
-         } catch (java.awt.HeadlessException headless) {
-            importNotice = "File dialog unavailable · drag & drop a .txt file";
-         } catch (Throwable error) {
-            importNotice = "File picker failed · " + shortError(error);
-         } finally {
-            filePickerOpen = false;
+      Path start = browserDir;
+      if (start == null || !Files.isDirectory(start)) {
+         start = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
+         if (!Files.isDirectory(start))
+            start = Path.of(".").toAbsolutePath();
+      }
+      fileBrowserOpen = true;
+      browserScroll = 0f;
+      browserMaxScroll = 0f;
+      loadBrowserDir(start);
+   }
+
+   private void closeFileBrowser() {
+      fileBrowserOpen = false;
+      browserTargetStart = -1;
+   }
+
+   private void loadBrowserDir(Path dir) {
+      if (dir == null)
+         return;
+      try {
+         Path real = dir.toAbsolutePath().normalize();
+         if (!Files.isDirectory(real)) {
+            importNotice = "Not a folder · " + real.getFileName();
+            return;
          }
-      }, "llwvm-proxy-file-pick");
-      picker.setDaemon(true);
-      picker.start();
+         List<Path> items = new ArrayList<>();
+         try (DirectoryStream<Path> stream = Files.newDirectoryStream(real)) {
+            for (Path entry : stream) {
+               String name = entry.getFileName() == null ? "" : entry.getFileName().toString();
+               if (name.isEmpty() || name.startsWith("."))
+                  continue;
+               if (Files.isDirectory(entry)) {
+                  items.add(entry);
+               } else if (Files.isRegularFile(entry)) {
+                  try {
+                     if (Files.isReadable(entry) && Files.size(entry) <= 16L * 1024L * 1024L)
+                        items.add(entry);
+                  } catch (Exception ignored) {
+                  }
+               }
+            }
+         }
+         items.sort((a, b) -> {
+            boolean da = Files.isDirectory(a);
+            boolean db = Files.isDirectory(b);
+            if (da != db)
+               return da ? -1 : 1;
+            String na = a.getFileName() == null ? "" : a.getFileName().toString();
+            String nb = b.getFileName() == null ? "" : b.getFileName().toString();
+            return na.compareToIgnoreCase(nb);
+         });
+         browserDir = real;
+         browserEntries = items;
+         browserScroll = 0f;
+         browserMaxScroll = 0f;
+      } catch (Exception error) {
+         importNotice = "Cannot open folder · " + shortError(error);
+      }
+   }
+
+   private static Path firstExistingDir(Path... candidates) {
+      for (Path candidate : candidates)
+         if (candidate != null && Files.isDirectory(candidate))
+            return candidate;
+      return null;
+   }
+
+   private static void addQuickDir(List<String> labels, List<Path> paths, String label, Path path) {
+      if (path != null && Files.isDirectory(path)) {
+         labels.add(label);
+         paths.add(path);
+      }
+   }
+
+   private static String humanSize(Path path) {
+      try {
+         long size = Files.size(path);
+         if (size < 1024L)
+            return size + " B";
+         if (size < 1024L * 1024L)
+            return String.format(Locale.ROOT, "%.1f KB", size / 1024.0);
+         return String.format(Locale.ROOT, "%.1f MB", size / (1024.0 * 1024.0));
+      } catch (Exception ignored) {
+         return "";
+      }
+   }
+
+   private void renderFileBrowser(NVGU vg) {
+      vg.rectangle(0f, 0f, guiW, guiH, new Color(8, 9, 10, 155));
+      float mw = Math.min(guiW - 40f, 720f);
+      float mh = Math.min(guiH - 48f, 520f);
+      float mx = (guiW - mw) * 0.5f;
+      float my = (guiH - mh) * 0.5f;
+      panelBox(vg, mx, my, mw, mh, 248);
+      WsaTheme.label(vg, "IMPORT FROM FILE", mx + 18f, my + 14f, ACCENT, 235);
+      iconButton(vg, "browser:close", mx + mw - 34f, my + 8f, 24f, 24f, 9f, MaterialIcon.CLOSE,
+            MUTED, TEXT, true, this::closeFileBrowser);
+      String pathText = browserDir == null ? "" : browserDir.toString();
+      WsaTheme.text(vg, fitTail(vg, pathText, NVGFonts.INTER.getIdentifier(), 10f, mw - 36f),
+            mx + 18f, my + 40f, MUTED, 220, 10f, false, Alignment.LEFT_MIDDLE);
+
+      float quickY = my + 54f;
+      float qx = mx + 16f;
+      Path home = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
+      List<String> quickLabels = new ArrayList<>();
+      List<Path> quickPaths = new ArrayList<>();
+      addQuickDir(quickLabels, quickPaths, "HOME", home);
+      addQuickDir(quickLabels, quickPaths, "DOWNLOADS",
+            firstExistingDir(home.resolve("Downloads"), home.resolve("İndirilenler")));
+      addQuickDir(quickLabels, quickPaths, "DESKTOP",
+            firstExistingDir(home.resolve("Desktop"), home.resolve("Masaüstü")));
+      addQuickDir(quickLabels, quickPaths, "ROOT", Path.of("/"));
+      int quickShown = 0;
+      for (int i = 0; i < quickPaths.size(); i++) {
+         float qw = 88f;
+         if (qx + qw > mx + mw - 16f)
+            break;
+         final int index = i;
+         pillButton(vg, "browser:quick:" + quickShown, qx, quickY, qw, 24f, quickLabels.get(i), null,
+               false, true, true, () -> {
+                  browserScroll = 0f;
+                  loadBrowserDir(quickPaths.get(index));
+               });
+         qx += qw + 6f;
+         quickShown++;
+      }
+      vg.line(mx + 1f, my + 88f, mx + mw - 1f, my + 88f, 1f, a(LINE, 180f));
+
+      float listX = mx + 12f;
+      float listY = my + 96f;
+      float listW = mw - 24f;
+      float listH = Math.max(40f, mh - 96f - 50f);
+      float rowH = 28f;
+      int rowCount = browserEntries.size() + (browserDir != null && browserDir.getParent() != null ? 1 : 0);
+      float contentH = rowCount * rowH;
+      browserMaxScroll = Math.max(0f, contentH - listH);
+      browserScroll = Math.clamp(browserScroll, 0f, browserMaxScroll);
+      final float lx = listX;
+      final float ly = listY;
+      final float lw = listW;
+      final float lh = listH;
+      final float scrollOffset = browserScroll;
+      vg.scissor(listX, listY, listW, listH, () -> {
+         float y = listY - scrollOffset;
+         if (browserDir != null && browserDir.getParent() != null) {
+            if (y + rowH > listY - 1f && y < listY + listH + 1f)
+               renderBrowserRow(vg, lx, y, lw, rowH, null, true, true, "..");
+            y += rowH;
+         }
+         for (Path entry : browserEntries) {
+            if (y + rowH > listY - 1f && y < listY + listH + 1f) {
+               boolean directory = Files.isDirectory(entry);
+               String name = entry.getFileName() == null ? "" : entry.getFileName().toString();
+               renderBrowserRow(vg, lx, y, lw, rowH, entry, directory, false, name);
+            }
+            y += rowH;
+         }
+         if (browserEntries.isEmpty()) {
+            WsaTheme.text(vg, "No files in this folder", lx + lw * 0.5f, ly + lh * 0.5f + 14f,
+                  MUTED, 180, 10f, false, Alignment.CENTER_MIDDLE);
+         }
+      });
+
+      if (browserMaxScroll > 1f) {
+         float trackX = lx + lw - 5f;
+         float trackY = ly + 2f;
+         float trackH = lh - 4f;
+         float thumbH = Math.max(26f, trackH * (lh / Math.max(lh, lh + browserMaxScroll)));
+         float thumbY = trackY + (browserScroll / browserMaxScroll) * (trackH - thumbH);
+         vg.roundedRectangle(trackX, trackY, 3f, trackH, 1.5f, a(LINE, 150f));
+         vg.roundedRectangle(trackX, thumbY, 3f, thumbH, 1.5f, a(ACCENT, 190f));
+      }
+
+      pillButton(vg, "browser:cancel", mx + mw - 108f, my + mh - 40f, 94f, 28f, "CANCEL",
+            MaterialIcon.CLOSE, false, true, true, this::closeFileBrowser);
+      WsaTheme.text(vg, fitText(vg, "Folders open on click · files import with auto-detect",
+                  NVGFonts.INTER.getIdentifier(), 9f, mw - 140f),
+            mx + 18f, my + mh - 26f, MUTED, 185, 9f, false, Alignment.LEFT_MIDDLE);
+   }
+
+   private void renderBrowserRow(NVGU vg, float x, float y, float w, float h, Path path, boolean directory,
+                                 boolean parentRow, String name) {
+      boolean hover = inRect(lastMouseX, lastMouseY, x, y, w, h);
+      vg.roundedRectangle(x + 2f, y + 2f, w - 4f, h - 4f, 8f, hover ? a(ROW_HOVER, 220f) : a(ROW, 90f));
+      if (hover)
+         vg.roundedRectangleBorder(x + 2f, y + 2f, w - 4f, h - 4f, 8f, 1f, a(ACCENT, 130f), Border.INSIDE);
+      float ix = x + 16f;
+      float iy = y + h / 2f;
+      if (directory) {
+         float fw = 14f;
+         float fh = 10f;
+         float fy = iy - fh * 0.5f + 1f;
+         vg.roundedRectangle(ix - fw * 0.5f, fy, fw, fh, 2f, a(ACCENT, hover ? 220f : 170f));
+         vg.roundedRectangle(ix - fw * 0.5f, fy - 3f, 6.5f, 4f, 1.5f, a(ACCENT, hover ? 220f : 170f));
+      } else {
+         icon(vg, MaterialIcon.FILE_OPEN, ix, iy, 12f, hover ? ACCENT_BRIGHT : MUTED, Alignment.CENTER_MIDDLE);
+      }
+      String label = directory && !parentRow && !name.endsWith("/") ? name + "/" : name;
+      WsaTheme.text(vg, fitTail(vg, label, NVGFonts.INTER.getIdentifier(), 10.5f, w - 84f),
+            x + 32f, iy, hover ? TEXT : MUTED, 235, 10.5f, false, Alignment.LEFT_MIDDLE);
+      if (!directory && !parentRow && path != null) {
+         WsaTheme.text(vg, humanSize(path), x + w - 16f, iy, MUTED, 160, 9f, false,
+               Alignment.RIGHT_MIDDLE);
+      }
+      boolean clickable = parentRow ? (browserDir != null && browserDir.getParent() != null) : path != null;
+      if (!clickable)
+         return;
+      targets.add(new ClickTarget(x, y, w, h, () -> {
+         if (parentRow) {
+            loadBrowserDir(browserDir.getParent());
+         } else if (directory) {
+            browserScroll = 0f;
+            loadBrowserDir(path);
+         } else {
+            closeFileBrowser();
+            importNotice = "Reading " + name + "...";
+            Thread worker = new Thread(() -> importFromFile(path.toFile()), "llwvm-proxy-file-import");
+            worker.setDaemon(true);
+            worker.start();
+         }
+      }));
    }
 
    private void importFromFile(File file) {
@@ -694,6 +899,7 @@ public final class ProxyManagerScreen extends Screen {
       Path path = paths.get(0);
       if (path == null)
          return;
+      closeFileBrowser();
       view = View.IMPORT;
       setFocusedField(null);
       importNotice = "Reading " + path.getFileName() + "...";
@@ -1684,7 +1890,20 @@ public final class ProxyManagerScreen extends Screen {
       lastMouseX = mx;
       lastMouseY = my;
       if (!event.isLeftMouse()) {
-         setFocusedField(null);
+         if (!fileBrowserOpen)
+            setFocusedField(null);
+         return true;
+      }
+      if (fileBrowserOpen) {
+         int start = Math.max(0, browserTargetStart);
+         for (int i = targets.size() - 1; i >= start; i--) {
+            ClickTarget target = targets.get(i);
+            if (inRect(mx, my, target.x(), target.y(), target.w(), target.h())) {
+               if (target.action() != null)
+                  target.action().run();
+               return true;
+            }
+         }
          return true;
       }
       for (int i = targets.size() - 1; i >= 0; i--) {
@@ -1703,6 +1922,10 @@ public final class ProxyManagerScreen extends Screen {
    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
       float mx = NanoVGManager.toScaledMouseX(mouseX);
       float my = NanoVGManager.toScaledMouseY(mouseY);
+      if (fileBrowserOpen) {
+         browserScroll = Math.clamp(browserScroll - (float) verticalAmount * 30f, 0f, browserMaxScroll);
+         return true;
+      }
       if (view == View.IMPORT) {
          importScroll = Math.max(0f, importScroll - (float) verticalAmount * 24f);
          return true;
@@ -1716,6 +1939,11 @@ public final class ProxyManagerScreen extends Screen {
 
    @Override
    public boolean keyPressed(KeyEvent event) {
+      if (fileBrowserOpen) {
+         if (event.key() == InputConstants.KEY_ESCAPE)
+            closeFileBrowser();
+         return true;
+      }
       if (event.key() == InputConstants.KEY_ESCAPE) {
          if (focusedField != null) {
             setFocusedField(null);
