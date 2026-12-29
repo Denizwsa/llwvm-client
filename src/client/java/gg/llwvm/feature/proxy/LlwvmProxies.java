@@ -203,8 +203,9 @@ public final class LlwvmProxies {
       for (ProxyEntry entry : entries) {
          if (entry == null || !entry.isValid())
             continue;
-         boolean duplicate = ENTRIES.stream().anyMatch(e -> e.type.equals(entry.type)
-               && e.host.equalsIgnoreCase(entry.host) && e.port == entry.port);
+         boolean duplicate = ENTRIES.stream().anyMatch(e -> e.type.equalsIgnoreCase(entry.type)
+               && e.host.equalsIgnoreCase(entry.host) && e.port == entry.port
+               && eq(e.username, entry.username) && eq(e.password, entry.password));
          if (duplicate)
             continue;
          ENTRIES.add(entry.copy());
@@ -213,6 +214,10 @@ public final class LlwvmProxies {
       if (added > 0)
          save();
       return added;
+   }
+
+   private static boolean eq(String a, String b) {
+      return (a == null ? "" : a).equals(b == null ? "" : b);
    }
 
    public static synchronized void update(ProxyEntry entry) {

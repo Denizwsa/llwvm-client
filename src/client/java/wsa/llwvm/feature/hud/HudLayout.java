@@ -24,9 +24,10 @@ public final class HudLayout {
    public static final String WATERMARK = "watermark";
    public static final String TARGET_HUD = "targetHud";
    public static final String INFO = "info";
+   public static final String DYNAMIC_ISLAND = "dynamicIsland";
 
-   public static final String[] IDS = {ARRAYLIST, SCOREBOARD, MINIMAP, WATERMARK, TARGET_HUD, INFO};
-   public static final String[] LABELS = {"ARRAYLIST", "SCOREBOARD", "RADAR", "WATERMARK", "TARGET HUD", "INFO"};
+   public static final String[] IDS = {ARRAYLIST, SCOREBOARD, MINIMAP, WATERMARK, TARGET_HUD, INFO, DYNAMIC_ISLAND};
+   public static final String[] LABELS = {"ARRAYLIST", "SCOREBOARD", "RADAR", "WATERMARK", "TARGET HUD", "INFO", "ISLAND"};
 
    private static final Gson GSON = new Gson();
    private static final Map<String, Placement> PLACEMENTS = new LinkedHashMap<>();

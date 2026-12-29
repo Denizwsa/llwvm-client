@@ -67,7 +67,7 @@ public final class ProxyEntry {
 
    /** Creates a fresh Netty proxy handler for one connection. */
    public ProxyHandler createHandler() {
-      InetSocketAddress address = InetSocketAddress.createUnresolved(host, port);
+      InetSocketAddress address = new InetSocketAddress(host == null ? "" : host.trim(), port);
       String user = username == null ? "" : username;
       String pass = password == null ? "" : password;
       boolean auth = hasAuth();

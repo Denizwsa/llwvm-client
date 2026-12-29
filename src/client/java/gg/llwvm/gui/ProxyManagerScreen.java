@@ -383,7 +383,7 @@ public final class ProxyManagerScreen extends Screen {
          final float boxHeight = boxH;
          vg.scissor(px + 2f, boxTop + 6f, pw - 4f, boxHeight - 12f, () -> {
             if (lines.isEmpty()) {
-               WsaTheme.text(vg, "socks5://user:pass@host:1080\nhost:port\nhttp://host:8080",
+               WsaTheme.text(vg, "socks5://user:pass@host:1080\nhost:port:user:pass\nhost:port\nhttp://host:8080",
                      px + 12f, boxTop + 12f, MUTED, 150, 10f, false, Alignment.LEFT_TOP);
             } else {
                float ly = boxTop + 9f - importScroll;
@@ -425,7 +425,7 @@ public final class ProxyManagerScreen extends Screen {
          WsaTheme.text(vg, "Supported: socks5://, socks4://, http:// with optional user:pass@",
                px, cy, MUTED, 185, 9.5f, false, Alignment.LEFT_MIDDLE);
          cy += 14f;
-         WsaTheme.text(vg, "Bare host:port defaults to SOCKS5. Duplicates are skipped.",
+         WsaTheme.text(vg, "Also accepts host:port:user:pass. Bare host:port defaults to SOCKS5.",
                px, cy, MUTED, 170, 9.5f, false, Alignment.LEFT_MIDDLE);
       });
       vg.restore();
@@ -822,7 +822,7 @@ public final class ProxyManagerScreen extends Screen {
          renderTypeSegments(vg, px, cy, pw, segH);
          cy += segH + gap + 2f;
 
-         renderInputField(vg, Field.HOST, px, cy, pw, fieldH, "host:port  ·  127.0.0.1:1080",
+         renderInputField(vg, Field.HOST, px, cy, pw, fieldH, "host:port:user:pass  ·  127.0.0.1:1080",
                MaterialIcon.PUBLIC, false, nowMs);
          cy += fieldH + gap;
 
@@ -1216,6 +1216,14 @@ public final class ProxyManagerScreen extends Screen {
          } else {
             user = info;
          }
+      } else if (!hostPort.startsWith("[") && !hostPort.contains("://")) {
+         // Bare "host:port:user:pass" lines (common proxy list format)
+         String[] parts = hostPort.split(":", 4);
+         if (parts.length == 4 && !parts[0].isBlank() && parsePort(parts[1]) > 0) {
+            hostPort = parts[0].trim() + ":" + parts[1].trim();
+            user = parts[2];
+            pass = parts[3];
+         }
       }
 
       hostPort = hostPort.trim();
@@ -1332,7 +1340,9 @@ public final class ProxyManagerScreen extends Screen {
       if (focusedField == Field.IMPORT_URL) {
          clip = clip.replaceAll("\\s+", "");
       }
-      if (focusedField == Field.HOST && (clip.contains("://") || clip.contains("@"))) {
+      boolean credLine = !clip.startsWith("[") && !clip.contains("://") && !clip.contains("@")
+            && clip.split(":", 4).length == 4 && parsePort(clip.split(":", 4)[1]) > 0;
+      if (focusedField == Field.HOST && (clip.contains("://") || clip.contains("@") || credLine)) {
          ParsedProxy parsed = parseProxy(clip, formType, userInput, passInput);
          if (parsed.error == null) {
             formType = parsed.type;

@@ -25,6 +25,7 @@ import org.nvgu.util.Alignment;
 import wsa.llwvm.Client;
 import wsa.llwvm.hacks.ModuleManager;
 import wsa.llwvm.hacks.features.combat.KillAura;
+import wsa.llwvm.hacks.features.render.DynamicIsland;
 import wsa.llwvm.hacks.features.render.Performance;
 import wsa.llwvm.utils.nanovg.NVGFonts;
 import wsa.llwvm.utils.entity.StreamConverter;
@@ -311,8 +312,11 @@ public final class Hud {
         pollModuleToggles();
         if (STATS_GRAPH.get()) drawStatsGraph(vg, w);
         drawNotifications(vg, w);
-        if (TARGET_HUD.get()) drawTargetHud(vg);
+        if (TARGET_HUD.get() && !DynamicIsland.hostsTargetHud()) drawTargetHud(vg);
         if (GRIM_HUD.get()) drawGrimWidget(vg, h);
+        if (!ModuleManager.getModuleState(wsa.llwvm.hacks.features.render.Interface.class)) {
+            DynamicIsland.render(vg);
+        }
         if (editor) {
             drawEditorGuides(vg, w, h);
             glassPanel(vg, w / 2f - 96f, 10f, 192f, 26f, 5f, 215);

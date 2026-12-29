@@ -3259,7 +3259,7 @@ public class Interface extends Module {
         if (mc.player == null || mc.level == null || mc.gui.hud.isHidden()) return;
 
 
-        if (targetHud.get()) {
+        if (targetHud.get() && !DynamicIsland.hostsTargetHud()) {
             if (!data.isEmpty() || !hudStates.isEmpty()) {
                 Client.nanoVgManager.loadWorldAnchored(this::renderTargetHudLayer);
             } else {
@@ -3381,7 +3381,7 @@ public class Interface extends Module {
                 if (tabGui.get())
                     renderTabGuiBody(vg, tabGuiCategories, tabGuiModules);
 
-
+                DynamicIsland.render(vg);
 
             });
         });
@@ -3451,7 +3451,7 @@ public class Interface extends Module {
 
     @Override
     public void onRender3D(Render3DEvent event) {
-        if (mc.player == null || mc.level == null || !targetHud.get()) {
+        if (mc.player == null || mc.level == null || !targetHud.get() || DynamicIsland.hostsTargetHud()) {
             data.clear();
             clearTargetHudTracking();
             return;

@@ -31,7 +31,10 @@ public final class AccountSkin {
       if (cached != null) {
          return cached;
       }
-      UUID uuid = wsa.llwvm.feature.account.wsamiawAccounts.uuidOf(name);
+      UUID uuid = gg.llwvm.feature.account.LlwvmAccounts.uuidOf(name);
+      if (uuid == null) {
+         uuid = wsa.llwvm.feature.account.wsamiawAccounts.uuidOf(name);
+      }
       if (uuid == null) {
          return null;
       }

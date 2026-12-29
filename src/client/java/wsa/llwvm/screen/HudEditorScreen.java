@@ -4,6 +4,7 @@ import wsa.llwvm.Client;
 import wsa.llwvm.feature.hud.HudLayout;
 import wsa.llwvm.utils.input.Keys;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
+import gg.llwvm.gui.Theme;
 import wsa.llwvm.utils.render.WsaTheme;
 import java.awt.Color;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -67,38 +68,38 @@ public final class HudEditorScreen extends Screen {
 
       for (int i = 0; i < HudLayout.IDS.length; i++) {
          String id = HudLayout.IDS[i];
-         float[] b = HudLayout.bounds(id);
+         float[] b = this.boundsOf(id, sw, sh);
          if (b == null)
             continue;
          boolean isSelected = id.equals(this.selected);
          boolean isHovered = id.equals(this.hovered);
-         Color accent = isSelected ? WsaTheme.CYAN : WsaTheme.VIOLET;
-         int alpha = isSelected ? 220 : isHovered ? 160 : 95;
+         Color accent = isSelected ? Theme.accent() : Theme.muted();
+         int alpha = isSelected ? 220 : isHovered ? 165 : 95;
 
          vg.roundedRectangleBorder(b[0] - 2f, b[1] - 2f, b[2] + 4f, b[3] + 4f, 3f, 1f,
                WsaTheme.withAlpha(accent, alpha), Border.INSIDE);
          if (isSelected)
-            WsaTheme.glow(vg, b[0] - 2f, b[1] - 2f, b[2] + 4f, b[3] + 4f, 3f, WsaTheme.VIOLET, 35);
+            WsaTheme.glow(vg, b[0] - 2f, b[1] - 2f, b[2] + 4f, b[3] + 4f, 3f, Theme.accent(), 35);
 
          float labelX = Math.max(2f, b[0]);
          float labelY = b[1] - LABEL_H - 3f < 0 ? b[1] + b[3] + 3f : b[1] - LABEL_H - 3f;
-         vg.roundedRectangle(labelX, labelY, LABEL_W, LABEL_H, 2f, WsaTheme.withAlpha(WsaTheme.BG, 205));
+         vg.roundedRectangle(labelX, labelY, LABEL_W, LABEL_H, 2f, WsaTheme.withAlpha(Theme.panel(), 215));
          vg.roundedRectangleBorder(labelX, labelY, LABEL_W, LABEL_H, 2f, 1f,
                WsaTheme.withAlpha(accent, alpha), Border.INSIDE);
-         WsaTheme.label(vg, HudLayout.LABELS[i], labelX + 5f, labelY + 4f, isSelected ? WsaTheme.CYAN : WsaTheme.TEXT, 240);
+         WsaTheme.label(vg, HudLayout.LABELS[i], labelX + 5f, labelY + 4f, isSelected ? Theme.accent() : Theme.text(), 240);
 
          if (isSelected)
             this.renderHandles(vg, b);
       }
 
       float barY = sh - 30f;
-      vg.roundedRectangle(8f, barY, Math.min(sw - 16f, 640f), 22f, 3f, WsaTheme.withAlpha(WsaTheme.BG, 215));
-      vg.roundedRectangleBorder(8f, barY, Math.min(sw - 16f, 640f), 22f, 3f, 1f, WsaTheme.line(220), Border.INSIDE);
+      vg.roundedRectangle(8f, barY, Math.min(sw - 16f, 640f), 22f, 3f, WsaTheme.withAlpha(Theme.panel(), 225));
+      vg.roundedRectangleBorder(8f, barY, Math.min(sw - 16f, 640f), 22f, 3f, 1f, Theme.line(220), Border.INSIDE);
       WsaTheme.label(vg, "HUD EDITOR   DRAG MOVE   EDGES RESIZE   RIGHT-CLICK RESET   ESC DONE",
-            16f, barY + 6f, WsaTheme.MUTED, 235);
+            16f, barY + 6f, Theme.muted(), 235);
       float resetX = 8f + Math.min(sw - 16f, 640f) - 74f;
-      vg.roundedRectangle(resetX, barY + 3f, 68f, 16f, 2f, WsaTheme.withAlpha(WsaTheme.DANGER, 55));
-      WsaTheme.label(vg, "RESET ALL", resetX + 8f, barY + 7f, WsaTheme.DANGER, 235);
+      vg.roundedRectangle(resetX, barY + 3f, 68f, 16f, 2f, WsaTheme.withAlpha(Theme.danger(), 55));
+      WsaTheme.label(vg, "RESET ALL", resetX + 8f, barY + 7f, Theme.danger(), 235);
    }
 
    private void renderHandles(NVGU vg, float[] b) {
@@ -109,16 +110,40 @@ public final class HudEditorScreen extends Screen {
             if (ix == 1 && iy == 1)
                continue;
             vg.roundedRectangle(xs[ix] - HANDLE / 2f, ys[iy] - HANDLE / 2f, HANDLE, HANDLE, 1f,
-                  WsaTheme.withAlpha(WsaTheme.CYAN, 210));
+                  WsaTheme.withAlpha(Theme.accent(), 210));
          }
       }
    }
 
    /** Returns 0..8 for the selected element's handles, or -1. */
+   private float[] boundsOf(String id, float sw, float sh) {
+      float[] natural = HudLayout.bounds(id);
+      if (natural != null)
+         return natural;
+      float[] fb = switch (id) {
+         case HudLayout.ARRAYLIST -> new float[]{sw - 154f, 12f, 142f, 64f};
+         case HudLayout.SCOREBOARD -> new float[]{sw - 162f, 84f, 150f, 86f};
+         case HudLayout.MINIMAP -> new float[]{sw - 128f, sh - 148f, 116f, 116f};
+         case HudLayout.WATERMARK -> new float[]{12f, 12f, 150f, 26f};
+         case HudLayout.TARGET_HUD -> new float[]{24f, 120f, 188f, 52f};
+         case HudLayout.INFO -> new float[]{sw - 156f, 180f, 144f, 72f};
+         case HudLayout.DYNAMIC_ISLAND -> new float[]{(sw - 108f) * 0.5f, 8f, 108f, 28f};
+         default -> new float[]{sw * 0.5f - 60f, sh * 0.5f - 20f, 120f, 40f};
+      };
+      HudLayout.Placement p = HudLayout.get(id);
+      if (p == null)
+         return fb;
+      return new float[]{p.x, p.y, fb[2] * p.scale, fb[3] * p.scale};
+   }
+
+   private float[] boundsOf(String id) {
+      return boundsOf(id, NanoVGManager.getScaledScreenWidth(), NanoVGManager.getScaledScreenHeight());
+   }
+
    private int hitHandle(float mx, float my) {
       if (this.selected == null)
          return -1;
-      float[] b = HudLayout.bounds(this.selected);
+      float[] b = this.boundsOf(this.selected);
       if (b == null)
          return -1;
       float[] xs = {b[0] - 2f, b[0] + b[2] / 2f, b[0] + b[2] + 2f};
@@ -137,7 +162,7 @@ public final class HudEditorScreen extends Screen {
    private String hitElement(float mx, float my) {
       for (int i = HudLayout.IDS.length - 1; i >= 0; i--) {
          String id = HudLayout.IDS[i];
-         float[] b = HudLayout.bounds(id);
+         float[] b = this.boundsOf(id);
          if (b != null && mx >= b[0] - 2f && mx <= b[0] + b[2] + 2f
                && my >= b[1] - 2f && my <= b[1] + b[3] + 2f)
             return id;
@@ -184,7 +209,7 @@ public final class HudEditorScreen extends Screen {
    }
 
    private void startDrag(float mx, float my, int handle) {
-      float[] b = HudLayout.bounds(this.selected);
+      float[] b = this.boundsOf(this.selected);
       if (b == null)
          return;
       HudLayout.Placement p = HudLayout.get(this.selected);

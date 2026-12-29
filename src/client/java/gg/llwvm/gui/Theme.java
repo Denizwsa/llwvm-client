@@ -169,13 +169,15 @@ public final class Theme {
     }
 
     public static void backdrop(NVGU vg, float w, float h, float blur, int veil) {
-        if (WsaTheme.effectsEnabled()) {
+        boolean fx = WsaTheme.effectsEnabled();
+        if (fx) {
             vg.beginEffectBatch();
             vg.blurRoundedRectangle(0f, 0f, w, h, 0f, blur, 0.65f);
             vg.flushEffectBatch();
         }
         Color b = bg();
-        vg.rectangle(0f, 0f, w, h, new Color(b.getRed(), b.getGreen(), b.getBlue(), Math.clamp(veil, 0, 255)));
+        int alpha = fx ? Math.clamp(veil, 0, 255) : 255;
+        vg.rectangle(0f, 0f, w, h, new Color(b.getRed(), b.getGreen(), b.getBlue(), alpha));
     }
 
     public static Color mix(Color from, Color to, float t) {
