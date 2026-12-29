@@ -202,6 +202,11 @@ public class WatchdogLegacyFly implements FlyEvent {
         }
 
         if (awaitingDamage || waitingForSelfDamage(mc.player)) {
+            LocalPlayer player = mc.player;
+            TimerUtil.timerSpeed = 0.3f;
+            InputUtil.stop(player.input);
+            MovementUtil.setVelocityY(0.0);
+            MovementUtil.stopMoving();
             return;
         }
 
@@ -235,7 +240,11 @@ public class WatchdogLegacyFly implements FlyEvent {
                 moveSpeed -= moveSpeed / 249;
         }
 
-        TimerUtil.timerSpeed = 1.1f;
+        if (moveSpeed >= 1.35) {
+            TimerUtil.timerSpeed = 2.5f;
+        } else {
+            TimerUtil.timerSpeed = 1.1f;
+        }
 
         MovementUtil.strafe((float) moveSpeed);
     }
@@ -250,12 +259,17 @@ public class WatchdogLegacyFly implements FlyEvent {
         event.callInPost = true;
 
         if (!started) {
+            if (waitingForSelfDamage(player)) {
+                TimerUtil.timerSpeed = 0.3f;
+                MovementUtil.stopMoving();
+            }
             if (event.post)
                 started = start(player);
             return;
         }
 
         if (awaitingDamage) {
+            MovementUtil.stopMoving();
             if (!event.post) return;
 
             if (player.hurtTime > 0) {
@@ -273,7 +287,14 @@ public class WatchdogLegacyFly implements FlyEvent {
         event.onGround = true;
 
         if (!event.post) {
-            player.setPos(player.getX(), player.getY() - 8e-6, player.getZ());
+            if (moveSpeed >= 1.1) {
+                if (moveSpeed < 1.15 && player.tickCount % 3 == 0) {
+                    PacketUtil.sendPacket(new ServerboundMovePlayerPacket.Pos(player.position().x, player.position().y, player.position().z, true, false));
+                }
+                player.setPos(player.getX(), player.position().y + 1.0E-10, player.getZ());
+            } else {
+                player.setPos(player.getX(), player.getY() - 8e-6, player.getZ());
+            }
         }
     }
 
