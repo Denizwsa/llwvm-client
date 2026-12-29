@@ -28,6 +28,7 @@ import wsa.llwvm.hacks.features.combat.KillAura;
 import wsa.llwvm.hacks.features.render.DynamicIsland;
 import wsa.llwvm.hacks.features.render.Performance;
 import wsa.llwvm.utils.nanovg.NVGFonts;
+import wsa.llwvm.utils.nanovg.MaterialIcon;
 import wsa.llwvm.utils.entity.StreamConverter;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderUtil;
@@ -371,19 +372,20 @@ public final class Hud {
     }
 
     private void drawEditorGuides(NVGU vg, float screenW, float screenH) {
-        vg.line(screenW / 2f, 0f, screenW / 2f, screenH, 1f, new Color(255, 255, 255, 22));
-        vg.line(0f, screenH / 2f, screenW, screenH / 2f, 1f, new Color(255, 255, 255, 22));
-        if (snapGuideV >= 0f) vg.line(snapGuideV, 0f, snapGuideV, screenH, 1f, new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 170));
-        if (snapGuideH >= 0f) vg.line(0f, snapGuideH, screenW, snapGuideH, 1f, new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 170));
+        vg.line(screenW / 2f, 0f, screenW / 2f, screenH, 1f, Theme.outlineVariant(70));
+        vg.line(0f, screenH / 2f, screenW, screenH / 2f, 1f, Theme.outlineVariant(70));
+        if (snapGuideV >= 0f) vg.line(snapGuideV, 0f, snapGuideV, screenH, 1f, ACCENT);
+        if (snapGuideH >= 0f) vg.line(0f, snapGuideH, screenW, snapGuideH, 1f, ACCENT);
         for (Map.Entry<String, float[]> e : RECTS.entrySet()) {
             float[] r = e.getValue();
             boolean active = (dragging != null && dragging.equals(e.getKey()))
                     || (resizing != null && resizing.equals(e.getKey()));
-            Color outline = active ? ACCENT : Theme.line();
-            vg.roundedRectangleBorder(r[0] - 2f, r[1] - 2f, r[2] + 4f, r[3] + 4f, 6f,
-                    1f, new Color(outline.getRed(), outline.getGreen(), outline.getBlue(), 220),
-                    org.nvgu.util.Border.INSIDE);
-            vg.roundedRectangle(r[0] + r[2] - 4f, r[1] + r[3] / 2f - 9f, 6f, 18f, 3f, ACCENT);
+            Color outline = active ? ACCENT : Theme.outline();
+            vg.roundedRectangleBorder(r[0] - 2f, r[1] - 2f, r[2] + 4f, r[3] + 4f, 10f,
+                    1.2f, outline, org.nvgu.util.Border.INSIDE);
+            // M3 drag handle pill.
+            vg.roundedRectangle(r[0] + r[2] - 8f, r[1] + r[3] / 2f - 11f, 10f, 22f, 5f,
+                    active ? ACCENT : Theme.muted(210));
         }
     }
 
@@ -449,20 +451,37 @@ public final class Hud {
             float enter = Math.clamp(WsaTheme.easeEmphasizedDecelerate(age / 220f), 0f, 1f);
             float slide = (1f - enter) * 18f;
             String sub = t.sub() == null ? "" : t.sub();
+            boolean hasSub = !sub.isEmpty();
             float titleW = vg.textWidth(t.title(), NVGFonts.INTER_MEDIUM.getIdentifier(), 11f);
-            float subW = sub.isEmpty() ? 0f : vg.textWidth(sub, NVGFonts.INTER_MEDIUM.getIdentifier(), 11f) + 6f;
-            float bw = Math.max(90f, titleW + subW + 34f);
-            float bh = 28f;
+            float subW = hasSub ? vg.textWidth(sub, NVGFonts.INTER.getIdentifier(), 10f) : 0f;
+            float bw = Math.max(132f, 12f + 24f + 10f + Math.max(titleW, subW) + 16f);
+            float bh = hasSub ? 46f : 38f;
             float x = screenW - bw - 12f + slide;
             float ty = y - bh;
-            int alpha = Math.round(215f * fade * enter);
-            glassPanel(vg, x, ty, bw, bh, 12f, alpha);
-            vg.roundedRectangle(x + 10f, ty + bh / 2f - 3f, 6f, 6f, 3f,
-                    t.ok() ? Theme.ok(alpha) : Theme.danger(alpha));
-            WsaTheme.text(vg, t.title(), x + 22f, ty + bh / 2f, TEXT, alpha, 11f, true, Alignment.LEFT_MIDDLE);
-            if (!sub.isEmpty()) WsaTheme.text(vg, sub, x + 22f + titleW + 6f, ty + bh / 2f,
-                    MUTED, alpha, 11f, false, Alignment.LEFT_MIDDLE);
-            y = ty - 6f;
+            int alpha = Math.round(255f * fade * enter);
+            float radius = 19f + bh * 0.12f;
+            int panelAlpha = Math.round((effectsEnabled() ? 238f : 255f) * fade * enter);
+            glassPanel(vg, x, ty, bw, bh, radius, panelAlpha);
+            vg.roundedRectangleBorder(x, ty, bw, bh, radius, 1f, Theme.outlineVariant(Math.round(105f * fade * enter)),
+                    org.nvgu.util.Border.INSIDE);
+            // Material 3 tonal icon container.
+            Color container = t.ok() ? Theme.primaryContainer(alpha) : Theme.errorContainer(alpha);
+            Color onContainer = t.ok() ? Theme.onPrimaryContainer() : Theme.onErrorContainer();
+            float icx = x + 12f + 12f;
+            float icy = ty + bh / 2f;
+            vg.circle(icx, icy, 12f, container);
+            GuiKit.icon(vg, t.ok() ? MaterialIcon.CHECK : MaterialIcon.WARNING, icx, icy, 13f,
+                    onContainer, alpha, Alignment.CENTER_MIDDLE);
+            float textX = icx + 12f + 10f;
+            if (hasSub) {
+                WsaTheme.text(vg, t.title(), textX, ty + bh / 2f - 8f, TEXT, alpha, 11f, true,
+                        Alignment.LEFT_MIDDLE);
+                WsaTheme.text(vg, sub, textX, ty + bh / 2f + 8f, MUTED, Math.round(alpha * 0.9f), 10f,
+                        false, Alignment.LEFT_MIDDLE);
+            } else {
+                WsaTheme.text(vg, t.title(), textX, icy, TEXT, alpha, 11f, true, Alignment.LEFT_MIDDLE);
+            }
+            y = ty - 8f;
         }
     }
 
@@ -506,7 +525,7 @@ public final class Hud {
         float[] infoRect = RECTS.get("info");
         float x = screenW - INFO_X.getFloat() - panelW;
         float y = INFO_Y.getFloat() + (infoRect != null ? infoRect[3] + 8f : 8f);
-        glassPanel(vg, x, y, panelW, panelH, 14f, 230);
+        glassPanel(vg, x, y, panelW, panelH, 16f, 230);
         float line1Y = y + 8f * scale;
         float line2Y = line1Y + graphH + 10f * scale;
         drawSparkline(vg, x + 10f * scale, line1Y, graphW, graphH, FPS_HISTORY, historySize, ACCENT);
@@ -613,7 +632,7 @@ public final class Hud {
         float x = screenW - INFO_X.getFloat() - width;
         float y = INFO_Y.getFloat();
         float h = lines.size() * rowH + 10f * scale;
-        glassPanel(vg, x, y, width, h, 14f, 230);
+        glassPanel(vg, x, y, width, h, 16f, 230);
         for (int i = 0; i < lines.size(); i++) {
             WsaTheme.text(vg, lines.get(i), x + width - 10f * scale, y + 5f * scale + i * rowH + font / 2f,
                     TEXT, 235, font, false, Alignment.RIGHT_MIDDLE);
@@ -640,7 +659,7 @@ public final class Hud {
         float scale = TARGET_SCALE.getFloat();
         float w = 198f * scale;
         float h = 56f * scale;
-        float radius = 8f * scale;
+        float radius = 16f * scale;
         boolean editor = isEditorActive();
         long now = System.nanoTime();
         float dt = lastTargetNanos == 0 ? 0.016f
@@ -740,7 +759,7 @@ public final class Hud {
         String headTex = ensureHeadTexture(vg, player);
         if (headTex != null) {
             try {
-                vg.texturedRoundedRectangle(headX, headY, headSize, headSize, 6f * scale, headTex);
+                vg.texturedRoundedRectangle(headX, headY, headSize, headSize, 11f * scale, headTex);
             } catch (Exception ignored) {
                 drawFallbackHead(vg, player, headX, headY, headSize, scale);
             }
@@ -845,7 +864,7 @@ public final class Hud {
 
     private void drawFallbackHead(NVGU vg, net.minecraft.world.entity.player.Player player,
                                   float x, float y, float size, float scale) {
-        vg.roundedRectangle(x, y, size, size, 6f * scale, ACCENT);
+        vg.roundedRectangle(x, y, size, size, 11f * scale, ACCENT);
         String name = player.getName().getString();
         String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
         WsaTheme.text(vg, initial, x + size / 2f, y + size / 2f,
