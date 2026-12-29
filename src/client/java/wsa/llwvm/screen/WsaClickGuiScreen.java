@@ -2350,7 +2350,7 @@ public class WsaClickGuiScreen extends Screen {
 
     private static boolean matchesModuleSearch(Module module, String query) {
         return normalize(module.moduleName).contains(query)
-                || normalize(module.moduleCategory.name()).contains(query)
+                || (module.moduleCategory != null && normalize(module.moduleCategory.name()).contains(query))
                 || (module.tag() != null && normalize(module.tag()).contains(query))
                 || (module.description() != null && normalize(module.description()).contains(query));
     }

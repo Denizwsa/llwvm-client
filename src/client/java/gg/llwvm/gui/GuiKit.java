@@ -61,8 +61,8 @@ final class GuiKit {
     static void card(NVGU vg, float x, float y, float w, float h, float radius,
                      Color fill, int fillAlpha, int borderAlpha) {
         if (w <= 0f || h <= 0f) return;
-        Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
         if (glass()) {
+            Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
             int alpha = Math.clamp(Math.round(44f + fillAlpha * 0.26f), 84, 102);
             vg.roundedRectangle(x, y, w, h, radius, a(base, alpha));
             if (borderAlpha > 0) {
@@ -71,7 +71,11 @@ final class GuiKit {
                         Border.INSIDE);
             }
         } else {
-            vg.roundedRectangle(x, y, w, h, radius, a(base, 255));
+            vg.roundedRectangle(x, y, w, h, radius, a(Theme.surfaceContainerHigh(), 255));
+            if (borderAlpha > 0) {
+                vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
+                        a(Theme.outlineVariant(), 145), Border.INSIDE);
+            }
         }
     }
 

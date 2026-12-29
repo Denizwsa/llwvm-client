@@ -383,6 +383,10 @@ public final class ClickGui extends Screen {
     @Override
     public void removed() {
         screenShown = false;
+        closeRequested = false;
+        setSearchFocused(false);
+        search = "";
+        moduleScroll = 0f;
         super.removed();
     }
 
@@ -459,13 +463,14 @@ public final class ClickGui extends Screen {
         computeLayout();
         final float sT = Math.clamp(screenT, 0f, 1f);
         final float cT = Math.clamp(contentReveal, 0f, 1f);
-        final float screenAlpha = 0.40f + 0.60f * sT;
-        final float contentAlpha = 0.55f + 0.45f * cT;
+        boolean glass = GuiKit.glass();
+        final float screenAlpha = glass ? 0.40f + 0.60f * sT : 1f;
+        final float contentAlpha = glass ? 0.55f + 0.45f * cT : 1f;
         vg.globalAlpha(screenAlpha, () -> {
             renderShell(vg);
             float savedY = contentY;
             float savedH = contentH;
-            float drop = (1f - cT) * 6f;
+            float drop = glass ? (1f - cT) * 6f : 0f;
             contentY += drop;
             contentH -= drop;
             vg.globalAlpha(contentAlpha, () -> {
@@ -490,10 +495,13 @@ public final class ClickGui extends Screen {
     private void renderShell(NVGU vg) {
         // Material 3 app shell: frosted tonal glass over one full-screen blur.
         float radius = 24f;
+        Color shellColor = GuiKit.glass()
+                ? Theme.mix(Theme.surfaceContainerLow(), Theme.primaryContainer(), 0.07f)
+                : Theme.surfaceContainerLow();
         vg.roundedRectangle(winX, winY, winW, winH, radius,
-                GuiKit.surface(Theme.mix(Theme.surfaceContainerLow(), Theme.primaryContainer(), 0.07f), 128));
+                GuiKit.surface(shellColor, 128));
         vg.roundedRectangleBorder(winX, winY, winW, winH, radius, 1f,
-                Theme.outlineVariant(GuiKit.glass() ? 78 : 90), Border.INSIDE);
+                Theme.outlineVariant(GuiKit.glass() ? 78 : 130), Border.INSIDE);
 
         // Brand
         LlwvmLogo.wordmark(vg, winX + 20f, winY + 26f, 13f, TEXT);
@@ -578,7 +586,7 @@ public final class ClickGui extends Screen {
             case TOOLS -> "Bypass lab, feedback and stability tools";
             case THEME -> "Surface, accent and shareable theme data";
         };
-        vg.globalAlpha(0.55f + 0.45f * Math.clamp(contentReveal, 0f, 1f), () -> {
+        vg.globalAlpha(GuiKit.glass() ? 0.55f + 0.45f * Math.clamp(contentReveal, 0f, 1f) : 1f, () -> {
             WsaTheme.text(vg, title, contentX, winY + 18f + (1f - contentReveal) * 4f, TEXT, 250, 19f, true,
                     Alignment.LEFT_TOP);
             WsaTheme.text(vg, subtitle, contentX, winY + 43f + (1f - contentReveal) * 4f, MUTED, 210, 10.5f,
@@ -667,6 +675,7 @@ public final class ClickGui extends Screen {
         if (q.isEmpty()) return visibleModules(filterCategory);
         List<Module> out = new ArrayList<>();
         for (Module m : WsaBridge.allModules()) {
+            if (m.moduleCategory == null) continue;
             if (fuzzyMatch(q, m.moduleName.toLowerCase(Locale.ROOT))) out.add(m);
         }
         Set<String> favs = favorites();
@@ -703,7 +712,7 @@ public final class ClickGui extends Screen {
         draggingNumber = null;
         settingsScroll = 0f;
         focusModule = m;
-        focusCategory = m.moduleCategory;
+        if (m.moduleCategory != null) focusCategory = m.moduleCategory;
         settingsModule = m;
         panelOpenedAt = System.currentTimeMillis();
     }
@@ -877,7 +886,7 @@ public final class ClickGui extends Screen {
         long panelAt = panelOpenedAt == 0L ? screenOpenedAt : panelOpenedAt;
         float inspectorT = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
                 (System.currentTimeMillis() - panelAt) / 130f), 0f, 1f);
-        vg.globalAlpha(0.55f + 0.45f * inspectorT, () -> renderInspector(vg));
+        vg.globalAlpha(GuiKit.glass() ? 0.55f + 0.45f * inspectorT : 1f, () -> renderInspector(vg));
     }
 
     private void renderInspector(NVGU vg) {
@@ -913,9 +922,10 @@ public final class ClickGui extends Screen {
         inspectorFavHit = new RectHit(favX, favY, 24f, 24f, "FAV");
 
         vg.circle(x + pad + 3f, y + 21f, 3f, cat);
-        WsaTheme.label(vg, m.moduleCategory.name(), x + pad + 12f, y + 17f, Theme.mix(ACCENT, cat, 0.55f), 242);
+        String categoryName = m.moduleCategory == null ? "Hidden" : m.moduleCategory.name();
+        WsaTheme.label(vg, categoryName, x + pad + 12f, y + 17f, Theme.mix(ACCENT, cat, 0.55f), 242);
         if (m.key > 0) {
-            float labelW = vg.textWidth(m.moduleCategory.name().toUpperCase(Locale.ROOT),
+            float labelW = vg.textWidth(categoryName.toUpperCase(Locale.ROOT),
                     NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f);
             String keyLabel = "KEY " + WsaBridge.keyName(m.key).toUpperCase(Locale.ROOT);
             WsaTheme.text(vg, keyLabel, x + pad + 12f + labelW + 10f, y + 17f, MUTED, 190, 8.5f, true,
@@ -1133,7 +1143,7 @@ public final class ClickGui extends Screen {
         float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
                 (System.currentTimeMillis() - colorPickerOpenedAt) / 130f), 0f, 1f);
         final float fy = baseY + (1f - t) * 6f;
-        vg.globalAlpha(0.55f + 0.45f * t, () -> renderColorPickerBody(vg, x, fy, w, h));
+        vg.globalAlpha(GuiKit.glass() ? 0.55f + 0.45f * t : 1f, () -> renderColorPickerBody(vg, x, fy, w, h));
     }
 
     private void renderColorPickerBody(NVGU vg, float x, float y, float w, float h) {
@@ -2150,7 +2160,7 @@ public final class ClickGui extends Screen {
         float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
                 (System.currentTimeMillis() - musicBrowserOpenedAt) / 150f), 0f, 1f);
         Theme.backdrop(vg, guiW, guiH, 12f, Math.round(170f * t));
-        vg.globalAlpha(0.55f + 0.45f * t, () -> renderMusicBrowserBody(vg, t));
+        vg.globalAlpha(GuiKit.glass() ? 0.55f + 0.45f * t : 1f, () -> renderMusicBrowserBody(vg, t));
     }
 
     private void renderMusicBrowserBody(NVGU vg, float open) {

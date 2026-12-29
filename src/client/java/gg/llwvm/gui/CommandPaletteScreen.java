@@ -118,6 +118,7 @@ public final class CommandPaletteScreen extends Screen {
         }
 
         for (Module m : WsaBridge.allModules()) {
+            if (m.moduleCategory == null) continue;
             boolean on = m.tempEnabled;
             String hint = (on ? "Enabled" : "Disabled") + " · " + m.moduleCategory.name();
             items.add(new Item((on ? "Disable " : "Enable ") + m.moduleName, hint, "Modules", () -> {
