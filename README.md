@@ -7,14 +7,14 @@
 > configs and worlds, and use this client entirely at your own risk —
 > including the risk of bans on servers that do not allow client mods.
 
-A Minecraft **26.4** utility/combat client built on Fabric, combining a large
+A Minecraft **26.4.1** utility/combat client built on Fabric, combining a large
 ported module core (136 modules) with a custom NanoVG-based interface
 (ClickGUI, HUD, Alt Manager).
 
 ## Status
 
 - **Stage:** Alpha (pre-release, actively developed)
-- **Minecraft:** 26.4
+- **Minecraft:** 26.4.1
 - **Loader:** Fabric Loader 0.20.1+
 - **Java:** 25
 
@@ -41,7 +41,7 @@ breaks, that's expected alpha behaviour — please report it with logs.
   protection, resource-pack cache isolation, local pack URL blocking, server
   pack stripping, mod shader stripping, telemetry disable and optional chat
   signing off
-- **ViaFabricPlus bundled** — connect to older server versions from 26.4
+- **ViaFabricPlus bundled** — connect to older server versions from 26.4.1
 - **Alt Manager** — manage multiple accounts: Microsoft device-code login,
   session/cookie import, pasted access tokens with expiry checks, recent/A-Z
   sorting and per-account proxy binding
@@ -60,7 +60,7 @@ breaks, that's expected alpha behaviour — please report it with logs.
   auto-reconnect after unexpected disconnects, keybind conflict detector and
   notification history
 - **Vulkan rendering path** — custom NanoVG Vulkan renderer with an OpenGL
-  compatibility fallback (now the vanilla backend in 26.4)
+  compatibility fallback (now the vanilla backend in 26.4.1)
 
 ## Controls
 
@@ -89,7 +89,7 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk   # adjust to your JDK 25 path
 ```
 
 - Dev launch: `./gradlew runClient`
-- Release jar: `build/libs/llwvm-0.1.0.jar` (drop into a Fabric 26.4
+- Release jar: `build/libs/llwvm-0.1.0.jar` (drop into a Fabric 26.4.1
   `mods/` folder with Fabric API installed)
 
 ViaFabricPlus is bundled into the jar via JiJ (jar-in-jar), so no extra

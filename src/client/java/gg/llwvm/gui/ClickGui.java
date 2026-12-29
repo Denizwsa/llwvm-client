@@ -409,7 +409,7 @@ public final class ClickGui extends Screen {
 
         // Brand
         LlwvmLogo.wordmark(vg, winX + 18f, winY + 27f, 14f, TEXT);
-        WsaTheme.label(vg, "FABRIC 26.4", winX + 19f, winY + 42f, MUTED, 190);
+        WsaTheme.label(vg, "FABRIC 26.4.1", winX + 19f, winY + 42f, MUTED, 190);
         GuiKit.hairline(vg, winX + 16f, winX + sidebarW - 16f, winY + 60f, 145);
 
         // Navigation
