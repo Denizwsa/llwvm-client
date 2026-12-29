@@ -28,7 +28,7 @@ public class ConnectionMixin {
    @Inject(method = "connect(Ljava/net/InetSocketAddress;Lnet/minecraft/server/network/EventLoopGroupHolder;Lnet/minecraft/network/Connection;)Lio/netty/channel/ChannelFuture;",
          at = @At("HEAD"))
    private static void llwvm$prepareProxy(InetSocketAddress address, EventLoopGroupHolder groupHolder,
-                                          Connection connection, CallbackInfo ci) {
+                                          Connection connection, CallbackInfoReturnable<ChannelFuture> cir) {
       if (address == null || groupHolder == null || connection == null)
          return;
       ProxyRouting.Route active = ProxyRouting.get(connection);
