@@ -47,23 +47,31 @@ final class GuiKit {
         return WsaTheme.effectsEnabled();
     }
 
+    /** Translucent tonal surface in glass mode, fully opaque when Performance is enabled. */
+    static Color surface(Color color, int glassAlpha) {
+        Color base = color == null ? Theme.surfaceContainerHigh() : color;
+        return glass() ? a(base, Math.clamp(glassAlpha, 0, 255)) : a(base, 255);
+    }
+
     static void glow(NVGU vg, float x, float y, float w, float h, float radius, Color color, int alpha) {
         // Material 3 uses tonal elevation instead of colored glows.
     }
 
-    /** M3 filled card: flat tonal surfaceContainerHigh, rounded 16-24dp. */
+    /** M3 filled card: frosted tonal surface in glass mode, opaque in Performance mode. */
     static void card(NVGU vg, float x, float y, float w, float h, float radius,
                      Color fill, int fillAlpha, int borderAlpha) {
         if (w <= 0f || h <= 0f) return;
-        Color base = Theme.surfaceContainerHigh();
-        if (glass() && fillAlpha > 0) {
-            vg.beginEffectBatch();
-            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 0.82f);
-            vg.flushEffectBatch();
-            int alpha = Math.clamp(fillAlpha + 58, 0, 246);
+        Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
+        if (glass()) {
+            int alpha = Math.clamp(Math.round(44f + fillAlpha * 0.26f), 84, 102);
             vg.roundedRectangle(x, y, w, h, radius, a(base, alpha));
+            if (borderAlpha > 0) {
+                vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
+                        a(Theme.outlineVariant(), Math.clamp(Math.round(borderAlpha * 0.55f), 0, 132)),
+                        Border.INSIDE);
+            }
         } else {
-            vg.roundedRectangle(x, y, w, h, radius, a(base, fillAlpha <= 0 ? 255 : 255));
+            vg.roundedRectangle(x, y, w, h, radius, a(base, 255));
         }
     }
 
@@ -82,7 +90,8 @@ final class GuiKit {
         Color offTrack = Theme.surfaceContainerHighest();
         Color offOutline = Theme.outline();
         Color track = Theme.mix(offTrack, on, k);
-        vg.roundedRectangle(x, y, w, h, h / 2f, a(track, alpha));
+        int trackAlpha = glass() ? Math.min(alpha, 205) : alpha;
+        vg.roundedRectangle(x, y, w, h, h / 2f, a(track, trackAlpha));
         if (k < 0.5f) {
             vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1.2f,
                     a(offOutline, Math.round(alpha * (1f - k * 2f))), Border.INSIDE);
@@ -100,7 +109,8 @@ final class GuiKit {
         if (glass()) {
             vg.circle(knobX, knobY + 0.8f, knobR, new Color(0, 0, 0, Math.round(35 * k)));
         }
-        vg.circle(knobX, knobY, knobR, a(knob, alpha));
+        int knobAlpha = glass() ? Math.min(alpha, 240) : alpha;
+        vg.circle(knobX, knobY, knobR, a(knob, knobAlpha));
         if (k > 0.55f && h >= 16f) {
             icon(vg, MaterialIcon.CHECK, knobX, knobY, h * 0.52f, Theme.primary(),
                     Math.round(Math.clamp((k - 0.55f) / 0.45f, 0f, 1f) * alpha), Alignment.CENTER_MIDDLE);
@@ -127,7 +137,7 @@ final class GuiKit {
         float trackH = Math.min(8f, Math.max(4f, h * 0.30f));
         float ty = cy - trackH / 2f;
         Color on = accent == null ? Theme.primary() : accent;
-        vg.roundedRectangle(x, ty, w, trackH, trackH / 2f, Theme.surfaceContainerHighest());
+        vg.roundedRectangle(x, ty, w, trackH, trackH / 2f, surface(Theme.surfaceContainerHighest(), 185));
         float activeW = Math.max(trackH, w * k);
         if (k > 0.001f) {
             vg.roundedRectangle(x, ty, Math.min(w, activeW), trackH, trackH / 2f, on);
@@ -197,7 +207,8 @@ final class GuiKit {
         }
         if (s > 0.005f) {
             Color fill = Theme.mix(Theme.secondaryContainer(), Theme.onSecondaryContainer(), 0.08f * hv);
-            vg.roundedRectangle(x, y, w, h, h / 2f, a(fill, Math.round(255f * s)));
+            int fillAlpha = glass() ? 220 : 255;
+            vg.roundedRectangle(x, y, w, h, h / 2f, a(fill, Math.round(fillAlpha * s)));
         }
         if (s < 0.999f) {
             vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
@@ -213,10 +224,11 @@ final class GuiKit {
                            boolean tonal, boolean hovered, boolean selected) {
         float r = size / 2f;
         if (selected) {
-            vg.circle(cx, cy, r, Theme.secondaryContainer());
+            vg.circle(cx, cy, r, surface(Theme.secondaryContainer(), 215));
         } else if (tonal) {
-            vg.circle(cx, cy, r, hovered ? Theme.mix(Theme.surfaceContainerHighest(), Theme.onSurface(), 0.08f)
-                    : Theme.surfaceContainerHighest());
+            Color base = hovered ? Theme.mix(Theme.surfaceContainerHighest(), Theme.onSurface(), 0.08f)
+                    : Theme.surfaceContainerHighest();
+            vg.circle(cx, cy, r, surface(base, 170));
         } else if (hovered) {
             vg.circle(cx, cy, r, Theme.onSurface(24));
         }
@@ -243,15 +255,14 @@ final class GuiKit {
         return value + "…";
     }
 
-    /** Material 3 dialog / bottom-sheet surface. */
+    /** Material 3 dialog / bottom-sheet surface: frosted tonal glass or opaque. */
     static void panel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
         if (w <= 0f || h <= 0f) return;
         if (glass()) {
-            float op = Math.clamp(alpha / 255f, 0f, 1f);
-            vg.beginEffectBatch();
-            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, Math.clamp(0.55f + op * 0.4f, 0f, 0.95f));
-            vg.flushEffectBatch();
-            vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(Math.clamp(alpha, 0, 248)));
+            int fill = Math.clamp(Math.round(alpha * 0.46f), 96, 142);
+            Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
+            vg.roundedRectangle(x, y, w, h, radius, a(base, fill));
+            vg.roundedRectangleBorder(x, y, w, h, radius, 1f, Theme.outlineVariant(88), Border.INSIDE);
         } else {
             int solid = alpha >= 205 ? 255 : Math.clamp(alpha, 0, 255);
             vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(solid));

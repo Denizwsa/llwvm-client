@@ -488,8 +488,9 @@ public final class Theme {
             vg.flushEffectBatch();
         }
         if (fx) {
-            // Material scrim darkens the content behind a modal surface.
-            vg.rectangle(0f, 0f, w, h, new Color(0, 0, 0, Math.clamp(veil, 0, 200)));
+            // Light Material scrim keeps the blurred game/HUD visible through frosted surfaces.
+            int scrim = Math.round(Math.clamp(veil, 0, 200) * 0.45f);
+            vg.rectangle(0f, 0f, w, h, new Color(0, 0, 0, scrim));
         } else {
             // Performance mode: fully opaque surface backdrop, no blur or transparency.
             Color b = bg();
