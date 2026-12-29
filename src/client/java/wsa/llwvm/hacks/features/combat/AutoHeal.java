@@ -83,6 +83,13 @@ public class AutoHeal extends Module {
         return ModuleManager.getModuleState(AutoHeal.class) && autoPot.get();
     }
 
+    public static boolean isAutoTotemActive() {
+        if (!ModuleManager.getModuleState(AutoHeal.class))
+            return false;
+        AutoHeal module = ModuleManager.getModule(AutoHeal.class);
+        return module != null && module.autoTotem.get();
+    }
+
     @Override
     public void onDisable() {
         totemSwapTimer.reset();

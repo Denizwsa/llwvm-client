@@ -9,12 +9,15 @@ import gg.llwvm.core.ConfigManager;
 import gg.llwvm.core.Setting;
 import gg.llwvm.feature.grim.BypassLab;
 import gg.llwvm.feature.grim.GrimFeedback;
+import gg.llwvm.feature.music.MusicPlayer;
 import gg.llwvm.feature.profile.ServerProfiles;
 import gg.llwvm.feature.tools.KeyConflicts;
 import java.awt.Color;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -142,10 +145,11 @@ public final class ClickGui extends Screen {
                              float toggleX, float toggleY, float toggleW, float toggleH,
                              float favX, float favY, float favW, float favH) {}
 
-    private enum Tab { MODULES, CONFIGS, HUD, PROFILES, TOOLS, THEME }
+    private enum Tab { MODULES, CONFIGS, HUD, PROFILES, MUSIC, TOOLS, THEME }
     private Tab tab = Tab.MODULES;
 
     public void openHudTab() { tab = Tab.HUD; resetFocus(); }
+    public void openMusicTab() { tab = Tab.MUSIC; resetFocus(); }
     public void openToolsTab() { tab = Tab.TOOLS; resetFocus(); }
     public void openThemeTab() { tab = Tab.THEME; resetFocus(); }
 
@@ -162,6 +166,11 @@ public final class ClickGui extends Screen {
         draggingNumber = null;
         draggingColor = null;
         pendingControl = null;
+        draggingMusicSeek = false;
+        draggingMusicVolume = false;
+        musicPendingSeek = -1f;
+        musicBrowserOpen = false;
+        musicBrowserHits.clear();
         if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
     }
 
@@ -302,6 +311,29 @@ public final class ClickGui extends Screen {
     private float themeCardW;
     private float themeCardH;
 
+    private final List<RectHit> musicHits = new ArrayList<>();
+    private final List<RectHit> musicBrowserHits = new ArrayList<>();
+    private final List<Path> musicQuickDirs = new ArrayList<>();
+    private float musicScroll;
+    private float musicMaxScroll;
+    private float musicListX;
+    private float musicListY;
+    private float musicListW;
+    private float musicListH;
+    private float musicSeekX;
+    private float musicSeekW;
+    private float musicVolumeX;
+    private float musicVolumeW;
+    private boolean draggingMusicSeek;
+    private boolean draggingMusicVolume;
+    private float musicPendingSeek = -1f;
+    private String musicFeedback = "";
+    private boolean musicBrowserOpen;
+    private Path musicBrowserDir;
+    private List<Path> musicBrowserEntries = new ArrayList<>();
+    private float musicBrowserScroll;
+    private float musicBrowserMaxScroll;
+
     public ClickGui() { super(Component.literal("Llwvm Client")); }
 
     @Override public boolean shouldCloseOnEsc() {
@@ -313,6 +345,7 @@ public final class ClickGui extends Screen {
         super.tick();
         if (closeRequested) {
             closeRequested = false;
+            MusicPlayer.persist();
             LlwvmClient.toggleGui();
         }
     }
@@ -365,6 +398,8 @@ public final class ClickGui extends Screen {
         profileHits.clear();
         toolHits.clear();
         themeHits.clear();
+        musicHits.clear();
+        musicBrowserHits.clear();
         moduleSwitch = null;
         inspectorFavHit = null;
         closeHit = null;
@@ -384,11 +419,13 @@ public final class ClickGui extends Screen {
             case CONFIGS -> renderConfigs(vg);
             case HUD -> renderHudSettings(vg);
             case PROFILES -> renderProfiles(vg);
+            case MUSIC -> renderMusic(vg);
             case TOOLS -> renderTools(vg);
             case THEME -> renderTheme(vg);
         }
         if (colorSetting != null) renderColorPicker(vg);
         renderFooter(vg);
+        if (tab == Tab.MUSIC && musicBrowserOpen) renderMusicBrowser(vg);
     }
 
     private void renderShell(NVGU vg) {
@@ -417,7 +454,7 @@ public final class ClickGui extends Screen {
         float nw = sidebarW - 24f;
         float ny = winY + 72f;
         float navAvailable = (winY + winH - 56f - 8f) - ny;
-        float tabStep = Math.clamp(navAvailable / 6f, 29f, 38f);
+        float tabStep = Math.clamp(navAvailable / (float) Tab.values().length, 21f, 36f);
         float tabH = Math.min(34f, tabStep - 4f);
         float tabMid = tabH / 2f;
         for (Tab t : Tab.values()) {
@@ -479,6 +516,7 @@ public final class ClickGui extends Screen {
             case CONFIGS -> "Configurations";
             case HUD -> "HUD & Interface";
             case PROFILES -> "Server Profiles";
+            case MUSIC -> "Music";
             case TOOLS -> "Diagnostics";
             case THEME -> "Appearance";
         };
@@ -487,6 +525,7 @@ public final class ClickGui extends Screen {
             case CONFIGS -> "Save and load local or cloud presets";
             case HUD -> "Widgets, positions and interface styling";
             case PROFILES -> "Bind a module config to server hosts";
+            case MUSIC -> "Local MP3 and WAV playback with your own library";
             case TOOLS -> "Bypass lab, feedback and stability tools";
             case THEME -> "Surface, accent and shareable theme data";
         };
@@ -511,6 +550,7 @@ public final class ClickGui extends Screen {
             case CONFIGS -> "Select a preset to load  ·  Save captures your current modules  ·  Esc closes";
             case HUD -> "Click to toggle or step  ·  Right-click a number to reset  ·  Scroll to browse";
             case PROFILES -> "Profiles apply automatically when the server host matches  ·  Esc closes";
+            case MUSIC -> "Click a track to play  ·  Space toggles playback  ·  Drag the seek bar  ·  Esc closes";
             case TOOLS -> "Lab scenarios run through real movement paths  ·  Esc closes";
             case THEME -> "Theme is stored in llwvm/theme.json  ·  Esc closes";
         };
@@ -533,6 +573,7 @@ public final class ClickGui extends Screen {
             case CONFIGS -> "Configs";
             case HUD -> "HUD";
             case PROFILES -> "Profiles";
+            case MUSIC -> "Music";
             case TOOLS -> "Tools";
             case THEME -> "Theme";
         };
@@ -544,6 +585,7 @@ public final class ClickGui extends Screen {
             case CONFIGS -> MaterialIcon.READER;
             case HUD -> MaterialIcon.CORDS;
             case PROFILES -> MaterialIcon.PUBLIC;
+            case MUSIC -> MaterialIcon.MUSIC_NOTE;
             case TOOLS -> MaterialIcon.BOLT;
             case THEME -> MaterialIcon.SETTING;
         };
@@ -1699,6 +1741,627 @@ public final class ClickGui extends Screen {
         if (hits != null && hitId != null) hits.add(new RectHit(x, y, w, h, hitId));
     }
 
+    private void renderMusic(NVGU vg) {
+        musicHits.clear();
+        boolean wide = contentW >= 560f;
+        float gap = 12f;
+        if (wide) {
+            float nowW = Math.clamp(contentW * 0.40f, 258f, 372f);
+            renderMusicNow(vg, contentX, contentY, nowW, contentH);
+            renderMusicLibrary(vg, contentX + nowW + gap, contentY,
+                    contentW - nowW - gap, contentH);
+        } else {
+            float nowH = Math.max(168f, Math.min(contentH * 0.58f, 248f));
+            renderMusicNow(vg, contentX, contentY, contentW, nowH);
+            renderMusicLibrary(vg, contentX, contentY + nowH + gap, contentW,
+                    Math.max(72f, contentH - nowH - gap));
+        }
+    }
+
+    private void renderMusicNow(NVGU vg, float x, float y, float w, float h) {
+        GuiKit.card(vg, x, y, w, h, 14f, Theme.input(), 185, 185);
+        WsaTheme.label(vg, "NOW PLAYING", x + 16f, y + 14f, ACCENT, 225);
+        MusicPlayer.Track track = MusicPlayer.current();
+        boolean playing = MusicPlayer.isPlaying();
+        WsaTheme.text(vg, track == null ? "IDLE" : (playing ? "PLAYING" : "PAUSED"),
+                x + w - 16f, y + 17f, playing ? OK : MUTED, 210, 8.8f, true,
+                Alignment.RIGHT_MIDDLE);
+        GuiKit.hairline(vg, x + 14f, x + w - 14f, y + 38f, 155);
+
+        float bottom = y + h;
+        float progressY = bottom - 110f;
+        float controlsCy = bottom - 62f;
+        float volumeCy = bottom - 26f;
+
+        float topArea = y + 48f;
+        float artSize = Math.clamp(progressY - topArea - 18f, 36f, 64f);
+        float artX = x + 18f;
+        float artY = topArea + Math.max(0f, (progressY - 14f - topArea - artSize) * 0.35f);
+        vg.roundedRectangle(artX, artY, artSize, artSize, 14f, Theme.row(205));
+        vg.roundedRectangleBorder(artX, artY, artSize, artSize, 14f, 1f, Theme.line(180), Border.INSIDE);
+        if (track != null) {
+            GuiKit.wash(vg, artX, artY, artSize, artSize, 14f, 14f, 14f, 14f, ACCENT, 48, 10);
+        }
+        GuiKit.icon(vg, track != null && playing ? MaterialIcon.GRAPHIC_EQ : MaterialIcon.MUSIC_NOTE,
+                artX + artSize / 2f, artY + artSize / 2f, artSize * 0.42f,
+                track == null ? MUTED : ACCENT, 235, Alignment.CENTER_MIDDLE);
+
+        float tx = artX + artSize + 14f;
+        float tw = Math.max(40f, x + w - 18f - tx);
+        WsaTheme.text(vg, GuiKit.fit(vg, track == null ? "No track selected" : track.displayName(),
+                        NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12.5f, tw),
+                tx, artY + 10f, track == null ? MUTED : TEXT, 245, 12.5f, true,
+                Alignment.LEFT_MIDDLE);
+        String sub = track == null
+                ? "Import a file from your library"
+                : track.format() + "  ·  " + formatTime(track.durationMs()) + "  ·  "
+                        + (MusicPlayer.currentIndex() + 1) + "/" + MusicPlayer.tracks().size();
+        WsaTheme.text(vg, GuiKit.fit(vg, sub, NVGFonts.INTER.getIdentifier(), 9.4f, tw),
+                tx, artY + 28f, MUTED, 210, 9.4f, false, Alignment.LEFT_MIDDLE);
+        if (track != null) {
+            String mode = MusicPlayer.repeatMode() == MusicPlayer.Repeat.OFF
+                    ? (MusicPlayer.shuffle() ? "Shuffle" : "Library llwvm/music")
+                    : "Repeat " + MusicPlayer.repeatMode().name().toLowerCase(Locale.ROOT);
+            WsaTheme.text(vg, GuiKit.fit(vg, mode, NVGFonts.INTER.getIdentifier(), 8.8f, tw),
+                    tx, artY + 43f, MUTED, 165, 8.8f, false, Alignment.LEFT_MIDDLE);
+        }
+
+        float sx = x + 18f;
+        float sw = Math.max(20f, w - 36f);
+        long duration = track == null ? 0L : track.durationMs();
+        float ratio;
+        if (draggingMusicSeek && musicPendingSeek >= 0f) {
+            ratio = musicPendingSeek;
+        } else {
+            ratio = duration > 0L ? (float) MusicPlayer.positionMs() / (float) duration : 0f;
+        }
+        ratio = Math.clamp(ratio, 0f, 1f);
+        musicSeekX = sx;
+        musicSeekW = sw;
+        boolean seekHover = contains(sx - 4f, progressY - 9f, sw + 8f, 28f, lastMouseX, lastMouseY);
+        vg.roundedRectangle(sx, progressY, sw, 5f, 2.5f, Theme.track());
+        if (ratio > 0f) {
+            vg.roundedRectangle(sx, progressY, Math.max(5f, sw * ratio), 5f, 2.5f, ACCENT);
+        }
+        float knobR = seekHover || draggingMusicSeek ? 6.2f : 5.2f;
+        vg.circle(sx + sw * ratio, progressY + 2.5f, knobR, Theme.panel(255));
+        vg.circle(sx + sw * ratio, progressY + 2.5f, knobR - 1.8f, ACCENT);
+        musicHits.add(new RectHit(sx - 4f, progressY - 9f, sw + 8f, 28f, "SEEK"));
+        long shownPos = draggingMusicSeek && musicPendingSeek >= 0f
+                ? Math.round(duration * musicPendingSeek) : MusicPlayer.positionMs();
+        WsaTheme.text(vg, formatTime(shownPos), sx, progressY + 17f, MUTED, 205, 9f, true,
+                Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, formatTime(duration), sx + sw, progressY + 17f, MUTED, 205, 9f, true,
+                Alignment.RIGHT_MIDDLE);
+
+        float ccx = x + w / 2f;
+        boolean noTracks = MusicPlayer.tracks().isEmpty();
+        musicCircleButton(vg, x + 32f, controlsCy, 28f, MaterialIcon.SHUFFLE,
+                false, MusicPlayer.shuffle(), "SHUFFLE", noTracks);
+        musicCircleButton(vg, ccx - 58f, controlsCy, 34f, MaterialIcon.SKIP_PREVIOUS,
+                false, false, "PREV", noTracks);
+        musicCircleButton(vg, ccx, controlsCy, 44f, playing ? MaterialIcon.PAUSE : MaterialIcon.PLAY_ARROW,
+                true, false, "PLAY", noTracks);
+        musicCircleButton(vg, ccx + 58f, controlsCy, 34f, MaterialIcon.SKIP_NEXT,
+                false, false, "NEXT", noTracks);
+        String repeatGlyph = MusicPlayer.repeatMode() == MusicPlayer.Repeat.ONE
+                ? MaterialIcon.REPEAT_ONE : MaterialIcon.REPEAT;
+        musicCircleButton(vg, x + w - 32f, controlsCy, 28f, repeatGlyph,
+                false, MusicPlayer.repeatMode() != MusicPlayer.Repeat.OFF, "REPEAT", noTracks);
+
+        float vx = x + 42f;
+        float vw = Math.max(16f, w - 92f);
+        float vol = MusicPlayer.volume();
+        musicVolumeX = vx;
+        musicVolumeW = vw;
+        boolean volHover = contains(vx - 4f, volumeCy - 10f, vw + 8f, 26f, lastMouseX, lastMouseY);
+        GuiKit.icon(vg, vol <= 0.001f ? MaterialIcon.VOLUME_OFF : MaterialIcon.VOLUME_UP,
+                x + 24f, volumeCy, 14f, volHover || draggingMusicVolume ? TEXT : MUTED, 220,
+                Alignment.CENTER_MIDDLE);
+        vg.roundedRectangle(vx, volumeCy - 2.5f, vw, 5f, 2.5f, Theme.track());
+        if (vol > 0f) {
+            vg.roundedRectangle(vx, volumeCy - 2.5f, Math.max(5f, vw * vol), 5f, 2.5f, ACCENT);
+        }
+        float volKnobR = volHover || draggingMusicVolume ? 6.2f : 5.2f;
+        vg.circle(vx + vw * vol, volumeCy, volKnobR, Theme.panel(255));
+        vg.circle(vx + vw * vol, volumeCy, volKnobR - 1.8f, ACCENT);
+        WsaTheme.text(vg, Math.round(vol * 100f) + "%", x + w - 18f, volumeCy, MUTED, 200, 9f,
+                true, Alignment.RIGHT_MIDDLE);
+        musicHits.add(new RectHit(vx - 4f, volumeCy - 10f, vw + 8f, 26f, "VOLUME"));
+    }
+
+    private void musicCircleButton(NVGU vg, float cx, float cy, float size, String glyph,
+                                   boolean primary, boolean active, String id, boolean disabled) {
+        boolean hover = !disabled && contains(cx - size / 2f, cy - size / 2f, size, size,
+                lastMouseX, lastMouseY);
+        if (primary) {
+            Color fill = disabled ? Theme.row(180) : (hover ? Theme.accentBright() : ACCENT);
+            vg.circle(cx, cy, size / 2f, fill);
+            vg.circleBorder(cx, cy, size / 2f, 1f,
+                    GuiKit.a(disabled ? Theme.line() : Color.WHITE, disabled ? 120 : 90));
+        } else {
+            Color fill = disabled ? Theme.row(140) : (active ? ACCENT
+                    : (hover ? Theme.rowHover(235) : Theme.row(190)));
+            vg.circle(cx, cy, size / 2f, fill);
+            vg.circleBorder(cx, cy, size / 2f, 1f,
+                    active && !disabled ? ACCENT : Theme.line(hover ? 225 : 175));
+        }
+        Color glyphColor = primary || active
+                ? (disabled ? MUTED : Theme.onAccent())
+                : (disabled ? MUTED : (hover ? TEXT : MUTED));
+        GuiKit.icon(vg, glyph, cx, cy, size * 0.5f, glyphColor, disabled ? 130 : 245,
+                Alignment.CENTER_MIDDLE);
+        musicHits.add(new RectHit(cx - size / 2f, cy - size / 2f, size, size, id));
+    }
+
+    private void renderMusicLibrary(NVGU vg, float x, float y, float w, float h) {
+        GuiKit.card(vg, x, y, w, h, 14f, Theme.input(), 170, 185);
+        WsaTheme.label(vg, "LIBRARY", x + 16f, y + 14f, ACCENT, 225);
+        List<MusicPlayer.Track> tracks = MusicPlayer.tracks();
+        float btnH = 24f;
+        float importW = 78f;
+        float rescanW = 30f;
+        float bx = x + w - 16f - importW;
+        boolean importHover = contains(bx, y + 8f, importW, btnH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(bx, y + 8f, importW, btnH, btnH / 2f,
+                importHover ? Theme.accentBright() : ACCENT);
+        vg.roundedRectangleBorder(bx, y + 8f, importW, btnH, btnH / 2f, 1f, ACCENT, Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.FOLDER_OPEN, bx + 17f, y + 8f + btnH / 2f, 12f,
+                Theme.onAccent(), 235, Alignment.CENTER_MIDDLE);
+        WsaTheme.text(vg, "Import", bx + 28f, y + 8f + btnH / 2f, Theme.onAccent(), 240, 9.2f,
+                true, Alignment.LEFT_MIDDLE);
+        musicHits.add(new RectHit(bx, y + 8f, importW, btnH, "IMPORT"));
+
+        float rx = bx - 6f - rescanW;
+        boolean rescanHover = contains(rx, y + 8f, rescanW, btnH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(rx, y + 8f, rescanW, btnH, btnH / 2f,
+                rescanHover ? Theme.rowHover(235) : Theme.row(190));
+        vg.roundedRectangleBorder(rx, y + 8f, rescanW, btnH, btnH / 2f, 1f,
+                rescanHover ? Theme.line(230) : Theme.line(175), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.RELOAD, rx + rescanW / 2f, y + 8f + btnH / 2f, 12f,
+                rescanHover ? TEXT : MUTED, 230, Alignment.CENTER_MIDDLE);
+        musicHits.add(new RectHit(rx, y + 8f, rescanW, btnH, "RESCAN"));
+
+        if (w >= 280f) {
+            String count = tracks.size() + (tracks.size() == 1 ? " TRACK" : " TRACKS");
+            WsaTheme.text(vg, count, rx - 8f, y + 20f, MUTED, 195, 8.8f, true,
+                    Alignment.RIGHT_MIDDLE);
+        }
+        GuiKit.hairline(vg, x + 14f, x + w - 14f, y + 38f, 155);
+
+        String error = MusicPlayer.errorMessage();
+        String note = !error.isBlank() ? error : musicFeedback;
+        float footerH = note.isBlank() ? 8f : 24f;
+        musicListX = x;
+        musicListY = y + 46f;
+        musicListW = w;
+        musicListH = Math.max(20f, h - 46f - footerH - 4f);
+        float rowH = 42f;
+        float contentH = tracks.size() * rowH + 2f;
+        musicMaxScroll = Math.max(0f, contentH - musicListH);
+        musicScroll = Math.clamp(musicScroll, 0f, musicMaxScroll);
+        int currentIndex = MusicPlayer.currentIndex();
+        final float[] ryv = { musicListY - musicScroll };
+        List<RectHit> raw = new ArrayList<>();
+        final float viewTop = musicListY;
+        final float viewBottom = musicListY + musicListH;
+        vg.scissor(x + 2f, musicListY, w - 4f, musicListH, () -> {
+            float ry = ryv[0];
+            for (int i = 0; i < tracks.size(); i++) {
+                if (ry + rowH > viewTop - 2f && ry < viewBottom + 2f) {
+                    renderMusicRow(vg, x + 10f, ry, w - 20f, rowH, i, tracks.get(i),
+                            i == currentIndex, raw);
+                }
+                ry += rowH;
+            }
+            if (tracks.isEmpty()) {
+                float mid = viewTop + musicListH * 0.5f;
+                GuiKit.icon(vg, MaterialIcon.QUEUE_MUSIC, x + w / 2f, mid - 28f, 28f,
+                        MUTED, 170, Alignment.CENTER_MIDDLE);
+                WsaTheme.text(vg, "Your library is empty", x + w / 2f, mid, TEXT, 220, 11f,
+                        true, Alignment.CENTER_MIDDLE);
+                WsaTheme.text(vg, GuiKit.fit(vg, "Import MP3 or WAV files, or drop them on the window",
+                                NVGFonts.INTER.getIdentifier(), 9.2f, w - 32f),
+                        x + w / 2f, mid + 17f, MUTED, 195, 9.2f, false,
+                        Alignment.CENTER_MIDDLE);
+            }
+        });
+        for (RectHit r : raw) {
+            float ny1 = Math.max(r.y(), viewTop);
+            float ny2 = Math.min(r.y() + r.h(), viewBottom);
+            if (ny2 > ny1) {
+                musicHits.add(new RectHit(r.x(), ny1, r.w(), ny2 - ny1, r.id()));
+            }
+        }
+        if (musicMaxScroll > 1f) {
+            float trackX = x + w - 8f;
+            float trackY = musicListY + 2f;
+            float trackH = Math.max(12f, musicListH - 4f);
+            float thumbH = Math.max(20f, trackH * musicListH / Math.max(musicListH, contentH));
+            float thumbY = trackY + (trackH - thumbH) * (musicScroll / musicMaxScroll);
+            vg.roundedRectangle(trackX, trackY, 3f, trackH, 1.5f, Theme.line(140));
+            vg.roundedRectangle(trackX, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
+        }
+        if (!note.isBlank()) {
+            WsaTheme.text(vg, GuiKit.fit(vg, note, NVGFonts.INTER.getIdentifier(), 9f, w - 32f),
+                    x + 16f, y + h - 15f, error.isBlank() ? MUTED : DANGER, 210, 9f, false,
+                    Alignment.LEFT_MIDDLE);
+        }
+    }
+
+    private void renderMusicRow(NVGU vg, float x, float y, float w, float h, int index,
+                                MusicPlayer.Track track, boolean current, List<RectHit> raw) {
+        boolean playing = current && MusicPlayer.isPlaying();
+        boolean hover = contains(x, y + 2f, w, h - 4f, lastMouseX, lastMouseY);
+        if (current) {
+            if (GuiKit.glass()) {
+                GuiKit.wash(vg, x, y + 2f, w, h - 4f, 10f, 10f, 10f, 10f, ACCENT, 62, 24);
+            } else {
+                vg.roundedRectangle(x, y + 2f, w, h - 4f, 10f, Theme.rowHover(235));
+            }
+        } else if (hover) {
+            vg.roundedRectangle(x, y + 2f, w, h - 4f, 10f, Theme.row(185));
+        }
+        if (current || hover) {
+            vg.roundedRectangleBorder(x, y + 2f, w, h - 4f, 10f, 1f,
+                    current ? GuiKit.a(ACCENT, 150) : Theme.line(190), Border.INSIDE);
+        }
+        float cx = x + 24f;
+        float cy = y + h / 2f;
+        vg.roundedRectangle(cx - 12f, cy - 12f, 24f, 24f, 8f,
+                current ? GuiKit.a(ACCENT, 70) : Theme.row(170));
+        GuiKit.icon(vg, playing ? MaterialIcon.GRAPHIC_EQ : MaterialIcon.MUSIC_NOTE,
+                cx, cy, 13f, current ? ACCENT : MUTED, 235, Alignment.CENTER_MIDDLE);
+        WsaTheme.text(vg, GuiKit.fit(vg, track.displayName(), NVGFonts.INTER_MEDIUM.getIdentifier(),
+                        10.8f, Math.max(30f, w - 150f)),
+                x + 44f, cy - 6f, hover || current ? TEXT : Theme.text(), 235, 10.8f, current,
+                Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, track.format() + "  ·  " + formatTime(track.durationMs()),
+                x + 44f, cy + 9f, MUTED, 185, 8.8f, false, Alignment.LEFT_MIDDLE);
+        if (current) {
+            GuiKit.icon(vg, playing ? MaterialIcon.PAUSE : MaterialIcon.PLAY_ARROW,
+                    x + w - 48f, cy, 13f, ACCENT, 230, Alignment.CENTER_MIDDLE);
+        }
+        WsaTheme.text(vg, formatTime(track.durationMs()), x + w - 16f, cy, MUTED, 185, 9f, true,
+                Alignment.RIGHT_MIDDLE);
+        raw.add(new RectHit(x, y, w, h, "TRACK:" + index));
+    }
+
+    private void openMusicBrowser() {
+        Path home = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
+        Path start = firstExistingDir(home.resolve("Music"), home.resolve("Müzik"),
+                home.resolve("Downloads"), home.resolve("İndirilenler"), home, Path.of("/"));
+        musicBrowserOpen = true;
+        musicBrowserScroll = 0f;
+        musicBrowserMaxScroll = 0f;
+        loadMusicBrowserDir(start);
+    }
+
+    private void closeMusicBrowser() {
+        musicBrowserOpen = false;
+        musicBrowserHits.clear();
+    }
+
+    private void loadMusicBrowserDir(Path dir) {
+        if (dir == null) return;
+        try {
+            Path real = dir.toAbsolutePath().normalize();
+            if (!Files.isDirectory(real)) return;
+            List<Path> items = new ArrayList<>();
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(real)) {
+                for (Path entry : stream) {
+                    String name = entry.getFileName() == null ? "" : entry.getFileName().toString();
+                    if (name.isEmpty() || name.startsWith(".")) continue;
+                    if (Files.isDirectory(entry)) {
+                        items.add(entry);
+                    } else if (Files.isRegularFile(entry) && MusicPlayer.isSupported(entry)) {
+                        try {
+                            if (Files.isReadable(entry) && Files.size(entry) <= 64L * 1024L * 1024L) {
+                                items.add(entry);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }
+            items.sort((a, b) -> {
+                boolean da = Files.isDirectory(a);
+                boolean db = Files.isDirectory(b);
+                if (da != db) return da ? -1 : 1;
+                String na = a.getFileName() == null ? "" : a.getFileName().toString();
+                String nb = b.getFileName() == null ? "" : b.getFileName().toString();
+                return na.compareToIgnoreCase(nb);
+            });
+            musicBrowserDir = real;
+            musicBrowserEntries = items;
+            musicBrowserScroll = 0f;
+            musicBrowserMaxScroll = 0f;
+        } catch (Exception error) {
+            musicFeedback = "Cannot open folder: " + shortError(error);
+        }
+    }
+
+    private void renderMusicBrowser(NVGU vg) {
+        musicBrowserHits.clear();
+        vg.rectangle(0f, 0f, guiW, guiH, new Color(8, 9, 10, 155));
+        float mw = Math.min(guiW - 40f, 700f);
+        float mh = Math.min(guiH - 48f, 500f);
+        float mx = (guiW - mw) * 0.5f;
+        float my = (guiH - mh) * 0.5f;
+        if (GuiKit.glass()) {
+            vg.beginEffectBatch();
+            WsaTheme.renderPanelEffects(vg, mx, my, mw, mh, 16f, 0.92f);
+            vg.flushEffectBatch();
+        }
+        vg.roundedRectangle(mx, my, mw, mh, 16f, Theme.panel(GuiKit.glass() ? 238 : 255));
+        vg.roundedRectangleBorder(mx, my, mw, mh, 16f, 1f, Theme.line(210), Border.INSIDE);
+        WsaTheme.label(vg, "IMPORT MUSIC", mx + 18f, my + 14f, ACCENT, 235);
+        float closeX = mx + mw - 34f;
+        float closeY = my + 8f;
+        boolean closeHover = contains(closeX, closeY, 24f, 24f, lastMouseX, lastMouseY);
+        vg.roundedRectangle(closeX, closeY, 24f, 24f, 8f,
+                closeHover ? Theme.rowHover(235) : Theme.row(170));
+        GuiKit.icon(vg, MaterialIcon.CLOSE, closeX + 12f, closeY + 12f, 13f,
+                closeHover ? TEXT : MUTED, 230, Alignment.CENTER_MIDDLE);
+        musicBrowserHits.add(new RectHit(closeX, closeY, 24f, 24f, "CLOSE"));
+
+        String pathText = musicBrowserDir == null ? "" : musicBrowserDir.toString();
+        WsaTheme.text(vg, fitTail(vg, pathText, NVGFonts.INTER.getIdentifier(), 10f, mw - 36f),
+                mx + 18f, my + 40f, MUTED, 220, 10f, false, Alignment.LEFT_MIDDLE);
+
+        musicQuickDirs.clear();
+        Path home = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
+        List<String> quickLabels = new ArrayList<>();
+        addQuickDir(quickLabels, musicQuickDirs, "HOME", home);
+        addQuickDir(quickLabels, musicQuickDirs, "DOWNLOADS",
+                firstExistingDir(home.resolve("Downloads"), home.resolve("İndirilenler")));
+        addQuickDir(quickLabels, musicQuickDirs, "MUSIC",
+                firstExistingDir(home.resolve("Music"), home.resolve("Müzik")));
+        addQuickDir(quickLabels, musicQuickDirs, "DESKTOP",
+                firstExistingDir(home.resolve("Desktop"), home.resolve("Masaüstü")));
+        addQuickDir(quickLabels, musicQuickDirs, "ROOT", Path.of("/"));
+        float qy = my + 54f;
+        float qx = mx + 16f;
+        for (int i = 0; i < musicQuickDirs.size(); i++) {
+            float qw = 86f;
+            if (qx + qw > mx + mw - 16f) break;
+            boolean hover = contains(qx, qy, qw, 24f, lastMouseX, lastMouseY);
+            vg.roundedRectangle(qx, qy, qw, 24f, 12f,
+                    hover ? Theme.rowHover(235) : Theme.row(180));
+            vg.roundedRectangleBorder(qx, qy, qw, 24f, 12f, 1f,
+                    hover ? Theme.line(225) : Theme.line(170), Border.INSIDE);
+            WsaTheme.text(vg, quickLabels.get(i), qx + qw / 2f, qy + 12f,
+                    hover ? TEXT : MUTED, 230, 8.6f, true, Alignment.CENTER_MIDDLE);
+            musicBrowserHits.add(new RectHit(qx, qy, qw, 24f, "QUICK:" + i));
+            qx += qw + 6f;
+        }
+        GuiKit.hairline(vg, mx + 14f, mx + mw - 14f, my + 88f, 180);
+
+        float listX = mx + 12f;
+        float listY = my + 96f;
+        float listW = mw - 24f;
+        float listH = Math.max(40f, mh - 96f - 50f);
+        float rowH = 30f;
+        int rowCount = musicBrowserEntries.size()
+                + (musicBrowserDir != null && musicBrowserDir.getParent() != null ? 1 : 0);
+        musicBrowserMaxScroll = Math.max(0f, rowCount * rowH - listH);
+        musicBrowserScroll = Math.clamp(musicBrowserScroll, 0f, musicBrowserMaxScroll);
+        final float[] ryv = { listY - musicBrowserScroll };
+        List<RectHit> raw = new ArrayList<>();
+        final float viewTop = listY;
+        final float viewBottom = listY + listH;
+        vg.scissor(listX, listY, listW, listH, () -> {
+            float ry = ryv[0];
+            if (musicBrowserDir != null && musicBrowserDir.getParent() != null) {
+                if (ry + rowH > viewTop - 2f && ry < viewBottom + 2f) {
+                    renderMusicBrowserRow(vg, listX, ry, listW, rowH, raw, true, true, null,
+                            "..", -1);
+                }
+                ry += rowH;
+            }
+            for (int i = 0; i < musicBrowserEntries.size(); i++) {
+                Path entry = musicBrowserEntries.get(i);
+                if (ry + rowH > viewTop - 2f && ry < viewBottom + 2f) {
+                    boolean directory = Files.isDirectory(entry);
+                    String name = entry.getFileName() == null ? "" : entry.getFileName().toString();
+                    renderMusicBrowserRow(vg, listX, ry, listW, rowH, raw, directory, false, entry,
+                            name, i);
+                }
+                ry += rowH;
+            }
+            if (musicBrowserEntries.isEmpty()) {
+                WsaTheme.text(vg, "No folders or audio files here", listX + listW * 0.5f,
+                        listY + listH * 0.5f, MUTED, 185, 10f, false, Alignment.CENTER_MIDDLE);
+            }
+        });
+        for (RectHit r : raw) {
+            float ny1 = Math.max(r.y(), viewTop);
+            float ny2 = Math.min(r.y() + r.h(), viewBottom);
+            if (ny2 > ny1) {
+                musicBrowserHits.add(new RectHit(r.x(), ny1, r.w(), ny2 - ny1, r.id()));
+            }
+        }
+        if (musicBrowserMaxScroll > 1f) {
+            float trackX = listX + listW - 5f;
+            float trackY = listY + 2f;
+            float trackH = listH - 4f;
+            float thumbH = Math.max(24f, trackH * listH / Math.max(listH, listH + musicBrowserMaxScroll));
+            float thumbY = trackY + (musicBrowserScroll / musicBrowserMaxScroll) * (trackH - thumbH);
+            vg.roundedRectangle(trackX, trackY, 3f, trackH, 1.5f, Theme.line(150));
+            vg.roundedRectangle(trackX, thumbY, 3f, thumbH, 1.5f, Theme.accent(190));
+        }
+        pillAction(vg, mx + mw - 108f, my + mh - 40f, 94f, 28f, "Cancel", false, "CLOSE",
+                musicBrowserHits);
+        WsaTheme.text(vg, GuiKit.fit(vg, "Folders open on click  ·  MP3 / WAV files import into llwvm/music",
+                        NVGFonts.INTER.getIdentifier(), 9f, mw - 140f),
+                mx + 18f, my + mh - 26f, MUTED, 185, 9f, false, Alignment.LEFT_MIDDLE);
+    }
+
+    private void renderMusicBrowserRow(NVGU vg, float x, float y, float w, float h,
+                                       List<RectHit> raw, boolean directory, boolean parentRow,
+                                       Path path, String name, int index) {
+        boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
+        vg.roundedRectangle(x + 2f, y + 2f, w - 4f, h - 4f, 8f,
+                hover ? Theme.rowHover(220) : Theme.row(90));
+        if (hover) {
+            vg.roundedRectangleBorder(x + 2f, y + 2f, w - 4f, h - 4f, 8f, 1f,
+                    GuiKit.a(ACCENT, 130), Border.INSIDE);
+        }
+        float ix = x + 16f;
+        float iy = y + h / 2f;
+        if (directory) {
+            float fw = 14f;
+            float fh = 10f;
+            float fy = iy - fh * 0.5f + 1f;
+            vg.roundedRectangle(ix - fw * 0.5f, fy, fw, fh, 2f,
+                    GuiKit.a(ACCENT, hover ? 220 : 170));
+            vg.roundedRectangle(ix - fw * 0.5f, fy - 3f, 6.5f, 4f, 1.5f,
+                    GuiKit.a(ACCENT, hover ? 220 : 170));
+        } else {
+            GuiKit.icon(vg, MaterialIcon.MUSIC_NOTE, ix, iy, 13f,
+                    hover ? ACCENT : MUTED, 220, Alignment.CENTER_MIDDLE);
+        }
+        String label = directory && !parentRow && !name.endsWith("/") ? name + "/" : name;
+        WsaTheme.text(vg, fitTail(vg, label, NVGFonts.INTER.getIdentifier(), 10.4f, w - 104f),
+                x + 32f, iy, hover ? TEXT : MUTED, 235, 10.4f, false, Alignment.LEFT_MIDDLE);
+        if (!directory && path != null) {
+            WsaTheme.text(vg, humanSize(path), x + w - 16f, iy, MUTED, 160, 9f, true,
+                    Alignment.RIGHT_MIDDLE);
+            raw.add(new RectHit(x, y, w, h, "FILE:" + index));
+        } else if (directory && !parentRow) {
+            raw.add(new RectHit(x, y, w, h, "DIR:" + index));
+        } else if (parentRow) {
+            raw.add(new RectHit(x, y, w, h, "PARENT"));
+        }
+    }
+
+    private void handleMusicBrowserHit(String id) {
+        if (id.equals("CLOSE")) {
+            closeMusicBrowser();
+            return;
+        }
+        if (id.equals("PARENT")) {
+            Path parent = musicBrowserDir == null ? null : musicBrowserDir.getParent();
+            if (parent != null) loadMusicBrowserDir(parent);
+            return;
+        }
+        if (id.startsWith("QUICK:")) {
+            int idx;
+            try {
+                idx = Integer.parseInt(id.substring(6));
+            } catch (NumberFormatException ignored) {
+                return;
+            }
+            if (idx >= 0 && idx < musicQuickDirs.size()) loadMusicBrowserDir(musicQuickDirs.get(idx));
+            return;
+        }
+        if (!id.startsWith("DIR:") && !id.startsWith("FILE:")) return;
+        int idx;
+        try {
+            idx = Integer.parseInt(id.substring(id.indexOf(':') + 1));
+        } catch (NumberFormatException ignored) {
+            return;
+        }
+        if (idx < 0 || idx >= musicBrowserEntries.size()) return;
+        Path entry = musicBrowserEntries.get(idx);
+        if (id.startsWith("DIR:")) {
+            loadMusicBrowserDir(entry);
+            return;
+        }
+        int added = MusicPlayer.importFile(entry);
+        if (added >= 0) {
+            String name = entry.getFileName() == null ? "track" : entry.getFileName().toString();
+            musicFeedback = "Imported " + name;
+            closeMusicBrowser();
+            if (!MusicPlayer.isPlaying()) MusicPlayer.playIndex(added);
+        } else {
+            String error = MusicPlayer.errorMessage();
+            musicFeedback = error.isBlank() ? "Could not import file" : error;
+        }
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        if (paths == null || paths.isEmpty()) return;
+        List<Path> accepted = new ArrayList<>();
+        for (Path path : paths) {
+            if (path != null && MusicPlayer.isSupported(path)) accepted.add(path);
+        }
+        if (accepted.isEmpty()) return;
+        if (tab != Tab.MUSIC) {
+            tab = Tab.MUSIC;
+            resetFocus();
+        }
+        int last = MusicPlayer.importFiles(accepted);
+        if (last >= 0) {
+            musicFeedback = "Imported " + accepted.size()
+                    + (accepted.size() == 1 ? " track" : " tracks");
+            if (!MusicPlayer.isPlaying()) MusicPlayer.playIndex(last);
+        } else {
+            String error = MusicPlayer.errorMessage();
+            musicFeedback = error.isBlank() ? "Import failed" : error;
+        }
+    }
+
+    private void setMusicVolumeAt(float mx) {
+        if (musicVolumeW <= 0f) return;
+        MusicPlayer.setVolume(Math.clamp((mx - musicVolumeX) / musicVolumeW, 0f, 1f));
+    }
+
+    private float musicSeekRatioAt(float mx) {
+        if (musicSeekW <= 0f) return 0f;
+        return Math.clamp((mx - musicSeekX) / musicSeekW, 0f, 1f);
+    }
+
+    private static String formatTime(long ms) {
+        long total = Math.max(0L, ms) / 1000L;
+        long minutes = total / 60L;
+        long seconds = total % 60L;
+        return (minutes < 10 ? "0" : "") + minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+    }
+
+    private static Path firstExistingDir(Path... candidates) {
+        for (Path candidate : candidates) {
+            if (candidate != null && Files.isDirectory(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static void addQuickDir(List<String> labels, List<Path> paths, String label, Path path) {
+        if (path != null && Files.isDirectory(path)) {
+            labels.add(label);
+            paths.add(path);
+        }
+    }
+
+    private static String humanSize(Path path) {
+        try {
+            long size = Files.size(path);
+            if (size < 1024L) return size + " B";
+            if (size < 1024L * 1024L) return String.format(Locale.ROOT, "%.1f KB", size / 1024.0);
+            return String.format(Locale.ROOT, "%.1f MB", size / (1024.0 * 1024.0));
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static String fitTail(NVGU vg, String text, String font, float size, float maxWidth) {
+        if (text == null || text.isEmpty()) return "";
+        if (maxWidth <= 0f) return "";
+        if (vg.textWidth(text, font, size) <= maxWidth) return text;
+        String value = text;
+        while (value.length() > 1 && vg.textWidth("…" + value, font, size) > maxWidth) {
+            value = value.substring(1);
+        }
+        return "…" + value;
+    }
+
+    private static String shortError(Throwable error) {
+        if (error == null) return "unknown error";
+        String message = error.getMessage();
+        return message == null || message.isBlank() ? error.getClass().getSimpleName() : message;
+    }
+
     private void renderTools(NVGU vg) {
         toolHits.clear();
         float gap = 12f;
@@ -2086,6 +2749,17 @@ public final class ClickGui extends Screen {
         lastMouseX = mx;
         lastMouseY = my;
 
+        if (musicBrowserOpen) {
+            for (int i = musicBrowserHits.size() - 1; i >= 0; i--) {
+                RectHit r = musicBrowserHits.get(i);
+                if (contains(r, mx, my)) {
+                    handleMusicBrowserHit(r.id());
+                    return true;
+                }
+            }
+            return true;
+        }
+
         if (closeHit != null && contains(closeHit, mx, my)) {
             setSearchFocused(false);
             closeRequested = true;
@@ -2099,6 +2773,43 @@ public final class ClickGui extends Screen {
                 resetFocus();
                 return true;
             }
+        }
+
+        if (tab == Tab.MUSIC) {
+            for (int i = musicHits.size() - 1; i >= 0; i--) {
+                RectHit r = musicHits.get(i);
+                if (!contains(r, mx, my)) continue;
+                String id = r.id();
+                if (id.equals("PLAY")) {
+                    MusicPlayer.toggle();
+                } else if (id.equals("PREV")) {
+                    MusicPlayer.previous();
+                } else if (id.equals("NEXT")) {
+                    MusicPlayer.next();
+                } else if (id.equals("SHUFFLE")) {
+                    MusicPlayer.toggleShuffle();
+                } else if (id.equals("REPEAT")) {
+                    MusicPlayer.cycleRepeat();
+                } else if (id.equals("IMPORT")) {
+                    openMusicBrowser();
+                } else if (id.equals("RESCAN")) {
+                    MusicPlayer.rescan();
+                    musicFeedback = "Rescanned llwvm/music";
+                } else if (id.equals("SEEK")) {
+                    draggingMusicSeek = true;
+                    musicPendingSeek = musicSeekRatioAt(mx);
+                } else if (id.equals("VOLUME")) {
+                    draggingMusicVolume = true;
+                    setMusicVolumeAt(mx);
+                } else if (id.startsWith("TRACK:")) {
+                    try {
+                        MusicPlayer.playIndex(Integer.parseInt(id.substring(6)));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                return true;
+            }
+            return true;
         }
 
         if (tab == Tab.PROFILES) {
@@ -2382,6 +3093,15 @@ public final class ClickGui extends Screen {
         float my = NanoVGManager.toScaledMouseY(mouseY);
         lastMouseX = mx;
         lastMouseY = my;
+        if (tab == Tab.MUSIC && musicBrowserOpen) {
+            musicBrowserScroll = Math.clamp(musicBrowserScroll - (float) verticalAmount * 30f,
+                    0f, musicBrowserMaxScroll);
+            return true;
+        }
+        if (tab == Tab.MUSIC && contains(musicListX, musicListY, musicListW, musicListH, mx, my)) {
+            musicScroll = Math.clamp(musicScroll - (float) verticalAmount * 42f, 0f, musicMaxScroll);
+            return true;
+        }
         if (tab == Tab.MODULES) {
             if (settingsModule != null
                     && contains(settingsPanelX, settingsPanelY, settingsPanelW, settingsPanelH, mx, my)) {
@@ -2420,6 +3140,14 @@ public final class ClickGui extends Screen {
         float my = NanoVGManager.toScaledMouseY(event.y());
         lastMouseX = mx;
         lastMouseY = my;
+        if (draggingMusicSeek) {
+            musicPendingSeek = musicSeekRatioAt(mx);
+            return true;
+        }
+        if (draggingMusicVolume) {
+            setMusicVolumeAt(mx);
+            return true;
+        }
         if (draggingColor != null) {
             for (RectHit r : colorHits) {
                 if (Integer.parseInt(r.id()) == draggingColorComponent) {
@@ -2467,6 +3195,12 @@ public final class ClickGui extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (draggingMusicSeek) {
+            if (musicPendingSeek >= 0f) MusicPlayer.seekRatio(musicPendingSeek);
+            musicPendingSeek = -1f;
+            draggingMusicSeek = false;
+        }
+        draggingMusicVolume = false;
         if (pendingHudSetting != null) {
             if ("EDITOR".equals(pendingHudSetting)) {
                 pendingHudSetting = null;
@@ -2515,6 +3249,10 @@ public final class ClickGui extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (musicBrowserOpen) {
+            if (event.key() == InputConstants.KEY_ESCAPE) closeMusicBrowser();
+            return true;
+        }
         if (profileFocus != 0) {
             String current = profileFocus == 1 ? profilePattern : profileConfig;
             if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN) {
@@ -2583,6 +3321,10 @@ public final class ClickGui extends Screen {
         }
         if (colorSetting != null && event.key() == InputConstants.KEY_ESCAPE) {
             colorSetting = null;
+            return true;
+        }
+        if (tab == Tab.MUSIC && event.key() == InputConstants.KEY_SPACE) {
+            MusicPlayer.toggle();
             return true;
         }
         if (tab == Tab.MODULES && !searchFocused) {

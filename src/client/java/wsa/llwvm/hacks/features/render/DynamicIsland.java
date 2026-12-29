@@ -237,28 +237,31 @@ public class DynamicIsland extends Module {
                 if (glass) {
                     try {
                         vg.beginEffectBatch();
-                        WsaTheme.renderPanelEffects(vg, fx, fy, fw, fh, fr, 0.88f);
+                        WsaTheme.renderPanelEffects(vg, fx, fy, fw, fh, fr, 0.94f);
                         vg.flushEffectBatch();
                     } catch (Exception ignored) {
                     }
                 }
 
-                int bodyAlpha = glass ? 222 : 255;
-                Color top = mixOpaque(Theme.panel(), Theme.accent(), glass ? 0.06f : 0f);
+                // Glass stays genuinely translucent (frosted backdrop shows through);
+                // the opaque fallback is used only when effects are disabled.
+                int bodyTop = glass ? 112 : 255;
+                int bodyBottom = glass ? 146 : 255;
+                Color top = mixOpaque(Theme.panel(), Theme.accent(), glass ? 0.08f : 0f);
                 Color bottom = Theme.input();
                 vg.roundedRectangle(fx, fy, fw, fh, fr,
                         vg.linearGradient(fx, fy, fw, fh, Math.max(1f, fh),
-                                withAlpha(top, bodyAlpha),
-                                withAlpha(bottom, Math.min(255, bodyAlpha + 10)),
+                                withAlpha(top, bodyTop),
+                                withAlpha(bottom, bodyBottom),
                                 LinearGradientDirection.TOP_TO_BOTTOM));
 
                 if (glass) {
                     vg.roundedRectangleBorder(fx, fy, fw, fh, fr, 1f,
-                            withAlpha(Theme.mix(Theme.line(), Theme.accent(), 0.35f), 210), Border.INSIDE);
+                            withAlpha(Theme.mix(Theme.line(), Theme.accent(), 0.4f), 225), Border.INSIDE);
                     vg.line(fx + fr * 0.7f, fy + 0.5f, fx + fw - fr * 0.7f, fy + 0.5f, 1f,
-                            withAlpha(Theme.accent(), 120));
-                    vg.roundedRectangle(fx + 6f, fy + 1.5f, fw - 12f, Math.min(12f, fh * 0.34f), fr * 0.6f,
-                            withAlpha(Color.WHITE, 14));
+                            withAlpha(Color.WHITE, 135));
+                    vg.roundedRectangle(fx + 5f, fy + 1.4f, fw - 10f, Math.min(13f, fh * 0.36f), fr * 0.6f,
+                            withAlpha(Color.WHITE, 22));
                 } else {
                     vg.roundedRectangleBorder(fx, fy, fw, fh, fr, 1f, Theme.line(255), Border.INSIDE);
                 }

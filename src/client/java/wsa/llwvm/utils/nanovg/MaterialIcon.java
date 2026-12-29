@@ -47,4 +47,19 @@ public class MaterialIcon {
     public static String CLOCK = new String(Character.toChars(0xe8b5));
     public static String HEART = new String(Character.toChars(0xe87d));
     public static String BROKEN_HEART = new String(Character.toChars(0xeac2));
+    public static String PLAY_ARROW = new String(Character.toChars(0xe037));
+    public static String PAUSE = new String(Character.toChars(0xe034));
+    public static String STOP = new String(Character.toChars(0xe047));
+    public static String SKIP_NEXT = new String(Character.toChars(0xe044));
+    public static String SKIP_PREVIOUS = new String(Character.toChars(0xe045));
+    public static String SHUFFLE = new String(Character.toChars(0xe043));
+    public static String REPEAT = new String(Character.toChars(0xe040));
+    public static String REPEAT_ONE = new String(Character.toChars(0xe041));
+    public static String VOLUME_UP = new String(Character.toChars(0xe050));
+    public static String VOLUME_OFF = new String(Character.toChars(0xe04f));
+    public static String MUSIC_NOTE = new String(Character.toChars(0xe405));
+    public static String QUEUE_MUSIC = new String(Character.toChars(0xe03d));
+    public static String LIBRARY_MUSIC = new String(Character.toChars(0xe030));
+    public static String FOLDER_OPEN = new String(Character.toChars(0xe2c8));
+    public static String GRAPHIC_EQ = new String(Character.toChars(0xe1d8));
 }
