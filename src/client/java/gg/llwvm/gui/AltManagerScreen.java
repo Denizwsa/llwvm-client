@@ -1,15 +1,15 @@
 package gg.llwvm.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import gg.llwvm.LlwvmClient;
 import gg.llwvm.feature.account.LlwvmAccounts;
-import wsa.llwvm.utils.nanovg.NanoVGManager;
-import wsa.llwvm.utils.render.WsaTheme;
+import gg.llwvm.feature.proxy.LlwvmProxies;
+import gg.llwvm.feature.proxy.ProxyEntry;
 import java.awt.Color;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
@@ -19,16 +19,22 @@ import net.minecraft.network.chat.Component;
 import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
 import org.nvgu.util.Border;
+import wsa.llwvm.utils.nanovg.MaterialIcon;
+import wsa.llwvm.utils.nanovg.NVGFonts;
+import wsa.llwvm.utils.nanovg.NanoVGManager;
+import wsa.llwvm.utils.render.WsaTheme;
 
-/** NanoVG Alt Manager styled like the ClickGUI; backed by LlwvmAccounts. */
+/** NanoVG Alt Manager: account workspace with detail inspector and session login. */
 public final class AltManagerScreen extends Screen {
-    private static java.awt.Color ACCENT = Theme.accent();
-    private static java.awt.Color TEXT = Theme.text();
-    private static java.awt.Color MUTED = Theme.muted();
-    private static java.awt.Color LINE = Theme.line();
-    private static java.awt.Color OK = Theme.ok();
-    private static java.awt.Color DANGER = Theme.danger();
-    private boolean sortByName;
+    private static final float ROW_STEP = 56f;
+    private static final float ROW_H = 52f;
+
+    private static Color ACCENT = Theme.accent();
+    private static Color TEXT = Theme.text();
+    private static Color MUTED = Theme.muted();
+    private static Color LINE = Theme.line();
+    private static Color OK = Theme.ok();
+    private static Color DANGER = Theme.danger();
 
     private static void syncTheme() {
         ACCENT = Theme.accent();
@@ -39,8 +45,9 @@ public final class AltManagerScreen extends Screen {
         DANGER = Theme.danger();
     }
 
-    private final List<ClickTarget> targets = new ArrayList<>();
     private record ClickTarget(float x, float y, float w, float h, Runnable action, Runnable secondary) {}
+
+    private final List<ClickTarget> targets = new ArrayList<>();
 
     private String input = "";
     private boolean inputFocused;
@@ -52,6 +59,35 @@ public final class AltManagerScreen extends Screen {
     private float lastMouseY = -1000f;
     private float guiW;
     private float guiH;
+
+    private boolean sortByName;
+    private String selectedName;
+    private String detailFeedback = "";
+    private long detailFeedbackAt;
+
+    private float listX;
+    private float listY;
+    private float listW;
+    private float listH;
+    private float listViewTop;
+    private float listViewH;
+    private float listScroll;
+    private float listMaxScroll;
+
+    private String lastRowName;
+    private long lastRowAt;
+
+    private float detailScroll;
+    private float detailMaxScroll;
+    private float rightX;
+    private float rightY;
+    private float rightW;
+    private float rightH;
+    private boolean clipActive;
+    private float clipX;
+    private float clipY;
+    private float clipW;
+    private float clipH;
 
     public AltManagerScreen() {
         super(Component.literal("Llwvm Alt Manager"));
@@ -71,8 +107,15 @@ public final class AltManagerScreen extends Screen {
         if (minecraft != null) minecraft.onTextInputFocusChange(this, focused || inputFocused);
     }
 
+    private void feedback(String message) {
+        detailFeedback = message == null ? "" : message;
+        detailFeedbackAt = System.currentTimeMillis();
+    }
+
     @Override
-    public boolean shouldCloseOnEsc() { return false; }
+    public boolean shouldCloseOnEsc() {
+        return false;
+    }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context) {
@@ -83,40 +126,7 @@ public final class AltManagerScreen extends Screen {
         }
     }
 
-    private void render(NVGU vg) {
-        targets.clear();
-        if (minecraft != null && minecraft.mouseHandler != null && minecraft.getWindow() != null) {
-            lastMouseX = NanoVGManager.toScaledMouseX(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()));
-            lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
-        }
-        syncTheme();
-        openAlpha = WsaTheme.easeOutCubic((float) (System.currentTimeMillis() - openedAt) / 180f);
-        float offY = (1f - openAlpha) * 10f;
-        Theme.backdrop(vg, guiW, guiH, 14f, 110);
-
-        float pad = 24f;
-        float headerH = 44f;
-        flatPanel(vg, pad, 20f + offY, guiW - pad * 2f, headerH, 180);
-        LlwvmLogo.wordmark(vg, pad + 16f, 35f + offY, 14f, LlwvmLogo.TEXT);
-        WsaTheme.text(vg, "/  ALT MANAGER", pad + 16f + LlwvmLogo.wordmarkWidth(vg, 14f) + 10f, 35f + offY, MUTED, 220, 11f,
-                false, Alignment.LEFT_TOP);
-        String current = MinecraftName.of();
-        WsaTheme.text(vg, current, guiW - pad - 36f, 35f + offY, OK, 230, 12f,
-                true, Alignment.RIGHT_TOP);
-        addButton(vg, guiW - pad - 28f, 28f + offY, 20f, 28f, "×", () -> LlwvmClient.clientGuiClose(this), null, true);
-
-        float colY = 76f + offY;
-        float colH = Math.max(120f, guiH - colY - 24f);
-        float leftW = 280f;
-        float rightX = pad + leftW + 16f;
-        float rightW = Math.max(220f, guiW - rightX - pad);
-
-        renderAccountList(vg, pad, colY, leftW, colH);
-        renderLoginPanel(vg, rightX, colY, rightW, colH);
-    }
-
-    private void renderAccountList(NVGU vg, float x, float y, float w, float h) {
-        flatPanel(vg, x, y, w, h, 185);
+    private List<LlwvmAccounts.Account> sortedAccounts() {
         List<LlwvmAccounts.Account> accounts = new ArrayList<>(LlwvmAccounts.all());
         accounts.sort((a, b) -> {
             boolean aa = LlwvmAccounts.isActive(a);
@@ -129,157 +139,623 @@ public final class AltManagerScreen extends Screen {
             if (a.microsoft != b.microsoft) return a.microsoft ? -1 : 1;
             return a.name.compareToIgnoreCase(b.name);
         });
-        int total = accounts.size();
         if (!filter.isBlank()) {
-            String q = filter.trim().toLowerCase(java.util.Locale.ROOT);
-            accounts.removeIf(a -> !a.name.toLowerCase(java.util.Locale.ROOT).contains(q));
+            String q = filter.trim().toLowerCase(Locale.ROOT);
+            accounts.removeIf(a -> !a.name.toLowerCase(Locale.ROOT).contains(q));
         }
-        String count = accounts.size() == total ? String.valueOf(total) : accounts.size() + "/" + total;
-        WsaTheme.label(vg, "ACCOUNTS (" + count + ")", x + 14f, y + 12f, ACCENT, 220);
-        boolean sortHover = lastMouseX >= x + w - 72f && lastMouseX <= x + w - 12f
-                && lastMouseY >= y + 4f && lastMouseY <= y + 26f;
-        WsaTheme.text(vg, sortByName ? "SORT: A-Z" : "SORT: RECENT", x + w - 14f, y + 15f,
-                sortHover ? TEXT : MUTED, 215, 8.5f, true, Alignment.RIGHT_MIDDLE);
-        targets.add(new ClickTarget(x + w - 84f, y + 4f, 76f, 24f,
-                () -> sortByName = !sortByName, null));
-        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, Theme.line(180));
-
-        float filterY = y + 42f;
-        flatPanel(vg, x + 12f, filterY, w - 24f, 28f, 175);
-        if (filterFocused) {
-            vg.roundedRectangleBorder(x + 12f, filterY, w - 24f, 28f, 12f, 1f, ACCENT, Border.INSIDE);
-        }
-        String shownFilter = filter.isEmpty()
-                ? "Search accounts..." : filter + (filterFocused ? "_" : "");
-        WsaTheme.text(vg, shownFilter, x + 22f, filterY + 14f,
-                filter.isEmpty() ? MUTED : TEXT, 225, 11.5f, false, Alignment.LEFT_MIDDLE);
-        targets.add(new ClickTarget(x + 12f, filterY, w - 24f, 28f,
-                () -> { setInputFocused(false); setFilterFocused(true); }, null));
-
-        float rowY = y + 80f;
-        float listBottom = y + h - 108f;
-        if (accounts.isEmpty()) {
-            WsaTheme.text(vg, filter.isBlank() ? "No accounts yet" : "No accounts found",
-                    x + w / 2f, rowY + 30f, MUTED, 200, 12f, false, Alignment.CENTER_MIDDLE);
-        }
-        for (LlwvmAccounts.Account account : accounts) {
-            if (rowY + 32f > listBottom) break;
-            boolean active = LlwvmAccounts.isActive(account);
-            boolean hover = lastMouseX >= x + 6f && lastMouseX <= x + w - 6f
-                    && lastMouseY >= rowY && lastMouseY <= rowY + 30f;
-            if (active) vg.roundedRectangle(x + 6f, rowY, w - 12f, 30f, 9f, Theme.rowHover(235));
-            else if (hover) vg.roundedRectangle(x + 6f, rowY, w - 12f, 30f, 9f, Theme.row(230));
-            java.awt.Color dot = active ? OK : account.expired() ? DANGER : Theme.dim();
-            vg.roundedRectangle(x + 13f, rowY + 12f, 6f, 6f, 3f, dot);
-            LlwvmAccounts.Account a = account;
-            String proxyId = LlwvmAccounts.proxyIdOf(account);
-            gg.llwvm.feature.proxy.ProxyEntry boundProxy = proxyId == null ? null : gg.llwvm.feature.proxy.LlwvmProxies.find(proxyId);
-            String chipLabel = boundProxy == null ? "DIRECT" : boundProxy.type + " " + boundProxy.label();
-            if (chipLabel.length() > 17) chipLabel = chipLabel.substring(0, 16) + "…";
-            float chipW = 86f;
-            float chipX = x + w - 10f - chipW;
-            float chipY = rowY + 5f;
-            boolean chipHover = lastMouseX >= chipX && lastMouseX <= chipX + chipW
-                    && lastMouseY >= chipY && lastMouseY <= chipY + 20f;
-            vg.roundedRectangle(chipX, chipY, chipW, 20f, 10f,
-                    boundProxy != null ? Theme.accent(chipHover ? 60 : 34) : Theme.input(chipHover ? 230 : 190));
-            vg.roundedRectangleBorder(chipX, chipY, chipW, 20f, 10f, 1f,
-                    boundProxy != null ? Theme.accent(170) : Theme.line(190), Border.INSIDE);
-            WsaTheme.text(vg, chipLabel, chipX + chipW / 2f, chipY + 10f,
-                    boundProxy != null ? ACCENT : MUTED, 220, 8f, true, Alignment.CENTER_MIDDLE);
-
-            String tag = account.expired() ? "EXPIRED" : account.microsoft ? "MS" : "OFFLINE";
-            String shownName = account.name;
-            if (shownName.length() > 14) shownName = shownName.substring(0, 13) + "…";
-            WsaTheme.text(vg, shownName, x + 26f, rowY + 15f,
-                    active ? TEXT : MUTED, 235, 12f,
-                    false, Alignment.LEFT_MIDDLE);
-            WsaTheme.text(vg, tag, chipX - 6f, rowY + 15f,
-                    account.expired() ? DANGER : account.microsoft ? ACCENT : MUTED, 200, 8f,
-                    true, Alignment.RIGHT_MIDDLE);
-            targets.add(new ClickTarget(x + 6f, rowY, w - 12f, 30f,
-                    () -> LlwvmAccounts.use(a), () -> LlwvmAccounts.remove(a)));
-            targets.add(new ClickTarget(chipX, chipY, chipW, 20f, () -> cycleAccountProxy(a), null));
-            rowY += 32f;
-        }
-
-        WsaTheme.text(vg, "Click to sign in · Right-click to remove",
-                x + w / 2f, y + h - 108f, MUTED, 170, 9.5f, false, Alignment.CENTER_MIDDLE);
-        float btnY = y + h - 98f;
-        addButton(vg, x + 12f, btnY, (w - 30f) / 2f, 26f, "Add Offline",
-                () -> LlwvmAccounts.addOffline(input.isEmpty() ? LlwvmAccounts.randomName() : input), null, false);
-        addButton(vg, x + 18f + (w - 30f) / 2f, btnY, (w - 30f) / 2f, 26f, "Add Microsoft",
-                LlwvmAccounts::addMicrosoft, null, false);
-        addButton(vg, x + 12f, btnY + 32f, w - 24f, 26f, "Random Name",
-                () -> input = LlwvmAccounts.randomName(), null, false);
-        addButton(vg, x + 12f, btnY + 64f, w - 24f, 26f, "Refresh expired tokens",
-                LlwvmAccounts::refreshExpired, null, false);
+        return accounts;
     }
 
-    private void renderLoginPanel(NVGU vg, float x, float y, float w, float h) {
-        flatPanel(vg, x, y, w, h, 185);
-        WsaTheme.label(vg, "SESSION / LOGIN", x + 16f, y + 12f, ACCENT, 220);
-        vg.line(x + 1f, y + 34f, x + w - 1f, y + 34f, 1f, Theme.line(180));
-
-        float fieldY = y + 48f;
-        flatPanel(vg, x + 14f, fieldY, w - 28f, 34f, 175);
-        if (inputFocused) {
-            vg.roundedRectangleBorder(x + 14f, fieldY, w - 28f, 34f, 12f, 1f,
-                    ACCENT, Border.INSIDE);
+    private LlwvmAccounts.Account selectedAccount(List<LlwvmAccounts.Account> accounts) {
+        if (selectedName != null) {
+            for (LlwvmAccounts.Account a : LlwvmAccounts.all()) {
+                if (a.name.equalsIgnoreCase(selectedName)) return a;
+            }
         }
+        if (!accounts.isEmpty()) {
+            LlwvmAccounts.Account pick = accounts.get(0);
+            for (LlwvmAccounts.Account a : accounts) {
+                if (LlwvmAccounts.isActive(a)) {
+                    pick = a;
+                    break;
+                }
+            }
+            selectedName = pick.name;
+            return pick;
+        }
+        return null;
+    }
+
+    private void render(NVGU vg) {
+        targets.clear();
+        if (minecraft != null && minecraft.mouseHandler != null && minecraft.getWindow() != null) {
+            lastMouseX = NanoVGManager.toScaledMouseX(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()));
+            lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
+        }
+        syncTheme();
+        openAlpha = WsaTheme.easeOutCubic((float) (System.currentTimeMillis() - openedAt) / 180f);
+        Theme.backdrop(vg, guiW, guiH, 14f, 116);
+
+        float winX = 16f;
+        float winY = 16f;
+        float winW = Math.max(520f, guiW - 32f);
+        float winH = Math.max(340f, guiH - 32f);
+        if (guiW < winW + 32f) {
+            winX = Math.max(0f, (guiW - winW) / 2f);
+        }
+        int panelAlpha = (int) (248 * openAlpha);
+        GuiKit.panel(vg, winX, winY, winW, winH, 16f, panelAlpha);
+
+        // Header
+        LlwvmLogo.wordmark(vg, winX + 20f, winY + 26f, 14f, TEXT);
+        WsaTheme.text(vg, "/  ALT MANAGER", winX + 20f + LlwvmLogo.wordmarkWidth(vg, 14f) + 8f, winY + 26f,
+                MUTED, 215, 10.5f, false, Alignment.LEFT_MIDDLE);
+        String current = MinecraftName.of();
+        float closeX = winX + winW - 40f;
+        float closeY = winY + 14f;
+        boolean closeHover = contains(closeX, closeY, 26f, 26f, lastMouseX, lastMouseY);
+        vg.roundedRectangle(closeX, closeY, 26f, 26f, 9f,
+                closeHover ? Theme.rowHover(240) : Theme.input(170));
+        vg.roundedRectangleBorder(closeX, closeY, 26f, 26f, 9f, 1f,
+                closeHover ? Theme.line(230) : Theme.line(150), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.CLOSE, closeX + 13f, closeY + 13f, 14f,
+                closeHover ? TEXT : MUTED, 230, Alignment.CENTER_MIDDLE);
+        targets.add(new ClickTarget(closeX, closeY, 26f, 26f,
+                () -> LlwvmClient.clientGuiClose(this), null));
+
+        float sigW = Math.min(210f, Math.max(110f, vg.textWidth(current,
+                NVGFonts.INTER_SEMIBOLD.getIdentifier(), 11f) + 62f));
+        float sigX = closeX - 10f - sigW;
+        vg.roundedRectangle(sigX, winY + 14f, sigW, 26f, 13f, Theme.input(150));
+        vg.roundedRectangleBorder(sigX, winY + 14f, sigW, 26f, 13f, 1f, Theme.line(150), Border.INSIDE);
+        GuiKit.avatar(vg, sigX + 16f, winY + 27f, 8f, current, false);
+        WsaTheme.text(vg, "SIGNED IN", sigX + 30f, winY + 27f, MUTED, 190, 8f, true,
+                Alignment.LEFT_MIDDLE);
+        float signedLabelW = vg.textWidth("SIGNED IN", NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8f) + 8f;
+        WsaTheme.text(vg, GuiKit.fit(vg, current, NVGFonts.INTER_MEDIUM.getIdentifier(), 10f,
+                        sigW - 36f - signedLabelW),
+                sigX + 30f + signedLabelW, winY + 27f, OK, 230, 10f, true, Alignment.LEFT_MIDDLE);
+        GuiKit.hairline(vg, winX + 16f, winX + winW - 16f, winY + 50f, 150);
+
+        float cx = winX + 20f;
+        float cy = winY + 62f;
+        float cw = winW - 40f;
+        float ch = winH - 78f;
+
+        boolean wide = cw >= 600f;
+        float leftW = wide ? Math.clamp(cw * 0.36f, 250f, 340f)
+                : Math.clamp(cw * 0.42f, 190f, 260f);
+        float gap = wide ? 12f : 10f;
+        renderAccountsCard(vg, cx, cy, leftW, ch);
+        float rx = cx + leftW + gap;
+        renderRightCard(vg, rx, cy, cx + cw - rx, ch);
+    }
+
+    private void renderRightCard(NVGU vg, float x, float y, float w, float h) {
+        rightX = x;
+        rightY = y;
+        rightW = w;
+        rightH = h;
+        GuiKit.card(vg, x, y, w, h, 14f, Theme.input(), 176, 185);
+        final float DETAIL_H = 202f;
+        final float SESSION_H = 226f;
+        float contentH = DETAIL_H + SESSION_H;
+        detailMaxScroll = Math.max(0f, contentH - h);
+        detailScroll = Math.clamp(detailScroll, 0f, detailMaxScroll);
+        List<LlwvmAccounts.Account> accounts = sortedAccounts();
+        LlwvmAccounts.Account account = selectedAccount(accounts);
+        float top = y - detailScroll;
+
+        clipActive = true;
+        clipX = x + 1f;
+        clipY = y + 1f;
+        clipW = w - 2f;
+        clipH = h - 2f;
+        try {
+            vg.scissor(x, y, w, h, () -> {
+                renderDetailSection(vg, x, top, w, account);
+                GuiKit.hairline(vg, x + 14f, x + w - 14f, top + DETAIL_H - 5f, 150);
+                renderSessionSection(vg, x, top + DETAIL_H, w);
+            });
+        } finally {
+            clipActive = false;
+        }
+        if (detailMaxScroll > 0f) {
+            float trackY = y + 8f;
+            float trackH = Math.max(20f, h - 16f);
+            float thumbH = Math.max(24f, trackH * h / contentH);
+            float thumbY = trackY + (trackH - thumbH) * (detailScroll / detailMaxScroll);
+            vg.roundedRectangle(x + w - 7f, trackY, 3f, trackH, 1.5f, Theme.line(140));
+            vg.roundedRectangle(x + w - 7f, thumbY, 3f, thumbH, 1.5f, Theme.muted(160));
+        }
+    }
+
+    private void renderAccountsCard(NVGU vg, float x, float y, float w, float h) {
+        GuiKit.card(vg, x, y, w, h, 14f, Theme.input(), 185, 185);
+        List<LlwvmAccounts.Account> accounts = sortedAccounts();
+        int total = LlwvmAccounts.all().size();
+        String count = accounts.size() == total ? String.valueOf(total) : accounts.size() + "/" + total;
+        WsaTheme.label(vg, "ACCOUNTS", x + 16f, y + 16f, ACCENT, 225);
+        float labelW = vg.textWidth("ACCOUNTS", NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f);
+        WsaTheme.text(vg, count, x + 16f + labelW + 8f, y + 16f, MUTED, 195, 10f, true,
+                Alignment.LEFT_TOP);
+
+        // Sort pill
+        float sortW = 86f;
+        float sortH = 24f;
+        float sortX = x + w - 14f - sortW;
+        float sortY = y + 9f;
+        boolean sortHover = contains(sortX, sortY, sortW, sortH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(sortX, sortY, sortW, sortH, 12f,
+                sortHover ? Theme.rowHover(230) : Theme.input(170));
+        vg.roundedRectangleBorder(sortX, sortY, sortW, sortH, 12f, 1f,
+                sortHover ? Theme.line(220) : Theme.line(150), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.RELOAD, sortX + 14f, sortY + 12f, 10f,
+                sortHover ? TEXT : MUTED, 200, Alignment.CENTER_MIDDLE);
+        WsaTheme.text(vg, sortByName ? "A–Z" : "Recent", sortX + 25f, sortY + 12f,
+                sortHover ? TEXT : MUTED, 220, 9.2f, true, Alignment.LEFT_MIDDLE);
+        targets.add(new ClickTarget(sortX, sortY, sortW, sortH,
+                () -> sortByName = !sortByName, null));
+
+        // Filter field
+        float fx = x + 14f;
+        float fy = y + 44f;
+        float fw = w - 28f;
+        float fh = 32f;
+        vg.roundedRectangle(fx, fy, fw, fh, 10f, Theme.input(filterFocused ? 240 : 205));
+        vg.roundedRectangleBorder(fx, fy, fw, fh, 10f, 1f,
+                filterFocused ? ACCENT : Theme.line(175), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.SEARCH, fx + 15f, fy + fh / 2f, 13f,
+                filterFocused ? ACCENT : MUTED, 215, Alignment.CENTER_MIDDLE);
+        String shownFilter = filter.isEmpty() ? "Search accounts" : filter + (filterFocused ? "_" : "");
+        WsaTheme.text(vg, GuiKit.fit(vg, shownFilter, NVGFonts.INTER.getIdentifier(), 10.8f, fw - 42f),
+                fx + 29f, fy + fh / 2f, filter.isEmpty() ? MUTED : TEXT, 225, 10.8f, false,
+                Alignment.LEFT_MIDDLE);
+        targets.add(new ClickTarget(fx, fy, fw, fh,
+                () -> { setInputFocused(false); setFilterFocused(true); }, null));
+
+        // List geometry
+        float bottom = y + h - 14f;
+        float btn2Y = bottom - 30f;
+        float btn1Y = btn2Y - 6f - 30f;
+        float hintY = btn1Y - 15f;
+        float listTop = y + 86f;
+        float listBottom = hintY - 10f;
+        float viewH = Math.max(36f, listBottom - listTop);
+        listX = x;
+        listY = y;
+        listW = w;
+        listH = h;
+        listViewTop = listTop;
+        listViewH = viewH;
+
+        float totalH = accounts.size() * ROW_STEP + 6f;
+        listMaxScroll = Math.max(0f, totalH - viewH);
+        listScroll = Math.clamp(listScroll, 0f, listMaxScroll);
+
+        if (accounts.isEmpty()) {
+            GuiKit.icon(vg, filter.isBlank() ? MaterialIcon.PERSON : MaterialIcon.SEARCH,
+                    x + w / 2f, listTop + viewH * 0.38f, 24f, MUTED, 90, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, filter.isBlank() ? "No accounts yet" : "No accounts found",
+                    x + w / 2f, listTop + viewH * 0.38f + 28f, MUTED, 205, 11f, true,
+                    Alignment.CENTER_MIDDLE);
+        } else {
+            final float[] ry = { listTop + 2f - listScroll };
+            vg.scissor(x + 2f, listTop, w - 4f, viewH, () -> {
+                for (LlwvmAccounts.Account account : accounts) {
+                    float rowY = ry[0];
+                    ry[0] += ROW_STEP;
+                    if (rowY + ROW_H < listTop || rowY > listTop + viewH) continue;
+                    boolean active = LlwvmAccounts.isActive(account);
+                    boolean selected = selectedName != null && selectedName.equalsIgnoreCase(account.name);
+                    float rx = x + 8f;
+                    float rw = w - 16f;
+                    boolean hover = contains(rx, rowY, rw, ROW_H, lastMouseX, lastMouseY)
+                            && contains(x + 2f, listTop, w - 4f, viewH, lastMouseX, lastMouseY);
+                    if (selected) {
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.rowHover(242));
+                        vg.roundedRectangleBorder(rx, rowY, rw, ROW_H, 11f, 1f,
+                                Theme.accent(140), Border.INSIDE);
+                        vg.roundedRectangle(rx, rowY + 14f, 3f, ROW_H - 28f, 1.5f, ACCENT);
+                    } else if (active) {
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.rowHover(196));
+                    } else if (hover) {
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.row(175));
+                    }
+                    GuiKit.avatar(vg, rx + 24f, rowY + ROW_H / 2f, 15f, account.name, active);
+
+                    String proxyId = LlwvmAccounts.proxyIdOf(account);
+                    ProxyEntry boundProxy = proxyId == null ? null : LlwvmProxies.find(proxyId);
+                    float chipW = 74f;
+                    float chipH = 20f;
+                    float chipX = rx + rw - 8f - chipW;
+                    float chipY = rowY + (ROW_H - chipH) / 2f;
+                    boolean chipHover = contains(chipX, chipY, chipW, chipH, lastMouseX, lastMouseY)
+                            && contains(x + 2f, listTop, w - 4f, viewH, lastMouseX, lastMouseY);
+                    String chipLabel;
+                    if (boundProxy != null) {
+                        chipLabel = GuiKit.fit(vg, boundProxy.type, NVGFonts.INTER_SEMIBOLD.getIdentifier(),
+                                8.2f, chipW - 14f);
+                    } else {
+                        chipLabel = proxyId == null ? "DIRECT" : "MISSING";
+                    }
+                    vg.roundedRectangle(chipX, chipY, chipW, chipH, 10f,
+                            boundProxy != null ? Theme.accent(chipHover ? 62 : 34)
+                                    : Theme.input(chipHover ? 230 : 180));
+                    vg.roundedRectangleBorder(chipX, chipY, chipW, chipH, 10f, 1f,
+                            boundProxy != null ? Theme.accent(chipHover ? 200 : 140)
+                                    : Theme.line(chipHover ? 220 : 160), Border.INSIDE);
+                    GuiKit.icon(vg, MaterialIcon.PUBLIC, chipX + 12f, chipY + chipH / 2f, 9f,
+                            boundProxy != null ? ACCENT : MUTED, 200, Alignment.CENTER_MIDDLE);
+                    WsaTheme.text(vg, chipLabel, chipX + 21f, chipY + chipH / 2f,
+                            boundProxy != null ? ACCENT : (proxyId == null ? MUTED : DANGER),
+                            225, 8.2f, true, Alignment.LEFT_MIDDLE);
+
+                    String shownName = GuiKit.fit(vg, account.name, NVGFonts.INTER_SEMIBOLD.getIdentifier(),
+                            11.3f, Math.max(36f, chipX - (rx + 46f) - 8f));
+                    WsaTheme.text(vg, shownName, rx + 46f, rowY + 20f,
+                            active || selected ? TEXT : Theme.text(225), active || selected ? 242 : 220,
+                            11.3f, active || selected, Alignment.LEFT_MIDDLE);
+                    String status;
+                    Color statusColor;
+                    if (active) {
+                        status = "Active";
+                        statusColor = OK;
+                    } else if (account.expired()) {
+                        status = account.renewable() ? "Expired · renewable" : "Expired";
+                        statusColor = DANGER;
+                    } else {
+                        status = account.microsoft ? "Microsoft" : "Offline";
+                        statusColor = MUTED;
+                    }
+                    WsaTheme.text(vg, GuiKit.fit(vg, status, NVGFonts.INTER.getIdentifier(), 9.2f,
+                                    Math.max(36f, chipX - (rx + 46f) - 8f)),
+                            rx + 46f, rowY + 35f, statusColor, 210, 9.2f, false, Alignment.LEFT_MIDDLE);
+
+                    LlwvmAccounts.Account a = account;
+                    float clipTop = Math.max(rowY, listTop);
+                    float clipBottom = Math.min(rowY + ROW_H, listTop + viewH);
+                    if (clipBottom > clipTop) {
+                        targets.add(new ClickTarget(rx, clipTop, rw, clipBottom - clipTop,
+                                () -> selectRow(a),
+                                () -> {
+                                    LlwvmAccounts.remove(a);
+                                    if (selectedName != null && selectedName.equalsIgnoreCase(a.name)) {
+                                        selectedName = null;
+                                        feedback("Removed " + a.name);
+                                    }
+                                }));
+                        float chipTop = Math.max(chipY, clipTop);
+                        float chipBottom = Math.min(chipY + chipH, clipBottom);
+                        if (chipBottom > chipTop) {
+                            targets.add(new ClickTarget(chipX, chipTop, chipW, chipBottom - chipTop,
+                                    () -> cycleAccountProxy(a), null));
+                        }
+                    }
+                }
+            });
+            if (listMaxScroll > 0f) {
+                float trackY = listTop + 2f;
+                float trackH = viewH - 4f;
+                float thumbH = Math.max(22f, trackH * viewH / (viewH + listMaxScroll));
+                float thumbY = trackY + (trackH - thumbH) * (listScroll / listMaxScroll);
+                vg.roundedRectangle(x + w - 7f, trackY, 3f, trackH, 1.5f, Theme.line(140));
+                vg.roundedRectangle(x + w - 7f, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
+            }
+        }
+
+        WsaTheme.text(vg, "Select · double-click to sign in · right-click to remove",
+                x + w / 2f, hintY, MUTED, 175, 8.8f, false, Alignment.CENTER_MIDDLE);
+
+        float half = (w - 36f) / 2f;
+        button(vg, x + 14f, btn1Y, half, 30f, "Add Offline", true, null, null,
+                () -> LlwvmAccounts.addOffline(input.isEmpty() ? LlwvmAccounts.randomName() : input));
+        button(vg, x + 22f + half, btn1Y, half, 30f, "Add Microsoft", false, null, null,
+                LlwvmAccounts::addMicrosoft);
+        button(vg, x + 14f, btn2Y, half, 30f, "Random Name", false, null, null,
+                () -> input = LlwvmAccounts.randomName());
+        button(vg, x + 22f + half, btn2Y, half, 30f, "Refresh Expired", false, null, null,
+                LlwvmAccounts::refreshExpired);
+    }
+
+    private void selectRow(LlwvmAccounts.Account account) {
+        long now = System.currentTimeMillis();
+        if (account.name.equalsIgnoreCase(lastRowName) && now - lastRowAt < 350L) {
+            lastRowName = null;
+            lastRowAt = 0L;
+            selectedName = account.name;
+            LlwvmAccounts.use(account);
+            feedback("Signing in as " + account.name);
+            return;
+        }
+        lastRowName = account.name;
+        lastRowAt = now;
+        selectedName = account.name;
+        detailFeedback = "";
+    }
+
+    private void renderDetailSection(NVGU vg, float x, float top, float w,
+                                     LlwvmAccounts.Account account) {
+        WsaTheme.label(vg, "ACCOUNT DETAIL", x + 16f, top + 11f, ACCENT, 225);
+        if (account != null) {
+            String statusLabel;
+            Color statusColor;
+            if (LlwvmAccounts.isActive(account)) {
+                statusLabel = "ACTIVE";
+                statusColor = OK;
+            } else if (account.expired()) {
+                statusLabel = "EXPIRED";
+                statusColor = DANGER;
+            } else {
+                statusLabel = account.microsoft ? "MICROSOFT" : "OFFLINE";
+                statusColor = MUTED;
+            }
+            float pillW = Math.max(58f, vg.textWidth(statusLabel, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8.5f) + 22f);
+            float pillX = x + w - 14f - pillW;
+            float pillY = top + 5f;
+            vg.roundedRectangle(pillX, pillY, pillW, 20f, 10f, GuiKit.a(statusColor, 34));
+            vg.roundedRectangleBorder(pillX, pillY, pillW, 20f, 10f, 1f, GuiKit.a(statusColor, 135), Border.INSIDE);
+            WsaTheme.text(vg, statusLabel, pillX + pillW / 2f, pillY + 10f, statusColor, 235, 8.5f,
+                    true, Alignment.CENTER_MIDDLE);
+        }
+        GuiKit.hairline(vg, x + 14f, x + w - 14f, top + 34f, 155);
+
+        if (account == null) {
+            GuiKit.icon(vg, MaterialIcon.PERSON, x + w / 2f, top + 96f, 26f, MUTED, 85,
+                    Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "No account selected", x + w / 2f, top + 124f, MUTED, 205,
+                    11.5f, true, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "Add an account on the left or pick one.", x + w / 2f, top + 140f,
+                    MUTED, 165, 9.5f, false, Alignment.CENTER_MIDDLE);
+            return;
+        }
+
+        boolean active = LlwvmAccounts.isActive(account);
+        boolean expired = account.expired();
+        GuiKit.avatar(vg, x + 42f, top + 68f, 21f, account.name, active);
+        float textX = x + 74f;
+        float textMax = Math.max(48f, x + w - 18f - textX);
+        WsaTheme.text(vg, GuiKit.fit(vg, account.name, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 16f, textMax),
+                textX, top + 52f, TEXT, 245, 16f, true, Alignment.LEFT_TOP);
+        String kind = account.microsoft ? "Microsoft account" : "Offline profile";
+        String uuidShort = account.uuid == null || account.uuid.length() < 8 ? ""
+                : account.uuid.substring(0, 8).toUpperCase(Locale.ROOT);
+        String sub = uuidShort.isEmpty() ? kind : kind + "  ·  " + uuidShort;
+        WsaTheme.text(vg, GuiKit.fit(vg, sub, NVGFonts.INTER.getIdentifier(), 9.2f, textMax),
+                textX, top + 72f, MUTED, 200, 9.2f, false, Alignment.LEFT_TOP);
+
+        // Proxy binding capsule
+        String proxyId = LlwvmAccounts.proxyIdOf(account);
+        ProxyEntry boundProxy = proxyId == null ? null : LlwvmProxies.find(proxyId);
+        String proxyText;
+        if (boundProxy != null) proxyText = "Proxy  ·  " + boundProxy.type + "  " + boundProxy.label();
+        else if (proxyId != null) proxyText = "Proxy  ·  missing binding (click to cycle)";
+        else proxyText = "Proxy  ·  Direct connection";
+        float proxW = w - 36f;
+        float proxH = 27f;
+        float proxX = x + 18f;
+        float proxY = top + 94f;
+        boolean proxHover = contains(proxX, proxY, proxW, proxH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(proxX, proxY, proxW, proxH, 13.5f,
+                boundProxy != null ? Theme.accent(proxHover ? 48 : 26)
+                        : (boundProxy == null && proxyId != null ? GuiKit.a(DANGER, proxHover ? 42 : 22)
+                        : Theme.input(proxHover ? 235 : 185)));
+        vg.roundedRectangleBorder(proxX, proxY, proxW, proxH, 13.5f, 1f,
+                boundProxy != null ? Theme.accent(proxHover ? 190 : 130)
+                        : (proxyId != null ? GuiKit.a(DANGER, proxHover ? 190 : 125)
+                        : Theme.line(proxHover ? 220 : 165)), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.PUBLIC, proxX + 15f, proxY + proxH / 2f, 11f,
+                boundProxy != null ? ACCENT : (proxyId != null ? DANGER : MUTED), 220,
+                Alignment.CENTER_MIDDLE);
+        WsaTheme.text(vg, GuiKit.fit(vg, proxyText, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.6f, proxW - 44f),
+                proxX + 26f, proxY + proxH / 2f, boundProxy != null ? TEXT : (proxyId != null ? DANGER : MUTED),
+                225, 9.6f, boundProxy != null, Alignment.LEFT_MIDDLE);
+        GuiKit.icon(vg, MaterialIcon.RELOAD, proxX + proxW - 14f, proxY + proxH / 2f, 10f,
+                proxHover ? TEXT : MUTED, 185, Alignment.CENTER_MIDDLE);
+        addContentTarget(proxX, proxY, proxW, proxH, () -> cycleAccountProxy(account), null);
+
+        String expiry = expiryLabel(account);
+        if (!expiry.isEmpty()) {
+            WsaTheme.text(vg, GuiKit.fit(vg, expiry, NVGFonts.INTER.getIdentifier(), 9.2f, w - 36f),
+                    x + 20f, top + 128f, expired ? DANGER : MUTED, 205, 9.2f, false,
+                    Alignment.LEFT_MIDDLE);
+        }
+
+        float btnY = top + 158f;
+        float btnH = 30f;
+        if (!detailFeedback.isEmpty() && System.currentTimeMillis() - detailFeedbackAt < 5000L) {
+            WsaTheme.text(vg, GuiKit.fit(vg, detailFeedback, NVGFonts.INTER.getIdentifier(), 9f, w - 36f),
+                    x + 20f, top + 144f, ACCENT, 210, 9f, false, Alignment.LEFT_MIDDLE);
+        } else {
+            WsaTheme.text(vg, GuiKit.fit(vg, "Click the proxy pill to cycle bindings", NVGFonts.INTER.getIdentifier(),
+                            9f, w - 36f),
+                    x + 20f, top + 144f, MUTED, 160, 9f, false, Alignment.LEFT_MIDDLE);
+        }
+        float btnAvail = Math.max(150f, w - 36f);
+        float deleteW = account.microsoft ? Math.clamp(btnAvail * 0.24f, 52f, 74f)
+                : Math.clamp(btnAvail * 0.28f, 58f, 78f);
+        float refreshW = account.microsoft ? Math.clamp(btnAvail * 0.26f, 56f, 84f) : 0f;
+        float gaps = account.microsoft ? 16f : 8f;
+        float signW = Math.max(66f, btnAvail - deleteW - refreshW - gaps);
+        float bx = x + 18f;
+        button(vg, bx, btnY, signW, btnH, active ? "Re-sign in" : "Sign in", true, null, null,
+                () -> {
+                    LlwvmAccounts.use(account);
+                    feedback("Signing in as " + account.name);
+                });
+        bx += signW + 8f;
+        if (account.microsoft) {
+            button(vg, bx, btnY, refreshW, btnH, "Refresh", false, null, null,
+                    () -> {
+                        if (account.renewable()) {
+                            LlwvmAccounts.refresh(account, () -> feedback("Token refreshed for " + account.name));
+                            feedback("Refreshing token...");
+                        } else {
+                            Hud.notify("Refresh", "No refresh token saved for " + account.name, false);
+                            feedback("No refresh token saved");
+                        }
+                    });
+            bx += refreshW + 8f;
+        }
+        button(vg, bx, btnY, deleteW, btnH, "Delete", false, DANGER, null,
+                () -> {
+                    LlwvmAccounts.remove(account);
+                    if (selectedName != null && selectedName.equalsIgnoreCase(account.name)) selectedName = null;
+                    feedback("Removed " + account.name);
+                });
+    }
+
+    private void renderSessionSection(NVGU vg, float x, float top, float w) {
+        WsaTheme.label(vg, "SESSION / LOGIN", x + 16f, top + 11f, ACCENT, 225);
+        String pending = LlwvmAccounts.pending();
+        boolean hasPending = pending != null;
+        if (hasPending) {
+            float cancelW = 62f;
+            float cancelH = 22f;
+            float cancelX = x + w - 14f - cancelW;
+            float cancelY = top + 4f;
+            boolean ch = contains(cancelX, cancelY, cancelW, cancelH, lastMouseX, lastMouseY);
+            vg.roundedRectangle(cancelX, cancelY, cancelW, cancelH, 11f,
+                    ch ? GuiKit.a(DANGER, 46) : Theme.row(190));
+            vg.roundedRectangleBorder(cancelX, cancelY, cancelW, cancelH, 11f, 1f,
+                    ch ? DANGER : Theme.line(175), Border.INSIDE);
+            WsaTheme.text(vg, "Cancel", cancelX + cancelW / 2f, cancelY + cancelH / 2f,
+                    ch ? DANGER : TEXT, 225, 8.8f, true, Alignment.CENTER_MIDDLE);
+            addContentTarget(cancelX, cancelY, cancelW, cancelH, LlwvmAccounts::cancel, null);
+        } else {
+            WsaTheme.text(vg, "Ctrl+V paste · Enter signs in", x + w - 16f, top + 11f, MUTED, 180,
+                    8.6f, false, Alignment.RIGHT_TOP);
+        }
+        GuiKit.hairline(vg, x + 14f, x + w - 14f, top + 34f, 155);
+
+        float fieldX = x + 16f;
+        float fieldY = top + 42f;
+        float fieldW = w - 32f;
+        float fieldH = 32f;
+        vg.roundedRectangle(fieldX, fieldY, fieldW, fieldH, 10f, Theme.input(inputFocused ? 240 : 205));
+        vg.roundedRectangleBorder(fieldX, fieldY, fieldW, fieldH, 10f, 1f,
+                inputFocused ? ACCENT : Theme.line(175), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.KEY, fieldX + 16f, fieldY + fieldH / 2f, 12f,
+                inputFocused ? ACCENT : MUTED, 210, Alignment.CENTER_MIDDLE);
         String shown;
-        if (input.isEmpty()) shown = "username:token / M.C... / eyJ... / cookie path";
+        if (input.isEmpty()) shown = "username:token, M.C..., eyJ... or cookie file";
         else if (!inputFocused && input.length() > 24)
             shown = input.substring(0, 10) + "••••••" + input.substring(input.length() - 6);
         else shown = input + (inputFocused ? "_" : "");
-        WsaTheme.text(vg, shown, x + 24f, fieldY + 17f,
-                input.isEmpty() ? MUTED : TEXT, 230, 12.5f,
-                false, Alignment.LEFT_MIDDLE);
-        targets.add(new ClickTarget(x + 14f, fieldY, w - 28f, 34f,
-                () -> { setFilterFocused(false); setInputFocused(true); }, null));
-        WsaTheme.text(vg, "Ctrl+V to paste · Enter to sign in",
-                x + 24f, fieldY + 46f, MUTED, 170, 9.5f, false, Alignment.LEFT_TOP);
+        WsaTheme.text(vg, GuiKit.fit(vg, shown, NVGFonts.INTER.getIdentifier(), 10.6f, fieldW - 44f),
+                fieldX + 30f, fieldY + fieldH / 2f, input.isEmpty() ? MUTED : TEXT, 230, 10.6f, false,
+                Alignment.LEFT_MIDDLE);
+        addContentTarget(fieldX, fieldY, fieldW, fieldH,
+                () -> { setFilterFocused(false); setInputFocused(true); }, null);
 
-        float by = fieldY + 58f;
-        float half = (w - 40f) / 2f;
-        addButton(vg, x + 14f, by, half, 28f, "Use Session",
-                () -> LlwvmAccounts.addSession(input), null, false);
-        addButton(vg, x + 26f + half, by, half, 28f, "Cookie File",
-                () -> LlwvmAccounts.addCookie(input.isEmpty() ? null : new File(input)), null, false);
-        addButton(vg, x + 14f, by + 36f, w - 28f, 28f, "Cancel pending login",
-                LlwvmAccounts::cancel, null, false);
+        WsaTheme.text(vg, "Supports session strings, cookie files and offline names",
+                fieldX + 2f, top + 79f, MUTED, 165, 8.5f, false, Alignment.LEFT_TOP);
 
-        float statusY = y + h - 74f;
-        flatPanel(vg, x + 14f, statusY, w - 28f, 58f, 165);
-        String pending = LlwvmAccounts.pending();
-        String statusLabel = pending != null
+        float by = top + 93f;
+        float btnH = 30f;
+        float half = (fieldW - 8f) / 2f;
+        button(vg, fieldX, by, half, btnH, "Use Session", true, null, null,
+                () -> LlwvmAccounts.addSession(input));
+        button(vg, fieldX + half + 8f, by, half, btnH, "Cookie File", false, null, null,
+                () -> LlwvmAccounts.addCookie(input.isEmpty() ? null : new File(input)));
+
+        float cancelY = top + 129f;
+        float cancelH = 26f;
+        boolean cancelHover = contains(fieldX, cancelY, fieldW, cancelH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(fieldX, cancelY, fieldW, cancelH, 13f,
+                hasPending ? (cancelHover ? Theme.rowHover(235) : Theme.row(190)) : Theme.input(125));
+        vg.roundedRectangleBorder(fieldX, cancelY, fieldW, cancelH, 13f, 1f,
+                hasPending ? (cancelHover ? DANGER : Theme.line(190)) : Theme.line(115), Border.INSIDE);
+        WsaTheme.text(vg, "Cancel pending login", fieldX + fieldW / 2f, cancelY + cancelH / 2f,
+                hasPending ? (cancelHover ? DANGER : TEXT) : MUTED, hasPending ? 225 : 145,
+                9f, true, Alignment.CENTER_MIDDLE);
+        addContentTarget(fieldX, cancelY, fieldW, cancelH, LlwvmAccounts::cancel, null);
+
+        float statusY = top + 161f;
+        float statusH = 58f;
+        vg.roundedRectangle(fieldX, statusY, fieldW, statusH, 11f, Theme.row(155));
+        vg.roundedRectangleBorder(fieldX, statusY, fieldW, statusH, 11f, 1f,
+                hasPending ? Theme.accent(150) : Theme.line(150), Border.INSIDE);
+        String statusLabel = hasPending
                 ? "IN PROGRESS" + " .".repeat(1 + (int) (System.currentTimeMillis() / 400) % 3)
                 : "STATUS";
-        WsaTheme.label(vg, statusLabel,
-                x + 24f, statusY + 10f, pending != null ? ACCENT : MUTED, 220);
+        GuiKit.icon(vg, hasPending ? MaterialIcon.SYNC_PROBLEM : MaterialIcon.INFO,
+                fieldX + 16f, statusY + 15f, 10f, hasPending ? ACCENT : MUTED, 210,
+                Alignment.CENTER_MIDDLE);
+        WsaTheme.label(vg, statusLabel, fieldX + 27f, statusY + 10f, hasPending ? ACCENT : MUTED, 220);
         String notice = LlwvmAccounts.lastNotice();
-        String line = pending != null ? pending : (notice != null ? notice : "Ready");
-        // Simple wrap for long status lines.
-        String first = line.length() > 62 ? line.substring(0, 62) : line;
-        String second = line.length() > 62 ? line.substring(62, Math.min(line.length(), 124)) : "";
-        WsaTheme.text(vg, first, x + 24f, statusY + 27f, TEXT, 225, 12f,
-                false, Alignment.LEFT_TOP);
-        if (!second.isEmpty()) {
-            WsaTheme.text(vg, second, x + 24f, statusY + 42f, MUTED, 210, 11f,
-                    false, Alignment.LEFT_TOP);
+        String line = hasPending ? pending : (notice != null && !notice.isBlank() ? notice : "Ready");
+        List<String> lines = GuiKit.wrap(vg, line, NVGFonts.INTER.getIdentifier(), 9.8f, fieldW - 24f, 2);
+        float ly = statusY + 25f;
+        for (int i = 0; i < lines.size(); i++) {
+            WsaTheme.text(vg, lines.get(i), fieldX + 12f, ly, i == 0 ? TEXT : MUTED, i == 0 ? 230 : 205,
+                    9.8f, false, Alignment.LEFT_TOP);
+            ly += 14f;
         }
     }
 
+    private void addContentTarget(float x, float y, float w, float h, Runnable action, Runnable secondary) {
+        if (!clipActive) {
+            targets.add(new ClickTarget(x, y, w, h, action, secondary));
+            return;
+        }
+        float nx = Math.max(x, clipX);
+        float ny = Math.max(y, clipY);
+        float nx2 = Math.min(x + w, clipX + clipW);
+        float ny2 = Math.min(y + h, clipY + clipH);
+        if (nx2 <= nx || ny2 <= ny) return;
+        targets.add(new ClickTarget(nx, ny, nx2 - nx, ny2 - ny, action, secondary));
+    }
+
+    private static String expiryLabel(LlwvmAccounts.Account account) {
+        StringBuilder sb = new StringBuilder();
+        if (!account.microsoft) {
+            sb.append("Offline session · no token expiry");
+        } else if (account.expires <= 0L) {
+            sb.append("Session token");
+        } else {
+            long left = account.expires - System.currentTimeMillis();
+            if (left <= 0L) {
+                sb.append(account.renewable() ? "Access token expired · refresh token saved" : "Access token expired");
+            } else {
+                sb.append("Token valid for ").append(duration(left));
+            }
+        }
+        if (account.lastUsed > 0L) {
+            sb.append("  ·  used ").append(ago(System.currentTimeMillis() - account.lastUsed));
+        }
+        return sb.toString();
+    }
+
+    private static String duration(long millis) {
+        long minutes = Math.max(1L, millis / 60000L);
+        if (minutes < 60L) return minutes + "m";
+        long hours = minutes / 60L;
+        if (hours < 48L) return hours + "h " + (minutes % 60L) + "m";
+        return (hours / 24L) + "d " + (hours % 24L) + "h";
+    }
+
+    private static String ago(long millis) {
+        if (millis < 60000L) return "just now";
+        long minutes = millis / 60000L;
+        if (minutes < 60L) return minutes + "m ago";
+        long hours = minutes / 60L;
+        if (hours < 48L) return hours + "h ago";
+        return (hours / 24L) + "d ago";
+    }
+
     private void cycleAccountProxy(LlwvmAccounts.Account account) {
-        List<gg.llwvm.feature.proxy.ProxyEntry> proxies = gg.llwvm.feature.proxy.LlwvmProxies.all();
+        List<ProxyEntry> proxies = LlwvmProxies.all();
         String current = LlwvmAccounts.proxyIdOf(account);
         if (current == null) {
             if (proxies.isEmpty()) {
                 Hud.notify("Proxy", "No proxies configured", false);
+                feedback("No proxies configured");
                 return;
             }
             LlwvmAccounts.setProxy(account, proxies.get(0).id);
             Hud.notify("Proxy binding", account.name + " → " + proxies.get(0).type + " " + proxies.get(0).label(), true);
+            feedback(account.name + " → " + proxies.get(0).type + " " + proxies.get(0).label());
             return;
         }
         int idx = -1;
@@ -289,35 +765,45 @@ public final class AltManagerScreen extends Screen {
         if (idx >= 0 && idx + 1 < proxies.size()) {
             LlwvmAccounts.setProxy(account, proxies.get(idx + 1).id);
             Hud.notify("Proxy binding", account.name + " → " + proxies.get(idx + 1).type + " " + proxies.get(idx + 1).label(), true);
+            feedback(account.name + " → " + proxies.get(idx + 1).type + " " + proxies.get(idx + 1).label());
         } else {
             LlwvmAccounts.setProxy(account, null);
             Hud.notify("Proxy binding", account.name + " → direct", true);
+            feedback(account.name + " → direct");
         }
     }
 
-    private void addButton(NVGU vg, float x, float y, float w, float h, String label,
-                           Runnable action, Runnable secondary, boolean centered) {
-        boolean hover = lastMouseX >= x && lastMouseX <= x + w && lastMouseY >= y && lastMouseY <= y + h;
-        Color bg = hover ? Theme.rowHover(235) : Theme.row(215);
-        vg.roundedRectangle(x, y, w, h, h / 2f, bg);
-        vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, Theme.line(210), Border.INSIDE);
-        WsaTheme.text(vg, label, centered ? x + w / 2f : x + 12f, y + h / 2f,
-                TEXT, 235, 12f, true,
-                centered ? Alignment.CENTER_MIDDLE : Alignment.LEFT_MIDDLE);
-        targets.add(new ClickTarget(x, y, w, h, action, secondary));
+    private void button(NVGU vg, float x, float y, float w, float h, String label, boolean primary,
+                        Color dangerTone, Runnable secondary, Runnable action) {
+        boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
+        if (primary) {
+            vg.roundedRectangle(x, y, w, h, h / 2f, hover ? ACCENT : Theme.accent(210));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, ACCENT, Border.INSIDE);
+        } else if (dangerTone != null) {
+            boolean dh = dangerTone == DANGER && hover;
+            vg.roundedRectangle(x, y, w, h, h / 2f,
+                    dh ? GuiKit.a(DANGER, 46) : Theme.row(185));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
+                    dh ? DANGER : GuiKit.a(DANGER, 110), Border.INSIDE);
+        } else {
+            vg.roundedRectangle(x, y, w, h, h / 2f, hover ? Theme.rowHover(235) : Theme.row(190));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
+                    hover ? Theme.line(230) : Theme.line(180), Border.INSIDE);
+        }
+        Color labelColor = primary ? Theme.onAccent()
+                : (dangerTone != null ? (hover ? DANGER : GuiKit.a(DANGER, 220))
+                : (hover ? TEXT : Theme.text(225)));
+        WsaTheme.text(vg, GuiKit.fit(vg, label, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 9.8f, w - 16f),
+                x + w / 2f, y + h / 2f, labelColor, 240, 9.8f, true, Alignment.CENTER_MIDDLE);
+        addContentTarget(x, y, w, h, action, secondary);
     }
 
-
-    private void flatPanel(NVGU vg, float x, float y, float w, float h, int alpha) {
-        int a = (int) (alpha * openAlpha);
-        vg.roundedRectangle(x, y, w, h, 12f, Theme.panel(a));
-        vg.roundedRectangleBorder(x, y, w, h, 12f, 1f,
-                Theme.line(Math.min(255, a + 15)),
-                org.nvgu.util.Border.INSIDE);
+    private static boolean contains(float x, float y, float w, float h, float mx, float my) {
+        return mx >= x && mx <= x + w && my >= y && my <= y + h;
     }
 
     private boolean hit(float mx, float my, ClickTarget t) {
-        return mx >= t.x && mx <= t.x + t.w && my >= t.y && my <= t.y + t.h;
+        return mx >= t.x() && mx <= t.x() + t.w() && my >= t.y() && my <= t.y() + t.h();
     }
 
     @Override
@@ -339,6 +825,21 @@ public final class AltManagerScreen extends Screen {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        float mx = NanoVGManager.toScaledMouseX(mouseX);
+        float my = NanoVGManager.toScaledMouseY(mouseY);
+        if (mx >= listX && mx <= listX + listW && my >= listViewTop && my <= listViewTop + listViewH) {
+            listScroll = Math.clamp(listScroll - (float) verticalAmount * ROW_STEP, 0f, listMaxScroll);
+            return true;
+        }
+        if (mx >= rightX && mx <= rightX + rightW && my >= rightY && my <= rightY + rightH) {
+            detailScroll = Math.clamp(detailScroll - (float) verticalAmount * 42f, 0f, detailMaxScroll);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
     public boolean keyPressed(KeyEvent event) {
         if (event.key() == InputConstants.KEY_ESCAPE) {
             if (inputFocused) {
@@ -355,6 +856,7 @@ public final class AltManagerScreen extends Screen {
         if (filterFocused) {
             if (event.key() == InputConstants.KEY_BACKSPACE && !filter.isEmpty()) {
                 filter = filter.substring(0, filter.length() - 1);
+                listScroll = 0f;
                 return true;
             }
             if (event.key() == InputConstants.KEY_V
@@ -392,6 +894,7 @@ public final class AltManagerScreen extends Screen {
             int fc = event.codepoint();
             if (fc >= 32 && fc != 127 && filter.length() < 32) {
                 filter += (char) fc;
+                listScroll = 0f;
                 return true;
             }
             return false;

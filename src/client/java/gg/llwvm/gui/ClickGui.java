@@ -1,30 +1,29 @@
 package gg.llwvm.gui;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
 import gg.llwvm.LlwvmClient;
-import gg.llwvm.core.ConfigManager;
 import gg.llwvm.bridge.WsaBridge;
-import gg.llwvm.core.NotificationLog;
+import gg.llwvm.core.ConfigManager;
 import gg.llwvm.core.Setting;
 import gg.llwvm.feature.grim.BypassLab;
 import gg.llwvm.feature.grim.GrimFeedback;
 import gg.llwvm.feature.profile.ServerProfiles;
-import gg.llwvm.feature.tools.AutoReconnect;
 import gg.llwvm.feature.tools.KeyConflicts;
+import java.awt.Color;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.HashSet;
 import java.util.Set;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import wsa.llwvm.utils.input.Keys;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
@@ -35,28 +34,32 @@ import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
 import org.nvgu.util.Border;
 import wsa.llwvm.Client;
+import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
+import wsa.llwvm.utils.input.Keys;
+import wsa.llwvm.utils.nanovg.MaterialIcon;
+import wsa.llwvm.utils.nanovg.NVGFonts;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.WsaTheme;
+import wsa.llwvm.utils.value.ListValue;
 import wsa.llwvm.utils.value.SettingValue;
 
-/** NanoVG ClickGUI for the wsa.llwvm core: modules, configs and HUD. */
+/** NanoVG client workspace: modules, settings, configs, HUD, profiles, tools and theme. */
 public final class ClickGui extends Screen {
-    private static final float COLUMN_GAP = 10f;
-    private static final float COLUMN_W = 164f;
-    private static final float ROW_H = 26f;
-    private static final float HEADER_H = 32f;
+    private static final float BODY_ROW_H = 36f;
+    private static final float SETTING_ROW_GAP = 4f;
+    private static final List<ModuleCategory> CATEGORIES = List.of(ModuleCategory.values());
 
-    private static final java.util.Map<ModuleCategory, Setting.Number> COL_X =
-            new java.util.EnumMap<>(ModuleCategory.class);
-    private static final java.util.Map<ModuleCategory, Setting.Number> COL_Y =
-            new java.util.EnumMap<>(ModuleCategory.class);
+    private static final Map<ModuleCategory, Setting.Number> COL_X =
+            new EnumMap<>(ModuleCategory.class);
+    private static final Map<ModuleCategory, Setting.Number> COL_Y =
+            new EnumMap<>(ModuleCategory.class);
 
     static {
         int i = 0;
         for (ModuleCategory c : ModuleCategory.values()) {
             COL_X.put(c, new Setting.Number("Col " + c.name() + " X",
-                    24f + i * (COLUMN_W + COLUMN_GAP), 0.0, 4000.0, 1.0));
+                    24f + i * 174f, 0.0, 4000.0, 1.0));
             COL_Y.put(c, new Setting.Number("Col " + c.name() + " Y", 72.0, 0.0, 4000.0, 1.0));
             i++;
         }
@@ -64,8 +67,8 @@ public final class ClickGui extends Screen {
 
     private static final Setting.Text FAVORITES = new Setting.Text("Favorite Modules", "");
 
-    private static java.util.Set<String> favorites() {
-        java.util.Set<String> out = new java.util.HashSet<>();
+    private static Set<String> favorites() {
+        Set<String> out = new HashSet<>();
         String raw = FAVORITES.get();
         if (raw != null && !raw.isBlank()) {
             for (String n : raw.split(",")) {
@@ -76,8 +79,8 @@ public final class ClickGui extends Screen {
         return out;
     }
 
-    private static void toggleFavorite(wsa.llwvm.hacks.Module m) {
-        java.util.Set<String> favs = favorites();
+    private static void toggleFavorite(Module m) {
+        Set<String> favs = favorites();
         if (!favs.remove(m.moduleName)) favs.add(m.moduleName);
         FAVORITES.set(String.join(",", favs));
         ConfigManager.save();
@@ -91,8 +94,8 @@ public final class ClickGui extends Screen {
         return j == q.length();
     }
 
-    public static java.util.List<Setting<?>> columnSettings() {
-        java.util.List<Setting<?>> out = new ArrayList<>();
+    public static List<Setting<?>> columnSettings() {
+        List<Setting<?>> out = new ArrayList<>();
         for (ModuleCategory c : ModuleCategory.values()) {
             out.add(COL_X.get(c));
             out.add(COL_Y.get(c));
@@ -101,12 +104,12 @@ public final class ClickGui extends Screen {
         return out;
     }
 
-    private static java.awt.Color ACCENT = Theme.accent();
-    private static java.awt.Color TEXT = Theme.text();
-    private static java.awt.Color MUTED = Theme.muted();
-    private static java.awt.Color OK = Theme.ok();
-    private static java.awt.Color LINE = Theme.line();
-    private static java.awt.Color DANGER = Theme.danger();
+    private static Color ACCENT = Theme.accent();
+    private static Color TEXT = Theme.text();
+    private static Color MUTED = Theme.muted();
+    private static Color OK = Theme.ok();
+    private static Color LINE = Theme.line();
+    private static Color DANGER = Theme.danger();
 
     private static void syncTheme() {
         ACCENT = Theme.accent();
@@ -117,46 +120,13 @@ public final class ClickGui extends Screen {
         DANGER = Theme.danger();
     }
 
-    private final List<ModuleCategory> columnOrder = new ArrayList<>(Arrays.asList(ModuleCategory.values()));
-    private final Map<ModuleCategory, Float> columnX = new HashMap<>();
-    private final Map<ModuleCategory, Float> columnY = new HashMap<>();
-    private final Map<ModuleCategory, Float> columnScroll = new HashMap<>();
-    private final Map<ModuleCategory, Float> columnMaxScroll = new HashMap<>();
-    private final Map<ModuleCategory, float[]> columnThumb = new HashMap<>();
-    private ModuleCategory draggingColumnScrollbar;
-    private float columnScrollbarOffsetY;
-    private float configScroll;
-    private float configMaxScroll;
-    private float configPanelX;
-    private float configPanelY;
-    private float configPanelW;
-    private float configPanelH;
-    private boolean onlineTab;
-    private String configFeedback = "";
-    private final Map<String, Integer> onlineModuleCache = new HashMap<>();
-    private String selectedConfig;
-    private final List<Control> controls = new ArrayList<>();
-    private final List<ColumnRect> columnRects = new ArrayList<>();
-    private final List<RectHit> tabHits = new ArrayList<>();
-    private final List<RectHit> configHits = new ArrayList<>();
-    private final List<RectHit> hudHits = new ArrayList<>();
-    private final List<RectHit> colorHits = new ArrayList<>();
-    private final List<RectHit> profileHits = new ArrayList<>();
-    private final List<RectHit> toolHits = new ArrayList<>();
-    private final List<RectHit> themeHits = new ArrayList<>();
-    private String profilePattern = "";
-    private String profileConfig = "";
-    private int profileFocus;
-    private String profileFeedback = "";
-    private String themeInput = "";
-    private boolean themeInputFocused;
-    private String themeFeedback = "";
-
     private record Control(float x, float y, float w, float h, SettingValue<?> setting,
-                           wsa.llwvm.hacks.Module toggleModule, float barX, float barW) {}
-    private record ColumnRect(ModuleCategory category, float x, float y, float h, float scroll) {}
-    private record ColumnDrag(ModuleCategory category, float offsetX, float offsetY) {}
+                           Module toggleModule, float barX, float barW) {}
     private record RectHit(float x, float y, float w, float h, String id) {}
+    private record ModuleHit(Module module, ModuleCategory category,
+                             float x, float y, float w, float h,
+                             float toggleX, float toggleY, float toggleW, float toggleH,
+                             float favX, float favY, float favW, float favH) {}
 
     private enum Tab { MODULES, CONFIGS, HUD, PROFILES, TOOLS, THEME }
     private Tab tab = Tab.MODULES;
@@ -173,18 +143,25 @@ public final class ClickGui extends Screen {
         editingConfigName = false;
         profileFocus = 0;
         themeInputFocused = false;
+        themeScroll = 0f;
+        profileScroll = 0f;
+        draggingNumber = null;
+        draggingColor = null;
+        pendingControl = null;
         if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
     }
+
     private String search = "";
     private boolean searchFocused;
-    private wsa.llwvm.hacks.Module settingsModule;
-    private float panelAnchorX;
-    private float panelAnchorY;
+    private Module settingsModule;
     private ModuleCategory focusCategory = ModuleCategory.Combat;
-    private wsa.llwvm.hacks.Module focusModule;
+    private Module focusModule;
+    private ModuleCategory filterCategory = ModuleCategory.Combat;
     private long panelOpenedAt;
-    private ColumnDrag activeDrag;
+
     private Control moduleSwitch;
+    private RectHit inspectorFavHit;
+    private RectHit closeHit;
     private SettingValue<?> draggingNumber;
     private float draggingBarX;
     private float draggingBarW = 1f;
@@ -206,8 +183,7 @@ public final class ClickGui extends Screen {
     private long screenOpenedAt;
     private long lastRenderNanos;
     private float frameDt;
-    private float tabIndicatorX = -1f;
-    private final Map<wsa.llwvm.hacks.Module, Float> switchAnim = new HashMap<>();
+    private final Map<Module, Float> switchAnim = new HashMap<>();
     private double dragStartX;
     private double dragStartValue;
     private float settingsScroll;
@@ -216,7 +192,7 @@ public final class ClickGui extends Screen {
     private float settingsPanelY;
     private float settingsPanelW;
     private float settingsPanelH;
-    private float settingsHeaderH = 34f;
+    private float settingsHeaderH = 78f;
     private boolean scrollingPanel;
     private float hudScroll;
     private float hudMaxScroll;
@@ -242,6 +218,75 @@ public final class ClickGui extends Screen {
     private boolean editingConfigName;
     private float guiW;
     private float guiH;
+
+    private float winX;
+    private float winY;
+    private float winW;
+    private float winH;
+    private float sidebarW;
+    private float contentX;
+    private float contentY;
+    private float contentW;
+    private float contentH;
+
+    private float searchX;
+    private float searchY;
+    private float searchW;
+    private float searchH;
+    private float browserX;
+    private float browserY;
+    private float browserW;
+    private float browserH;
+    private float moduleViewY;
+    private float moduleViewH;
+    private float moduleScroll;
+    private float moduleMaxScroll;
+    private float moduleTrackY;
+    private float moduleTrackH;
+    private float moduleThumbY;
+    private float moduleThumbH;
+    private boolean draggingModuleScrollbar;
+    private float moduleScrollbarOffsetY;
+
+    private float configScroll;
+    private float configMaxScroll;
+    private float configPanelX;
+    private float configPanelY;
+    private float configPanelW;
+    private float configPanelH;
+    private boolean onlineTab;
+    private String configFeedback = "";
+    private final Map<String, Integer> onlineModuleCache = new HashMap<>();
+    private String selectedConfig;
+    private final List<Control> controls = new ArrayList<>();
+    private final List<ModuleHit> moduleHits = new ArrayList<>();
+    private final List<RectHit> chipHits = new ArrayList<>();
+    private final List<RectHit> tabHits = new ArrayList<>();
+    private final List<RectHit> configHits = new ArrayList<>();
+    private final List<RectHit> hudHits = new ArrayList<>();
+    private final List<RectHit> colorHits = new ArrayList<>();
+    private final List<RectHit> profileHits = new ArrayList<>();
+    private final List<RectHit> toolHits = new ArrayList<>();
+    private final List<RectHit> themeHits = new ArrayList<>();
+    private String profilePattern = "";
+    private String profileConfig = "";
+    private int profileFocus;
+    private String profileFeedback = "";
+    private float profileScroll;
+    private float profileMaxScroll;
+    private float profileListX;
+    private float profileListY;
+    private float profileListW;
+    private float profileListH;
+    private String themeInput = "";
+    private boolean themeInputFocused;
+    private String themeFeedback = "";
+    private float themeScroll;
+    private float themeMaxScroll;
+    private float themeCardX;
+    private float themeCardY;
+    private float themeCardW;
+    private float themeCardH;
 
     public ClickGui() { super(Component.literal("Llwvm Client")); }
 
@@ -269,43 +314,9 @@ public final class ClickGui extends Screen {
         super.init();
         guiW = NanoVGManager.getScaledScreenWidth();
         guiH = NanoVGManager.getScaledScreenHeight();
-        if (columnX.isEmpty()) {
-            boolean custom = false;
-            for (ModuleCategory c : ModuleCategory.values()) {
-                float dx = 24f + c.ordinal() * (COLUMN_W + COLUMN_GAP);
-                if (Math.abs(COL_X.get(c).getFloat() - dx) > 0.5f
-                        || Math.abs(COL_Y.get(c).getFloat() - 72f) > 0.5f) custom = true;
-            }
-            if (custom) {
-                for (ModuleCategory c : ModuleCategory.values()) {
-                    columnX.put(c, COL_X.get(c).getFloat());
-                    columnY.put(c, COL_Y.get(c).getFloat());
-                }
-            } else {
-                float x = 24f;
-                float y = 72f;
-                float lineH = 0f;
-                float maxH = Math.max(120f, guiH - 96f);
-                for (ModuleCategory c : columnOrder) {
-                    float contentH = Math.min(maxH, HEADER_H + WsaBridge.byCategory(c).size() * ROW_H + 8f);
-                    if (x + COLUMN_W > guiW - 16f && x > 24f) {
-                        x = 24f;
-                        y += lineH + COLUMN_GAP;
-                        lineH = 0f;
-                    }
-                    columnX.put(c, x);
-                    columnY.put(c, y);
-                    lineH = Math.max(lineH, contentH);
-                    x += COLUMN_W + COLUMN_GAP;
-                }
-                for (ModuleCategory c : ModuleCategory.values()) {
-                    COL_X.get(c).setClamped(columnX.getOrDefault(c, 24f));
-                    COL_Y.get(c).setClamped(columnY.getOrDefault(c, 72f));
-                }
-            }
-        }
         screenOpenedAt = System.currentTimeMillis();
         lastRenderNanos = System.nanoTime();
+        if (settingsModule == null && focusModule != null) settingsModule = focusModule;
         if (Client.nanoVgManager != null) Client.nanoVgManager.load(this::render);
     }
 
@@ -316,10 +327,23 @@ public final class ClickGui extends Screen {
         if (Client.nanoVgManager != null) Client.nanoVgManager.load(this::render);
     }
 
+    private void computeLayout() {
+        winX = 16f;
+        winY = 16f;
+        winW = Math.max(420f, guiW - 32f);
+        winH = Math.max(280f, guiH - 32f);
+        sidebarW = Math.clamp(winW * 0.185f, 152f, 206f);
+        contentX = winX + sidebarW + 20f;
+        contentW = Math.max(220f, winW - sidebarW - 40f);
+        contentY = winY + 66f;
+        contentH = Math.max(160f, winY + winH - 30f - contentY);
+    }
+
     private void render(NVGU vg) {
         syncTheme();
         controls.clear();
-        columnRects.clear();
+        moduleHits.clear();
+        chipHits.clear();
         tabHits.clear();
         configHits.clear();
         hudHits.clear();
@@ -328,6 +352,8 @@ public final class ClickGui extends Screen {
         toolHits.clear();
         themeHits.clear();
         moduleSwitch = null;
+        inspectorFavHit = null;
+        closeHit = null;
         long nowNanos = System.nanoTime();
         frameDt = lastRenderNanos == 0 ? 0.016f
                 : Math.clamp((nowNanos - lastRenderNanos) / 1_000_000_000f, 0f, 0.05f);
@@ -336,14 +362,11 @@ public final class ClickGui extends Screen {
             lastMouseX = NanoVGManager.toScaledMouseX(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()));
             lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
         }
-        Theme.backdrop(vg, guiW, guiH, 14f, 120);
-        renderTopBar(vg);
+        Theme.backdrop(vg, guiW, guiH, 14f, 122);
+        computeLayout();
+        renderShell(vg);
         switch (tab) {
-            case MODULES -> {
-                renderSearch(vg);
-                renderColumns(vg);
-                if (settingsModule != null) renderSettingsPanel(vg);
-            }
+            case MODULES -> renderModules(vg);
             case CONFIGS -> renderConfigs(vg);
             case HUD -> renderHudSettings(vg);
             case PROFILES -> renderProfiles(vg);
@@ -351,289 +374,634 @@ public final class ClickGui extends Screen {
             case THEME -> renderTheme(vg);
         }
         if (colorSetting != null) renderColorPicker(vg);
-        WsaTheme.text(vg, "RShift / ESC: close   ·   Right-click module: settings   ·   Wheel / drag: scroll   ·   Drag sliders",
-                guiW / 2f, guiH - 14f, MUTED, 170, 10f, false, Alignment.CENTER_MIDDLE);
+        renderFooter(vg);
     }
 
-    private void renderTopBar(NVGU vg) {
-        panel(vg, 24f, 14f, 128f, 38f, 235);
-        LlwvmLogo.wordmark(vg, 38f, 33f, 14f, TEXT);
-        Tab[] tabs = Tab.values();
-        float gap = 5f;
-        float leftEdge = 24f + 128f + 12f;
-        float available = Math.max(200f, guiW - 24f - leftEdge);
-        float tabW = Math.clamp((available - gap * (tabs.length - 1)) / tabs.length, 56f, 88f);
-        float total = tabs.length * tabW + gap * (tabs.length - 1);
-        float tx = Math.max(leftEdge, guiW - 24f - total);
-        int activeIndex = tab.ordinal();
-        float tabTargetX = tx + tabW / 2f + activeIndex * (tabW + gap);
-        if (tabIndicatorX < 0f) tabIndicatorX = tabTargetX;
-        tabIndicatorX = tabTargetX;
-        for (Tab t : tabs) {
+    private void renderShell(NVGU vg) {
+        GuiKit.panel(vg, winX, winY, winW, winH, 16f, 248);
+        vg.roundedRectangle(winX + 1f, winY + 1f, sidebarW - 1f, winH - 2f,
+                15f, 15f, 0f, 0f, Theme.input(120));
+        vg.line(winX + sidebarW, winY + 16f, winX + sidebarW, winY + winH - 16f,
+                1f, Theme.line(170));
+
+        // Brand
+        LlwvmLogo.wordmark(vg, winX + 18f, winY + 27f, 14f, TEXT);
+        WsaTheme.label(vg, "FABRIC 26.4", winX + 19f, winY + 42f, MUTED, 190);
+        GuiKit.hairline(vg, winX + 16f, winX + sidebarW - 16f, winY + 60f, 145);
+
+        // Navigation
+        float nx = winX + 12f;
+        float nw = sidebarW - 24f;
+        float ny = winY + 72f;
+        float navAvailable = (winY + winH - 56f - 8f) - ny;
+        float tabStep = Math.clamp(navAvailable / 6f, 29f, 38f);
+        float tabH = Math.min(34f, tabStep - 4f);
+        float tabMid = tabH / 2f;
+        for (Tab t : Tab.values()) {
             boolean active = t == tab;
-            boolean hover = contains(tx, 14f, tabW, 38f, lastMouseX, lastMouseY);
-            panel(vg, tx, 14f, tabW, 38f, active || hover ? 245 : 212);
-            WsaTheme.text(vg, t.name(), tx + tabW / 2f, 33f, active ? TEXT : MUTED,
-                    240, tabW < 70f ? 9.5f : 10.5f, true, Alignment.CENTER_MIDDLE);
-            tabHits.add(new RectHit(tx, 14f, tabW, 38f, t.name()));
-            tx += tabW + gap;
+            boolean hover = contains(nx, ny, nw, tabH, lastMouseX, lastMouseY);
+            if (active) {
+                vg.roundedRectangle(nx, ny, nw, tabH, 10f, Theme.rowHover(240));
+                vg.roundedRectangle(nx, ny + (tabH - 16f) / 2f, 3f, 16f, 1.5f, ACCENT);
+            } else if (hover) {
+                vg.roundedRectangle(nx, ny, nw, tabH, 10f, Theme.row(170));
+            }
+            GuiKit.icon(vg, tabIcon(t), nx + 17f, ny + tabMid, 15f,
+                    active ? ACCENT : MUTED, active ? 245 : 200, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, tabTitle(t), nx + 33f, ny + tabMid,
+                    active ? TEXT : (hover ? TEXT : MUTED), active ? 240 : 220,
+                    11.5f, active, Alignment.LEFT_MIDDLE);
+            if (t == Tab.MODULES) {
+                int enabled = 0;
+                int total = 0;
+                for (Module m : WsaBridge.allModules()) {
+                    total++;
+                    if (m.tempEnabled) enabled++;
+                }
+                String badge = enabled + "/" + total;
+                WsaTheme.text(vg, badge, nx + nw - 10f, ny + tabMid,
+                        active ? ACCENT : MUTED, active ? 230 : 175, 9f, true,
+                        Alignment.RIGHT_MIDDLE);
+            }
+            tabHits.add(new RectHit(nx, ny, nw, tabH, t.name()));
+            ny += tabStep;
         }
-        vg.roundedRectangle(tabIndicatorX - 10f, 47f, 20f, 3f, 1.5f, ACCENT);
+
+        // Signed-in account
+        String account = "Offline";
+        try {
+            var user = net.minecraft.client.Minecraft.getInstance().getUser();
+            if (user != null && user.getName() != null) account = user.getName();
+        } catch (Exception ignored) {
+        }
+        float acY = winY + winH - 56f;
+        vg.roundedRectangle(winX + 12f, acY, sidebarW - 24f, 42f, 11f, Theme.row(165));
+        GuiKit.avatar(vg, winX + 32f, acY + 21f, 11f, account, true);
+        WsaTheme.label(vg, "SIGNED IN", winX + 50f, acY + 8f, MUTED, 180);
+        WsaTheme.text(vg, GuiKit.fit(vg, account, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, sidebarW - 84f),
+                winX + 50f, acY + 22f, TEXT, 235, 10.5f, false, Alignment.LEFT_MIDDLE);
+
+        // Header
+        String title = switch (tab) {
+            case MODULES -> "Modules";
+            case CONFIGS -> "Configurations";
+            case HUD -> "HUD & Interface";
+            case PROFILES -> "Server Profiles";
+            case TOOLS -> "Diagnostics";
+            case THEME -> "Appearance";
+        };
+        String subtitle = switch (tab) {
+            case MODULES -> "Browse, toggle and tune every module";
+            case CONFIGS -> "Save and load local or cloud presets";
+            case HUD -> "Widgets, positions and interface styling";
+            case PROFILES -> "Bind a module config to server hosts";
+            case TOOLS -> "Bypass lab, feedback and stability tools";
+            case THEME -> "Surface, accent and shareable theme data";
+        };
+        WsaTheme.text(vg, title, contentX, winY + 20f, TEXT, 245, 18f, true, Alignment.LEFT_TOP);
+        WsaTheme.text(vg, subtitle, contentX, winY + 44f, MUTED, 200, 10f, false, Alignment.LEFT_TOP);
+
+        float cx = winX + winW - 40f;
+        float cy = winY + 17f;
+        boolean closeHover = contains(cx, cy, 26f, 26f, lastMouseX, lastMouseY);
+        vg.roundedRectangle(cx, cy, 26f, 26f, 9f, closeHover ? Theme.rowHover(240) : Theme.input(170));
+        vg.roundedRectangleBorder(cx, cy, 26f, 26f, 9f, 1f, closeHover ? Theme.line(230) : Theme.line(150), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.CLOSE, cx + 13f, cy + 13f, 14f,
+                closeHover ? TEXT : MUTED, 230, Alignment.CENTER_MIDDLE);
+        closeHit = new RectHit(cx, cy, 26f, 26f, "CLOSE");
     }
 
-    private void renderSearch(NVGU vg) {
-        float w = 280f;
-        float h = 34f;
-        float x = (guiW - w) / 2f;
-        float y = 16f;
-        panel(vg, x, y, w, h, 235);
-        if (searchFocused) vg.roundedRectangleBorder(x, y, w, h, 4f, 1f, ACCENT, Border.INSIDE);
-        vg.roundedRectangle(x + 12f, y + 13f, 7f, 7f, 3.5f, ACCENT);
-        WsaTheme.text(vg, search.isEmpty() ? "Search modules..." : search, x + 28f, y + 17f,
-                search.isEmpty() ? MUTED : TEXT, 225, 13f, false, Alignment.LEFT_MIDDLE);
+    private void renderFooter(NVGU vg) {
+        String hint = switch (tab) {
+            case MODULES -> "Click to inspect  ·  Switch to toggle  ·  Middle-click to favorite  ·  ↑↓ Enter Tab  ·  Esc closes";
+            case CONFIGS -> "Select a preset to load  ·  Save captures your current modules  ·  Esc closes";
+            case HUD -> "Click to toggle or step  ·  Right-click a number to reset  ·  Scroll to browse";
+            case PROFILES -> "Profiles apply automatically when the server host matches  ·  Esc closes";
+            case TOOLS -> "Lab scenarios run through real movement paths  ·  Esc closes";
+            case THEME -> "Theme is stored in llwvm/theme.json  ·  Esc closes";
+        };
+        WsaTheme.text(vg, GuiKit.fit(vg, hint, NVGFonts.INTER.getIdentifier(), 9.2f, contentW),
+                contentX + contentW / 2f, winY + winH - 14f,
+                MUTED, 160, 9.2f, false, Alignment.CENTER_MIDDLE);
     }
 
-    private List<wsa.llwvm.hacks.Module> visibleModules(ModuleCategory category) {
+    private static String tabTitle(Tab t) {
+        return switch (t) {
+            case MODULES -> "Modules";
+            case CONFIGS -> "Configs";
+            case HUD -> "HUD";
+            case PROFILES -> "Profiles";
+            case TOOLS -> "Tools";
+            case THEME -> "Theme";
+        };
+    }
+
+    private static String tabIcon(Tab t) {
+        return switch (t) {
+            case MODULES -> MaterialIcon.TUNE;
+            case CONFIGS -> MaterialIcon.READER;
+            case HUD -> MaterialIcon.CORDS;
+            case PROFILES -> MaterialIcon.PUBLIC;
+            case TOOLS -> MaterialIcon.BOLT;
+            case THEME -> MaterialIcon.SETTING;
+        };
+    }
+
+    private float animToggle(Module m) {
+        float target = m.tempEnabled ? 1f : 0f;
+        float current = switchAnim.getOrDefault(m, target);
+        current += (target - current) * Math.min(1f, frameDt * 18f);
+        if (Math.abs(target - current) < 0.002f) current = target;
+        switchAnim.put(m, current);
+        return current;
+    }
+
+    private List<Module> visibleModules(ModuleCategory category) {
         String q = search.trim().toLowerCase(Locale.ROOT);
-        List<wsa.llwvm.hacks.Module> out = new ArrayList<>();
-        for (wsa.llwvm.hacks.Module m : WsaBridge.byCategory(category)) {
+        List<Module> out = new ArrayList<>();
+        for (Module m : WsaBridge.byCategory(category)) {
             if (q.isEmpty() || fuzzyMatch(q, m.moduleName.toLowerCase(Locale.ROOT))) out.add(m);
         }
         if (q.isEmpty()) {
-            java.util.Set<String> favs = favorites();
+            Set<String> favs = favorites();
             if (!favs.isEmpty())
                 out.sort((a, b) -> Boolean.compare(favs.contains(b.moduleName), favs.contains(a.moduleName)));
         }
         return out;
     }
 
-    private void renderColumns(NVGU vg) {
-        for (int ci = 0; ci < columnOrder.size(); ci++) {
-            ModuleCategory c = columnOrder.get(ci);
-            List<wsa.llwvm.hacks.Module> mods = visibleModules(c);
-            if (!search.isBlank() && mods.isEmpty()) continue;
-            float x = Math.clamp(columnX.getOrDefault(c, 24f), 8f,
-                    Math.max(8f, guiW - COLUMN_W - 8f));
-            float rawY = columnY.getOrDefault(c, 72f);
-            float enter = 1f;
-            float maxPanelH = Math.max(HEADER_H + ROW_H, guiH - rawY - 14f);
-            float contentH = HEADER_H + mods.size() * ROW_H + 8f;
-            float h = Math.min(contentH, maxPanelH);
-            float y = Math.clamp(rawY, 60f, Math.max(60f, guiH - HEADER_H - 8f)) + (1f - enter) * 12f;
-            float maxScroll = Math.max(0f, contentH - h);
-            float scroll = Math.clamp(columnScroll.getOrDefault(c, 0f), 0f, maxScroll);
-            columnScroll.put(c, scroll);
-            columnMaxScroll.put(c, maxScroll);
-            boolean active = activeDrag != null && activeDrag.category() == c;
-            column(vg, x, y, COLUMN_W, h, (int) ((active ? 250 : 228) * (0.35f + 0.65f * enter)));
-            columnRects.add(new ColumnRect(c, x, y, h, scroll));
+    private List<Module> browserModules() {
+        String q = search.trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty()) return visibleModules(filterCategory);
+        List<Module> out = new ArrayList<>();
+        for (Module m : WsaBridge.allModules()) {
+            if (fuzzyMatch(q, m.moduleName.toLowerCase(Locale.ROOT))) out.add(m);
+        }
+        Set<String> favs = favorites();
+        out.sort((a, b) -> {
+            int fav = Boolean.compare(favs.contains(b.moduleName), favs.contains(a.moduleName));
+            if (fav != 0) return fav;
+            int cat = Integer.compare(a.moduleCategory.ordinal(), b.moduleCategory.ordinal());
+            return cat != 0 ? cat : a.moduleName.compareToIgnoreCase(b.moduleName);
+        });
+        return out;
+    }
 
-            WsaTheme.label(vg, c.name(), x + 12f, y + 10f, MUTED, 220);
-            long enabledCount = mods.stream().filter(m -> m.tempEnabled).count();
-            String countText = enabledCount > 0 ? enabledCount + "/" + mods.size()
-                    : String.valueOf(mods.size());
-            WsaTheme.text(vg, countText, x + COLUMN_W - 12f, y + 9f,
-                    ACCENT, 220, 11f, true, Alignment.RIGHT_TOP);
-            vg.line(x + 1f, y + HEADER_H - 0.5f, x + COLUMN_W - 1f, y + HEADER_H - 0.5f,
-                    1f, LINE);
-
-            final float fx = x;
-            final float fy = y;
-            final float fh = h;
-            final float fscroll = scroll;
-            final java.util.Set<String> favs = favorites();
-            vg.scissor(fx + 2f, fy + HEADER_H, COLUMN_W - 4f, fh - HEADER_H, () -> {
-                for (int i = 0; i < mods.size(); i++) {
-                    wsa.llwvm.hacks.Module m = mods.get(i);
-                    float ry = fy + HEADER_H + i * ROW_H - fscroll;
-                    if (ry + ROW_H < fy + HEADER_H || ry > fy + fh) continue;
-                    if (m == settingsModule) vg.roundedRectangle(fx + 4f, ry + 2f, COLUMN_W - 8f, ROW_H - 4f, 4f, new java.awt.Color(0x22, 0x26, 0x34, 220));
-                    else if (contains(fx + 4f, ry + 2f, COLUMN_W - 8f, ROW_H - 4f, lastMouseX, lastMouseY))
-                        vg.roundedRectangle(fx + 4f, ry + 2f, COLUMN_W - 8f, ROW_H - 4f, 4f, new java.awt.Color(255, 255, 255, 16));
-                    if (m == focusModule) vg.roundedRectangleBorder(fx + 4f, ry + 2f, COLUMN_W - 8f, ROW_H - 4f, 4f, 1f, new java.awt.Color(0xC9, 0xCC, 0xD2, 150), Border.INSIDE);
-                    if (m.tempEnabled) vg.roundedRectangle(fx + 5f, ry + 6f, 2f, ROW_H - 12f, 1f, new java.awt.Color(0xC9, 0xCC, 0xD2));
-                    boolean fav = favs.contains(m.moduleName);
-                    if (fav) WsaTheme.text(vg, "★", fx + 12f, ry + 13f,
-                            ACCENT, 235, 10f, true, Alignment.LEFT_MIDDLE);
-                    WsaTheme.text(vg, m.moduleName, fx + (fav ? 24f : 14f), ry + 13f,
-                            m.tempEnabled ? TEXT : MUTED, 235, 12f, false, Alignment.LEFT_MIDDLE);
-                    if (m.key > 0) {
-                        float nameW = vg.textWidth(m.moduleName,
-                                wsa.llwvm.utils.nanovg.NVGFonts.INTER_MEDIUM.getIdentifier(), 12f);
-                        if (fx + 14f + nameW < fx + COLUMN_W - 52f) {
-                            WsaTheme.text(vg, WsaBridge.keyName(m.key), fx + COLUMN_W - 24f, ry + 13f,
-                                    MUTED, 200, 9.5f, true, Alignment.RIGHT_MIDDLE);
-                        }
-                    }
-                    vg.roundedRectangle(fx + COLUMN_W - 14f, ry + 10f, 6f, 6f, 1f,
-                            m.tempEnabled ? OK : LINE);
+    private void ensureModuleSelection() {
+        if (settingsModule == null) {
+            if (focusModule != null) settingsModule = focusModule;
+            else {
+                List<Module> mods = visibleModules(focusCategory);
+                if (!mods.isEmpty()) {
+                    focusModule = mods.get(0);
+                    filterCategory = focusCategory;
+                    settingsModule = focusModule;
                 }
-            });
-            if (maxScroll > 0f) {
-                float trackY = y + HEADER_H + 4f;
-                float trackH = h - HEADER_H - 8f;
-                float viewH = h - HEADER_H;
-                float thumbH = Math.max(18f, trackH * viewH / (viewH + maxScroll));
-                float thumbY = trackY + (trackH - thumbH) * (scroll / maxScroll);
-                columnThumb.put(c, new float[]{x + COLUMN_W - 6f, trackY, 3f, trackH, thumbH});
-                boolean thumbActive = draggingColumnScrollbar == c
-                        || contains(x + COLUMN_W - 9f, thumbY, 9f, thumbH, lastMouseX, lastMouseY);
-                vg.roundedRectangle(x + COLUMN_W - 6f, trackY, 3f, trackH, 1.5f, LINE);
-                vg.roundedRectangle(x + COLUMN_W - 6f, thumbY, 3f, thumbH, 1.5f,
-                        new java.awt.Color(0x8A, 0x8F, 0x99, thumbActive ? 255 : 170));
-            } else {
-                columnThumb.remove(c);
             }
         }
     }
 
-    private void renderSettingsPanel(NVGU vg) {
-        float w = 252f;
-        List<SettingValue<?>> settings = WsaBridge.settings(settingsModule);
-        String description = settingsModule.description();
-        float headerH = description == null || description.isBlank() ? 34f : 46f;
-        float contentH = 10f;
-        for (SettingValue<?> s : settings) contentH += WsaBridge.isNumber(s) ? 30f : 26f;
-        float viewH = Math.max(40f, Math.min(contentH, guiH - 120f));
-        float h = headerH + viewH;
+    private void selectModule(Module m) {
+        if (m == null) return;
+        if (editingText != null && minecraft != null) minecraft.onTextInputFocusChange(this, false);
+        editingText = null;
+        capturingKey = null;
+        colorSetting = null;
+        draggingColor = null;
+        draggingNumber = null;
+        settingsScroll = 0f;
+        focusModule = m;
+        focusCategory = m.moduleCategory;
+        settingsModule = m;
+        panelOpenedAt = System.currentTimeMillis();
+    }
 
-        float reveal = 1f;
-        float x = panelAnchorX + 6f;
-        if (x + w > guiW - 14f) x = panelAnchorX - w - 6f;
-        x = Math.clamp(x, 10f, Math.max(10f, guiW - w - 10f));
-        float y = Math.clamp(panelAnchorY - 3f, 10f, Math.max(10f, guiH - h - 10f));
-        y += (1f - reveal) * 8f;
+    private void renderModules(NVGU vg) {
+        moduleHits.clear();
+        chipHits.clear();
+        controls.clear();
+        moduleSwitch = null;
+        inspectorFavHit = null;
+        ensureModuleSelection();
 
-        settingsPanelX = x;
-        settingsPanelY = y;
-        settingsPanelW = w;
-        settingsPanelH = h;
+        float gap = 12f;
+        browserW = Math.clamp(contentW * 0.345f, 236f, 308f);
+        if (contentW < 520f) browserW = Math.max(190f, contentW * 0.42f);
+        browserX = contentX;
+        browserY = contentY;
+        browserH = contentH;
+        GuiKit.card(vg, browserX, browserY, browserW, browserH, 14f, Theme.input(), 195, 185);
+
+        // Search
+        searchX = browserX + 12f;
+        searchY = browserY + 12f;
+        searchW = browserW - 24f;
+        searchH = 34f;
+        vg.roundedRectangle(searchX, searchY, searchW, searchH, 10f,
+                Theme.input(searchFocused ? 240 : 205));
+        vg.roundedRectangleBorder(searchX, searchY, searchW, searchH, 10f, 1f,
+                searchFocused ? ACCENT : Theme.line(190), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.SEARCH, searchX + 16f, searchY + searchH / 2f, 13f,
+                searchFocused ? ACCENT : MUTED, 220, Alignment.CENTER_MIDDLE);
+        String searchText = search.isEmpty() ? "Search modules..." : search;
+        WsaTheme.text(vg, GuiKit.fit(vg, searchText + (searchFocused ? "_" : ""),
+                        NVGFonts.INTER.getIdentifier(), 11.5f, searchW - 40f),
+                searchX + 31f, searchY + searchH / 2f,
+                search.isEmpty() ? MUTED : TEXT, 230, 11.5f, false, Alignment.LEFT_MIDDLE);
+
+        // Category chips
+        float chipsX = browserX + 12f;
+        float chipsY = searchY + searchH + 10f;
+        float chipX = chipsX;
+        float chipY = chipsY;
+        float maxChipX = browserX + browserW - 12f;
+        for (ModuleCategory c : CATEGORIES) {
+            String label = c.name();
+            float cw = Math.max(46f, vg.textWidth(label, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.5f) + 20f);
+            if (chipX + cw > maxChipX && chipX > chipsX) {
+                chipX = chipsX;
+                chipY += 27f;
+            }
+            boolean active = c == filterCategory && search.isBlank();
+            boolean hover = contains(chipX, chipY, cw, 22f, lastMouseX, lastMouseY);
+            vg.roundedRectangle(chipX, chipY, cw, 22f, 11f,
+                    active ? Theme.accent(46) : (hover ? Theme.rowHover(190) : Theme.input(165)));
+            vg.roundedRectangleBorder(chipX, chipY, cw, 22f, 11f, 1f,
+                    active ? Theme.accent(165) : Theme.line(150), Border.INSIDE);
+            WsaTheme.text(vg, label, chipX + cw / 2f, chipY + 11f,
+                    active ? TEXT : (hover ? TEXT : MUTED), active ? 240 : 215, 9.5f, active,
+                    Alignment.CENTER_MIDDLE);
+            chipHits.add(new RectHit(chipX, chipY, cw, 22f, "CAT:" + c.name()));
+            chipX += cw + 6f;
+        }
+
+        float listTop = chipY + 22f + 10f;
+        float listBottom = browserY + browserH - 12f;
+        moduleViewY = listTop;
+        moduleViewH = Math.max(36f, listBottom - listTop);
+        List<Module> mods = browserModules();
+        float totalH = mods.size() * BODY_ROW_H + 8f;
+        moduleMaxScroll = Math.max(0f, totalH - moduleViewH);
+        moduleScroll = Math.clamp(moduleScroll, 0f, moduleMaxScroll);
+        Set<String> favs = favorites();
+
+        if (mods.isEmpty()) {
+            GuiKit.icon(vg, MaterialIcon.SEARCH, browserX + browserW / 2f, listTop + moduleViewH * 0.32f,
+                    26f, MUTED, 95, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, search.isBlank() ? "No modules in this category" : "No matching modules",
+                    browserX + browserW / 2f, listTop + moduleViewH * 0.32f + 30f,
+                    MUTED, 205, 11f, true, Alignment.CENTER_MIDDLE);
+        } else {
+            vg.scissor(browserX + 2f, listTop, browserW - 4f, moduleViewH, () -> {
+                for (int i = 0; i < mods.size(); i++) {
+                    Module m = mods.get(i);
+                    float ry = listTop + i * BODY_ROW_H - moduleScroll + 2f;
+                    if (ry + 32f < listTop || ry > listTop + moduleViewH) continue;
+                    float rx = browserX + 8f;
+                    float rw = browserW - 16f;
+                    boolean selected = m == settingsModule;
+                    boolean focused = m == focusModule;
+                    boolean hover = contains(rx, ry, rw, 32f, lastMouseX, lastMouseY);
+                    if (selected) {
+                        vg.roundedRectangle(rx, ry, rw, 32f, 9f, Theme.rowHover(242));
+                        vg.roundedRectangleBorder(rx, ry, rw, 32f, 9f, 1f, Theme.accent(125), Border.INSIDE);
+                    } else if (hover) {
+                        vg.roundedRectangle(rx, ry, rw, 32f, 9f, Theme.row(185));
+                    }
+                    if (focused && !selected) {
+                        vg.roundedRectangleBorder(rx, ry, rw, 32f, 9f, 1f, Theme.line(230), Border.INSIDE);
+                    }
+                    boolean fav = favs.contains(m.moduleName);
+                    float starX = rx + 7f;
+                    float starY = ry + 6f;
+                    boolean starHover = contains(starX, starY, 20f, 20f, lastMouseX, lastMouseY);
+                    GuiKit.icon(vg, MaterialIcon.FAVORITE, starX + 10f, starY + 10f, 12f,
+                            fav ? ACCENT : MUTED, fav ? 235 : (starHover ? 170 : 70),
+                            Alignment.CENTER_MIDDLE);
+
+                    float nameX = rx + 28f;
+                    float toggleW = 30f;
+                    float toggleH = 16f;
+                    float toggleX = rx + rw - 10f - toggleW;
+                    float toggleY = ry + (32f - toggleH) / 2f;
+                    float rightTextX = toggleX - 8f;
+                    float nameMax = rightTextX - nameX - (m.key > 0 ? 42f : 0f);
+                    WsaTheme.text(vg, GuiKit.fit(vg, m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(),
+                                    11.5f, Math.max(40f, nameMax)),
+                            nameX, ry + 16f, m.tempEnabled ? TEXT : MUTED, m.tempEnabled ? 242 : 212,
+                            11.5f, m.tempEnabled, Alignment.LEFT_MIDDLE);
+                    if (m.key > 0 && toggleX - nameX > 120f) {
+                        WsaTheme.text(vg, WsaBridge.keyName(m.key), rightTextX, ry + 16f,
+                                MUTED, 180, 8.5f, true, Alignment.RIGHT_MIDDLE);
+                    }
+                    float anim = animToggle(m);
+                    GuiKit.pillTrack(vg, toggleX, toggleY, toggleW, toggleH, anim, 245);
+                    moduleHits.add(new ModuleHit(m, m.moduleCategory, rx, ry, rw, 32f,
+                            toggleX - 4f, toggleY - 5f, toggleW + 8f, toggleH + 10f,
+                            starX, starY, 20f, 20f));
+                }
+            });
+            if (moduleMaxScroll > 0f) {
+                float trackY = listTop + 2f;
+                float trackH = moduleViewH - 4f;
+                moduleTrackY = trackY;
+                moduleTrackH = trackH;
+                moduleThumbH = Math.max(20f, trackH * moduleViewH / (moduleViewH + moduleMaxScroll));
+                moduleThumbY = trackY + (trackH - moduleThumbH) * (moduleScroll / moduleMaxScroll);
+                vg.roundedRectangle(browserX + browserW - 6f, trackY, 3f, trackH, 1.5f, Theme.line(150));
+                boolean thumbHover = draggingModuleScrollbar
+                        || contains(browserX + browserW - 10f, moduleThumbY, 10f, moduleThumbH, lastMouseX, lastMouseY);
+                vg.roundedRectangle(browserX + browserW - 6f, moduleThumbY, 3f, moduleThumbH, 1.5f,
+                        thumbHover ? ACCENT : Theme.muted(160));
+            }
+        }
+
+        // Inspector
+        float insX = browserX + browserW + gap;
+        float insW = Math.max(180f, contentX + contentW - insX);
+        settingsPanelX = insX;
+        settingsPanelY = contentY;
+        settingsPanelW = insW;
+        settingsPanelH = contentH;
+        settingsMaxScroll = 0f;
+        GuiKit.card(vg, insX, contentY, insW, contentH, 14f, Theme.input(), 178, 185);
+
+        if (settingsModule == null) {
+            GuiKit.icon(vg, MaterialIcon.TUNE, insX + insW / 2f, contentY + contentH * 0.42f,
+                    28f, MUTED, 90, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "Select a module", insX + insW / 2f, contentY + contentH * 0.42f + 32f,
+                    MUTED, 210, 12f, true, Alignment.CENTER_MIDDLE);
+            return;
+        }
+        renderInspector(vg);
+    }
+
+    private void renderInspector(NVGU vg) {
+        Module m = settingsModule;
+        float x = settingsPanelX;
+        float y = settingsPanelY;
+        float w = settingsPanelW;
+        float h = settingsPanelH;
+        float pad = 20f;
+
+        String description = m.description();
+        List<String> descLines = GuiKit.wrap(vg, description, NVGFonts.INTER.getIdentifier(),
+                10.3f, w - pad * 2f, 2);
+        float headerH = descLines.isEmpty() ? 62f : 58f + descLines.size() * 14f + 8f;
         settingsHeaderH = headerH;
-        settingsViewH = viewH;
-        settingsMaxScroll = Math.max(0f, contentH - viewH);
-        settingsScroll = Math.clamp(settingsScroll, 0f, settingsMaxScroll);
 
-        settingsTrackY = y + headerH + 4f;
+        float swW = 40f;
+        float swH = 20f;
+        float swX = x + w - pad - swW;
+        float swY = y + 24f;
+        float anim = animToggle(m);
+        GuiKit.pillTrack(vg, swX, swY, swW, swH, anim, 250);
+        moduleSwitch = new Control(swX - 6f, swY - 6f, swW + 12f, swH + 12f, null, m, 0f, 0f);
+
+        float favX = swX - 34f;
+        float favY = y + 21f;
+        boolean fav = favorites().contains(m.moduleName);
+        boolean favHover = contains(favX, favY, 24f, 24f, lastMouseX, lastMouseY);
+        vg.roundedRectangle(favX, favY, 24f, 24f, 8f, favHover ? Theme.rowHover(220) : Theme.input(125));
+        GuiKit.icon(vg, MaterialIcon.FAVORITE, favX + 12f, favY + 12f, 13f,
+                fav ? ACCENT : MUTED, fav ? 240 : (favHover ? 205 : 135), Alignment.CENTER_MIDDLE);
+        inspectorFavHit = new RectHit(favX, favY, 24f, 24f, "FAV");
+
+        WsaTheme.label(vg, m.moduleCategory.name(), x + pad, y + 17f, ACCENT, 230);
+        if (m.key > 0) {
+            float labelW = vg.textWidth(m.moduleCategory.name().toUpperCase(Locale.ROOT),
+                    NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f);
+            String keyLabel = "KEY " + WsaBridge.keyName(m.key).toUpperCase(Locale.ROOT);
+            WsaTheme.text(vg, keyLabel, x + pad + labelW + 10f, y + 17f, MUTED, 190, 8.5f, true,
+                    Alignment.LEFT_TOP);
+        }
+        WsaTheme.text(vg, GuiKit.fit(vg, m.moduleName, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 17f,
+                        Math.max(80f, favX - (x + pad) - 12f)),
+                x + pad, y + 31f, TEXT, 245, 17f, true, Alignment.LEFT_TOP);
+        float dy = y + 55f;
+        for (String line : descLines) {
+            WsaTheme.text(vg, line, x + pad, dy, MUTED, 205, 10.3f, false, Alignment.LEFT_TOP);
+            dy += 14f;
+        }
+        GuiKit.hairline(vg, x + 14f, x + w - 14f, y + headerH, 165);
+
+        List<SettingValue<?>> settings = WsaBridge.settings(m);
+        float viewTop = y + headerH + 4f;
+        float viewH = Math.max(24f, h - headerH - 12f);
+        settingsViewH = viewH;
+
+        if (settings.isEmpty()) {
+            settingsTrackY = viewTop;
+            settingsTrackH = viewH;
+            settingsThumbH = 0f;
+            GuiKit.icon(vg, MaterialIcon.TUNE, x + w / 2f, viewTop + viewH * 0.40f, 26f, MUTED, 85,
+                    Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "No adjustable settings", x + w / 2f, viewTop + viewH * 0.40f + 30f,
+                    MUTED, 205, 11.5f, true, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "This module runs with its defaults.", x + w / 2f, viewTop + viewH * 0.40f + 46f,
+                    MUTED, 165, 9.5f, false, Alignment.CENTER_MIDDLE);
+            return;
+        }
+
+        float totalH = 8f;
+        for (SettingValue<?> s : settings) totalH += settingRowHeight(s) + SETTING_ROW_GAP;
+        settingsMaxScroll = Math.max(0f, totalH - viewH);
+        settingsScroll = Math.clamp(settingsScroll, 0f, settingsMaxScroll);
+        settingsTrackY = viewTop + 4f;
         settingsTrackH = Math.max(0f, viewH - 8f);
         settingsThumbH = settingsMaxScroll > 0f
                 ? Math.max(20f, settingsTrackH * viewH / (viewH + settingsMaxScroll)) : settingsTrackH;
         settingsThumbY = settingsTrackY + (settingsMaxScroll > 0f
                 ? (settingsTrackH - settingsThumbH) * (settingsScroll / settingsMaxScroll) : 0f);
-        settingsThumbX = x + w - 6f;
+        settingsThumbX = x + w - 7f;
         settingsThumbW = 3f;
 
-        int panelAlpha = (int) (252 * reveal);
-        panel(vg, x, y, w, h, panelAlpha);
-        int textAlpha = (int) (255 * reveal);
-        WsaTheme.text(vg, settingsModule.moduleName, x + 14f, y + 9f,
-                ACCENT, textAlpha, 12.5f, true, Alignment.LEFT_TOP);
-        if (headerH > 34f) {
-            String desc = description.length() > 52 ? description.substring(0, 52) : description;
-            WsaTheme.text(vg, desc, x + 14f, y + 27f, MUTED, (int) (180 * reveal), 9.5f,
-                    false, Alignment.LEFT_TOP);
-        }
-        float swW = 36f;
-        float swX = x + w - swW - 12f;
-        float swY = y + 8f;
-        float switchPos = switchAnim.getOrDefault(settingsModule, settingsModule.tempEnabled ? 1f : 0f);
-        float switchTarget = settingsModule.tempEnabled ? 1f : 0f;
-        switchPos = switchTarget;
-        switchAnim.put(settingsModule, switchPos);
-        vg.roundedRectangle(swX, swY, swW, 18f, 3f, switchPos > 0.5f ? ACCENT : LINE);
-        vg.roundedRectangle(swX + 3f + switchPos * (swW - 15f), swY + 3f, 12f, 12f, 2f,
-                switchPos > 0.5f ? new java.awt.Color(0x12, 0x14, 0x1C) : TEXT);
-        moduleSwitch = new Control(swX, y, x + w - swX, 34f, null, settingsModule, 0f, 0f);
-        vg.line(x + 1f, y + headerH - 0.5f, x + w - 1f, y + headerH - 0.5f, 1f, LINE);
-
-        final float px = x;
-        final float py = y;
-        final float ph = h;
-        final int rowAlpha = (int) (235 * reveal);
-        final float[] sy = { y + headerH + 4f - settingsScroll };
-        vg.scissor(px + 2f, py + headerH, w - 4f, viewH, () -> {
+        final float[] sy = { viewTop - settingsScroll + 2f };
+        vg.scissor(x + 2f, viewTop, w - 4f, viewH, () -> {
             for (SettingValue<?> s : settings) {
-                float rh = WsaBridge.isNumber(s) ? 30f : 26f;
+                float rh = settingRowHeight(s);
                 float rowY = sy[0];
-                if (rowY + rh > py + headerH && rowY < py + ph) {
-                    if (contains(px + 6f, rowY, w - 12f, rh, lastMouseX, lastMouseY)) {
-                        vg.roundedRectangle(px + 6f, rowY + 1f, w - 12f, rh - 2f, 4f,
-                                new java.awt.Color(255, 255, 255, 14));
-                    }
-                    WsaTheme.text(vg, s.name, px + 14f, rowY + 6f, TEXT, rowAlpha, 12f,
-                            false, Alignment.LEFT_TOP);
-                    boolean isBool = WsaBridge.isBoolean(s);
-                    if (isBool) {
-                        float trackX = px + w - 42f;
-                        float trackY = rowY + 7f;
-                        boolean on = WsaBridge.boolOn(s);
-                        vg.roundedRectangle(trackX, trackY, 26f, 14f, 3f, on ? ACCENT : LINE);
-                        vg.roundedRectangle(trackX + (on ? 14f : 2f), trackY + 2f, 10f, 10f, 2f,
-                                on ? new java.awt.Color(0x12, 0x14, 0x1C) : TEXT);
-                    } else {
-                        String value = settingDisplay(s);
-                        java.awt.Color vc = (s == capturingKey || s == editingText || s == colorSetting)
-                                ? ACCENT : MUTED;
-                        WsaTheme.text(vg, value, px + w - 14f, rowY + 6f, vc, rowAlpha, 12f,
-                                true, Alignment.RIGHT_TOP);
-                    }
-                    float barX = 0f;
-                    float barW = 0f;
-                    if (WsaBridge.isNumber(s)) {
-                        barX = px + 14f;
-                        barW = w - 28f;
-                        float barY = rowY + 23f;
-                        float ratio = (float) WsaBridge.ratio(s);
-                        vg.roundedRectangle(barX, barY, barW, 4f, 2f, LINE);
-                        vg.roundedRectangle(barX, barY, barW * ratio, 4f, 2f, ACCENT);
-                        float knobX = barX + barW * ratio;
-                        float thumbW = draggingNumber == s ? 10f : 8f;
-                        vg.roundedRectangle(knobX - thumbW / 2f, barY - 4f, thumbW, 12f, 1f, TEXT);
-                        if (draggingNumber == s) {
-                            vg.roundedRectangleBorder(knobX - thumbW / 2f, barY - 4f, thumbW, 12f,
-                                    1f, 1f, ACCENT, Border.INSIDE);
-                        }
-                    }
-                    controls.add(new Control(px + 6f, rowY, w - 12f, rh, s, null, barX, barW));
+                if (rowY + rh > viewTop && rowY < viewTop + viewH) {
+                    boolean hover = contains(x + 11f, rowY, w - 22f, rh, lastMouseX, lastMouseY)
+                            && contains(lastMouseX, lastMouseY, x + 2f, viewTop, w - 4f, viewH);
+                    if (hover) vg.roundedRectangle(x + 11f, rowY, w - 22f, rh, 10f, Theme.row(150));
+                    renderSettingRow(vg, s, rowY, rh, x + pad, w - pad * 2f);
                 }
-                sy[0] += rh;
+                sy[0] += rh + SETTING_ROW_GAP;
             }
         });
+
         if (settingsMaxScroll > 0f) {
             vg.roundedRectangle(settingsThumbX, settingsTrackY, settingsThumbW, settingsTrackH,
-                    1.5f, LINE);
-            boolean thumbActive = draggingSettingsScrollbar
-                    || contains(settingsThumbX - 3f, settingsThumbY, settingsThumbW + 6f,
+                    1.5f, Theme.line(150));
+            boolean thumbHover = draggingSettingsScrollbar
+                    || contains(settingsThumbX - 4f, settingsThumbY, settingsThumbW + 8f,
                             settingsThumbH, lastMouseX, lastMouseY);
             vg.roundedRectangle(settingsThumbX, settingsThumbY, settingsThumbW, settingsThumbH,
-                    1.5f, new java.awt.Color(0x8A, 0x8F, 0x99, thumbActive ? 255 : 170));
+                    1.5f, thumbHover ? ACCENT : Theme.muted(165));
         }
     }
 
+    private float settingRowHeight(SettingValue<?> s) {
+        if (WsaBridge.isNumber(s)) return 58f;
+        if (WsaBridge.isText(s)) return 66f;
+        return 44f;
+    }
+
+    private void renderSettingRow(NVGU vg, SettingValue<?> s, float rowY, float rh,
+                                  float innerX, float innerW) {
+        float midY = rowY + rh / 2f;
+        if (WsaBridge.isBoolean(s)) {
+            boolean on = WsaBridge.boolOn(s);
+            WsaTheme.text(vg, s.name, innerX, midY, TEXT, 235, 12f, false, Alignment.LEFT_MIDDLE);
+            float swW = 38f;
+            float swH = 20f;
+            float sx = innerX + innerW - swW;
+            float sy = midY - swH / 2f;
+            GuiKit.pillTrack(vg, sx, sy, swW, swH, on ? 1f : 0f, 245);
+            WsaTheme.text(vg, on ? "ON" : "OFF", sx - 10f, midY,
+                    on ? OK : MUTED, 210, 9f, true, Alignment.RIGHT_MIDDLE);
+            controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
+            return;
+        }
+        if (WsaBridge.isNumber(s)) {
+            WsaTheme.text(vg, s.name, innerX, rowY + 10f, TEXT, 235, 12f, false, Alignment.LEFT_TOP);
+            WsaTheme.text(vg, settingDisplay(s), innerX + innerW, rowY + 10f, ACCENT, 240,
+                    11.5f, true, Alignment.RIGHT_TOP);
+            float barX = innerX;
+            float barW = innerW;
+            float barY = rowY + 38f;
+            float ratio = (float) WsaBridge.ratio(s);
+            vg.roundedRectangle(barX, barY, barW, 5f, 2.5f, Theme.track());
+            if (ratio > 0.001f) {
+                vg.roundedRectangle(barX, barY, Math.max(5f, barW * ratio), 5f, 2.5f, ACCENT);
+            }
+            float kx = barX + barW * ratio;
+            boolean active = draggingNumber == s;
+            vg.circle(kx, barY + 2.5f, active ? 6.2f : 5.4f, Theme.panel(255));
+            vg.circle(kx, barY + 2.5f, active ? 4.1f : 3.6f, ACCENT);
+            controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, barX, barW));
+            return;
+        }
+        if (s instanceof ListValue) {
+            WsaTheme.text(vg, s.name, innerX, midY, TEXT, 235, 12f, false, Alignment.LEFT_MIDDLE);
+            String value = settingDisplay(s);
+            float pillW = Math.clamp(vg.textWidth(value, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f) + 50f,
+                    92f, Math.max(92f, innerW * 0.58f));
+            float px = innerX + innerW - pillW;
+            float ph = 26f;
+            float py = midY - ph / 2f;
+            boolean hover = contains(px, py, pillW, ph, lastMouseX, lastMouseY);
+            vg.roundedRectangle(px, py, pillW, ph, 13f, Theme.input(hover ? 235 : 190));
+            vg.roundedRectangleBorder(px, py, pillW, ph, 13f, 1f,
+                    hover ? Theme.accent(145) : Theme.line(175), Border.INSIDE);
+            GuiKit.icon(vg, MaterialIcon.LEFT_ARROW, px + 12f, midY, 9.5f, MUTED, 195, Alignment.CENTER_MIDDLE);
+            GuiKit.icon(vg, MaterialIcon.RIGHT_ARROW, px + pillW - 12f, midY, 9.5f, MUTED, 195, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, GuiKit.fit(vg, value, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, pillW - 34f),
+                    px + pillW / 2f, midY, TEXT, 230, 10.5f, true, Alignment.CENTER_MIDDLE);
+            controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
+            return;
+        }
+        if (WsaBridge.isKey(s)) {
+            WsaTheme.text(vg, s.name, innerX, midY, TEXT, 235, 12f, false, Alignment.LEFT_MIDDLE);
+            boolean capturing = s == capturingKey;
+            String label = capturing ? "Press a key…" : WsaBridge.keyName(
+                    ((wsa.llwvm.utils.value.KeyBindValue) s).get());
+            float pillW = Math.clamp(vg.textWidth(label, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f) + 42f,
+                    92f, Math.max(92f, innerW * 0.58f));
+            float px = innerX + innerW - pillW;
+            float ph = 26f;
+            float py = midY - ph / 2f;
+            boolean hover = contains(px, py, pillW, ph, lastMouseX, lastMouseY);
+            vg.roundedRectangle(px, py, pillW, ph, 13f,
+                    capturing ? Theme.accent(55) : Theme.input(hover ? 235 : 190));
+            vg.roundedRectangleBorder(px, py, pillW, ph, 13f, 1f,
+                    capturing ? ACCENT : (hover ? Theme.accent(145) : Theme.line(175)), Border.INSIDE);
+            GuiKit.icon(vg, MaterialIcon.KEY, px + 14f, midY, 11f,
+                    capturing ? ACCENT : MUTED, 220, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, GuiKit.fit(vg, label, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, pillW - 34f),
+                    px + pillW / 2f + 6f, midY, capturing ? ACCENT : TEXT, 235, 10.5f, true,
+                    Alignment.CENTER_MIDDLE);
+            controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
+            return;
+        }
+        if (WsaBridge.isText(s)) {
+            WsaTheme.text(vg, s.name, innerX, rowY + 10f, TEXT, 235, 12f, false, Alignment.LEFT_TOP);
+            boolean editing = s == editingText;
+            float fy = rowY + 28f;
+            float fh = 28f;
+            vg.roundedRectangle(innerX, fy, innerW, fh, 9f, Theme.input(editing ? 240 : 200));
+            vg.roundedRectangleBorder(innerX, fy, innerW, fh, 9f, 1f,
+                    editing ? ACCENT : Theme.line(175), Border.INSIDE);
+            String value = editing ? textBuffer + "_" : settingDisplay(s);
+            WsaTheme.text(vg, GuiKit.fit(vg, value.isEmpty() && !editing ? "Empty" : value,
+                            NVGFonts.INTER.getIdentifier(), 11f, innerW - 22f),
+                    innerX + 11f, fy + fh / 2f, value.isEmpty() && !editing ? MUTED : TEXT,
+                    230, 11f, false, Alignment.LEFT_MIDDLE);
+            controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
+            return;
+        }
+        if (WsaBridge.isColor(s)) {
+            WsaTheme.text(vg, s.name, innerX, midY, TEXT, 235, 12f, false, Alignment.LEFT_MIDDLE);
+            Color color = wsa.llwvm.utils.value.ColorValue.class.isInstance(s)
+                    ? ((wsa.llwvm.utils.value.ColorValue) s).get() : ACCENT;
+            Color rgb = new Color(color.getRed(), color.getGreen(), color.getBlue());
+            float swatch = 18f;
+            float sx = innerX + innerW - swatch;
+            float sy = midY - swatch / 2f;
+            boolean active = s == colorSetting;
+            vg.roundedRectangle(sx, sy, swatch, swatch, 5f, GuiKit.a(rgb, 255));
+            vg.roundedRectangleBorder(sx, sy, swatch, swatch, 5f, active ? 2f : 1f,
+                    active ? ACCENT : Theme.line(230), Border.INSIDE);
+            WsaTheme.text(vg, WsaBridge.display(s), sx - 10f, midY, active ? ACCENT : MUTED,
+                    230, 10f, true, Alignment.RIGHT_MIDDLE);
+            controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
+            return;
+        }
+        WsaTheme.text(vg, s.name, innerX, midY, TEXT, 235, 12f, false, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, settingDisplay(s), innerX + innerW, midY, MUTED, 230, 11.5f, true,
+                Alignment.RIGHT_MIDDLE);
+        controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
+    }
+
     private String settingDisplay(SettingValue<?> s) {
-        if (s == capturingKey) return "Press key...";
+        if (s == capturingKey) return "Press a key…";
         if (s == editingText) return textBuffer + "_";
         if (s == colorSetting) return WsaBridge.display(s);
-        if (s instanceof wsa.llwvm.utils.value.ListValue l) return "< " + l.get() + " >";
+        if (s instanceof ListValue l) return l.get();
         if (WsaBridge.isKey(s)) return WsaBridge.keyName(((wsa.llwvm.utils.value.KeyBindValue) s).get());
         return WsaBridge.display(s);
     }
 
     private void renderColorPicker(NVGU vg) {
-        float w = 220f;
-        float h = 96f;
-        float x = Math.clamp(settingsPanelX + 16f, 10f, guiW - w - 10f);
-        float y = Math.clamp(settingsPanelY + settingsPanelH - h - 10f, 10f, guiH - h - 10f);
-        panel(vg, x, y, w, h, 250);
+        if (colorSetting == null || !WsaBridge.isColor(colorSetting)) return;
+        float w = 232f;
+        float h = 136f;
+        float x = Math.clamp(settingsPanelX + settingsPanelW - w - 18f, 10f, Math.max(10f, guiW - w - 10f));
+        float y = Math.clamp(settingsPanelY + settingsHeaderH + 10f, 10f, Math.max(10f, guiH - h - 10f));
+        GuiKit.panel(vg, x, y, w, h, 12f, 252);
+        Color current = ((wsa.llwvm.utils.value.ColorValue) colorSetting).get();
+        Color rgb = new Color(current.getRed(), current.getGreen(), current.getBlue());
+        vg.roundedRectangle(x + 14f, y + 12f, 18f, 18f, 5f, GuiKit.a(rgb, 255));
+        vg.roundedRectangleBorder(x + 14f, y + 12f, 18f, 18f, 5f, 1f, Theme.line(220), Border.INSIDE);
+        WsaTheme.text(vg, "Color", x + 40f, y + 21f, TEXT, 240, 11.5f, true, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, WsaBridge.display(colorSetting), x + w - 14f, y + 21f, ACCENT, 235, 10f, true,
+                Alignment.RIGHT_MIDDLE);
         String[] names = {"R", "G", "B"};
+        Color[] tones = {DANGER, OK, ACCENT};
         for (int i = 0; i < 3; i++) {
-            float ry = y + 12f + i * 26f;
-            WsaTheme.text(vg, names[i], x + 12f, ry + 6f, TEXT, 230, 12f, true, Alignment.LEFT_TOP);
-            float barX = x + 32f;
-            float barW = w - 44f;
-            vg.roundedRectangle(barX, ry + 8f, barW, 6f, 3f, Theme.track());
-            vg.roundedRectangle(barX, ry + 8f, barW * WsaBridge.colorComponent(colorSetting, i), 6f, 3f,
-                    i == 0 ? DANGER : i == 1 ? OK : ACCENT);
-            colorHits.add(new RectHit(barX, ry, barW, 20f, String.valueOf(i)));
+            float ry = y + 40f + i * 28f;
+            WsaTheme.text(vg, names[i], x + 14f, ry + 10f, i == draggingColorComponent ? TEXT : MUTED,
+                    230, 10.5f, true, Alignment.LEFT_MIDDLE);
+            float barX = x + 34f;
+            float barW = w - 48f;
+            float ratio = WsaBridge.colorComponent(colorSetting, i);
+            vg.roundedRectangle(barX, ry + 6f, barW, 8f, 4f, Theme.track());
+            vg.roundedRectangle(barX, ry + 6f, Math.max(8f, barW * ratio), 8f, 4f, tones[i]);
+            float kx = barX + barW * ratio;
+            vg.circle(kx, ry + 10f, 5.4f, Theme.panel(255));
+            vg.circle(kx, ry + 10f, 3.4f, tones[i]);
+            colorHits.add(new RectHit(barX, ry, barW, 22f, String.valueOf(i)));
         }
     }
 
@@ -657,40 +1025,75 @@ public final class ClickGui extends Screen {
     }
 
     private void renderConfigs(NVGU vg) {
-        float x = 24f;
-        float y = 72f;
-        float w = 330f;
-        float h = Math.min(guiH - 96f, 440f);
-        configPanelX = x;
-        configPanelY = y;
-        configPanelW = w;
-        configPanelH = h;
-        panel(vg, x, y, w, h, 185);
-        WsaTheme.label(vg, "CONFIGS", x + 16f, y + 12f, ACCENT, 220);
-        if (!configFeedback.isEmpty()) {
-            String fb = configFeedback.length() > 34 ? configFeedback.substring(0, 34) : configFeedback;
-            WsaTheme.text(vg, fb, x + w - 16f, y + 13f, MUTED, 200, 9.5f,
-                    false, Alignment.RIGHT_TOP);
-        }
-        // Local / Online sub-tabs (online list ported from the 1.21.11 ClickGui)
-        float segY = y + 34f;
-        float segW = (w - 36f) / 2f;
+        configHits.clear();
+        boolean wide = contentW >= 620f;
+        float gap = 12f;
+        float leftW = wide ? Math.min(430f, contentW * 0.58f) : contentW;
+        float lx = contentX;
+        float ly = contentY;
+        float lh = contentH;
+        configPanelX = lx;
+        configPanelY = ly;
+        configPanelW = leftW;
+        configPanelH = lh;
+        GuiKit.card(vg, lx, ly, leftW, lh, 14f, Theme.input(), 185, 185);
+        WsaTheme.label(vg, onlineTab ? "ONLINE LIBRARY" : "LOCAL CONFIGS", lx + 16f, ly + 14f, ACCENT, 225);
+        boolean hasFeedback = !configFeedback.isBlank();
+        String modeText = hasFeedback ? configFeedback : (onlineTab ? "Cloud presets" : "Saved on this PC");
+        float labelBlockW = vg.textWidth(onlineTab ? "ONLINE LIBRARY" : "LOCAL CONFIGS",
+                NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f) + 28f;
+        WsaTheme.text(vg, GuiKit.fit(vg, modeText, NVGFonts.INTER.getIdentifier(), 9.2f,
+                        Math.max(60f, leftW - labelBlockW - 24f)),
+                lx + leftW - 14f, ly + 16f, hasFeedback ? ACCENT : MUTED, hasFeedback ? 225 : 185,
+                9.2f, false, Alignment.RIGHT_MIDDLE);
+
+        float segY = ly + 34f;
+        float segW = (leftW - 24f - 6f) / 2f;
         for (int i = 0; i < 2; i++) {
             boolean online = i == 1;
             boolean active = online == onlineTab;
-            float sx = x + 12f + i * (segW + 12f);
-            vg.roundedRectangle(sx, segY, segW, 24f, 12f,
-                    active ? new java.awt.Color(0x22, 0x26, 0x34, 220)
-                            : new java.awt.Color(255, 255, 255, 10));
-            WsaTheme.text(vg, online ? "ONLINE" : "LOCAL", sx + segW / 2f, segY + 12f,
-                    active ? TEXT : MUTED, 235, 10.5f, true, Alignment.CENTER_MIDDLE);
-            configHits.add(new RectHit(sx, segY, segW, 24f, online ? "TAB_ONLINE" : "TAB_LOCAL"));
+            float sx = lx + 12f + i * (segW + 6f);
+            boolean hover = contains(sx, segY, segW, 28f, lastMouseX, lastMouseY);
+            vg.roundedRectangle(sx, segY, segW, 28f, 14f,
+                    active ? Theme.rowHover(242) : (hover ? Theme.row(170) : Theme.input(130)));
+            vg.roundedRectangleBorder(sx, segY, segW, 28f, 14f, 1f,
+                    active ? Theme.accent(145) : Theme.line(140), Border.INSIDE);
+            GuiKit.icon(vg, online ? MaterialIcon.PUBLIC : MaterialIcon.FILE_OPEN,
+                    sx + segW / 2f - (online ? 24f : 26f), segY + 14f, 11f,
+                    active ? ACCENT : MUTED, active ? 235 : 180, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, online ? "Online" : "Local", sx + segW / 2f + 6f, segY + 14f,
+                    active ? TEXT : MUTED, active ? 240 : 210, 10f, active, Alignment.CENTER_MIDDLE);
+            configHits.add(new RectHit(sx, segY, segW, 28f, online ? "TAB_ONLINE" : "TAB_LOCAL"));
         }
 
-        float by = y + h - 80f;
-        float listTop = y + 68f;
-        float viewListH = Math.max(20f, by - 6f - listTop);
-        final float[] ry = { listTop - configScroll };
+        float listTop;
+        float listBottom;
+        if (wide) {
+            listTop = segY + 40f;
+            listBottom = ly + lh - 12f;
+        } else if (onlineTab) {
+            listTop = segY + 40f;
+            listBottom = ly + lh - 12f - 42f;
+        } else {
+            float fieldY = ly + 78f;
+            float fieldH = 30f;
+            float saveW = 68f;
+            float delW = 62f;
+            float extraW = 8f + saveW + 6f + delW;
+            float fieldW = Math.max(80f, leftW - 32f - extraW);
+            WsaTheme.label(vg, "CONFIG NAME", lx + 16f, ly + 64f, MUTED, 205);
+            textField(vg, lx + 16f, fieldY, fieldW, fieldH, configName, "config name",
+                    editingConfigName, "EDIT_NAME", configHits);
+            float bx = lx + 16f + fieldW + 8f;
+            drawConfigButton(vg, bx, fieldY, saveW, fieldH, "Save", true, "SAVE", configHits);
+            drawConfigButton(vg, bx + saveW + 6f, fieldY, delW, fieldH, "Delete", false, "DELETE", configHits);
+            listTop = fieldY + fieldH + 10f;
+            listBottom = ly + lh - 12f;
+        }
+        float viewListH = Math.max(24f, listBottom - listTop);
+        float rowStep = 42f;
+        float rowH = 36f;
+        float contentTotal = 0f;
 
         if (!onlineTab) {
             File dir = new File(Client.configManager.BASE_DIR, "module_configs");
@@ -698,45 +1101,49 @@ public final class ClickGui extends Screen {
                     ? dir.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).endsWith(".json")) : null;
             List<File> list = files == null ? List.of() : Arrays.asList(files);
             list.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-            configMaxScroll = Math.max(0f, list.size() * 28f - viewListH);
+            contentTotal = list.size() * rowStep + 6f;
+            configMaxScroll = Math.max(0f, contentTotal - viewListH);
             configScroll = Math.clamp(configScroll, 0f, configMaxScroll);
-            vg.scissor(x + 2f, listTop, w - 4f, viewListH, () -> {
+            final float[] ry = { listTop - configScroll + 2f };
+            vg.scissor(lx + 2f, listTop, leftW - 4f, viewListH, () -> {
                 for (File file : list) {
                     float rowY = ry[0];
-                    if (rowY + 26f > listTop && rowY < listTop + viewListH) {
+                    if (rowY + rowH > listTop && rowY < listTop + viewListH) {
                         String name = file.getName().replaceFirst("\\.json$", "");
                         boolean current = name.equalsIgnoreCase(Client.configManager.configCurrent);
-                        if (current) vg.roundedRectangle(x + 8f, rowY, w - 16f, 26f, 8f,
-                                new java.awt.Color(255, 255, 255, 10));
-                        if (("LOCAL:" + name).equals(selectedConfig)) {
-                            vg.roundedRectangleBorder(x + 6f, rowY - 1f, w - 12f, 28f, 9f, 1.5f,
-                                    ACCENT, Border.INSIDE);
+                        boolean selected = ("LOCAL:" + name).equals(selectedConfig);
+                        float rx = lx + 10f;
+                        float rw = leftW - 20f;
+                        boolean hover = contains(rx, rowY, rw, rowH, lastMouseX, lastMouseY);
+                        if (selected) {
+                            vg.roundedRectangle(rx, rowY, rw, rowH, 10f, Theme.rowHover(242));
+                            vg.roundedRectangleBorder(rx, rowY, rw, rowH, 10f, 1.5f, Theme.accent(170), Border.INSIDE);
+                        } else if (current) {
+                            vg.roundedRectangle(rx, rowY, rw, rowH, 10f, Theme.rowHover(205));
+                        } else if (hover) {
+                            vg.roundedRectangle(rx, rowY, rw, rowH, 10f, Theme.row(170));
                         }
-                        String shown = name.length() > 24 ? name.substring(0, 24) : name;
-                        WsaTheme.text(vg, shown, x + 16f, rowY + 13f, TEXT, 230, 12.5f,
-                                false, Alignment.LEFT_MIDDLE);
-                        if (current) {
-                            WsaTheme.text(vg, "CURRENT", x + w - 72f, rowY + 13f,
-                                    ACCENT, 220, 9f, true, Alignment.RIGHT_MIDDLE);
-                        }
-                        WsaTheme.text(vg, "LOAD", x + w - 16f, rowY + 13f,
-                                TEXT, 235, 10f, true, Alignment.RIGHT_MIDDLE);
-                        configHits.add(new RectHit(x + 8f, rowY, w - 16f, 26f, "LOAD:" + name));
+                        GuiKit.icon(vg, MaterialIcon.FILE_OPEN, rx + 18f, rowY + rowH / 2f, 12f,
+                                current ? ACCENT : MUTED, current ? 235 : 185, Alignment.CENTER_MIDDLE);
+                        String shown = GuiKit.fit(vg, name, NVGFonts.INTER_MEDIUM.getIdentifier(), 11.5f,
+                                Math.max(60f, rw - 112f));
+                        WsaTheme.text(vg, shown, rx + 34f, rowY + rowH / 2f,
+                                current ? TEXT : Theme.text(225), 235, 11.5f, current, Alignment.LEFT_MIDDLE);
+                        String right = current ? "CURRENT" : "LOAD";
+                        WsaTheme.text(vg, right, rx + rw - 12f, rowY + rowH / 2f,
+                                current ? ACCENT : (hover ? TEXT : MUTED), current ? 230 : 200,
+                                8.5f, true, Alignment.RIGHT_MIDDLE);
+                        configHits.add(new RectHit(rx, rowY, rw, rowH, "LOAD:" + name));
                     }
-                    ry[0] += 28f;
+                    ry[0] += rowStep;
                 }
             });
             if (list.isEmpty()) {
-                WsaTheme.text(vg, "No local configs yet", x + w / 2f, listTop + 24f,
-                        MUTED, 190, 11.5f, false, Alignment.CENTER_MIDDLE);
+                GuiKit.icon(vg, MaterialIcon.FILE_OPEN, lx + leftW / 2f, listTop + viewListH * 0.34f,
+                        24f, MUTED, 85, Alignment.CENTER_MIDDLE);
+                WsaTheme.text(vg, "No local configs yet", lx + leftW / 2f, listTop + viewListH * 0.34f + 28f,
+                        MUTED, 195, 11f, true, Alignment.CENTER_MIDDLE);
             }
-            panel(vg, x + 12f, by, w - 24f, 30f, 175);
-            if (editingConfigName) vg.roundedRectangleBorder(x + 12f, by, w - 24f, 30f, 12f, 1f, ACCENT, Border.INSIDE);
-            WsaTheme.text(vg, configName + (editingConfigName ? "_" : ""), x + 22f, by + 15f,
-                    TEXT, 235, 12.5f, false, Alignment.LEFT_MIDDLE);
-            configHits.add(new RectHit(x + 12f, by, w - 24f, 30f, "EDIT_NAME"));
-            drawConfigButton(vg, x + 12f, by + 36f, (w - 32f) / 2f, 28f, "Save", "SAVE", configHits);
-            drawConfigButton(vg, x + 20f + (w - 32f) / 2f, by + 36f, (w - 32f) / 2f, 28f, "Delete", "DELETE", configHits);
         } else {
             List<String> online = wsa.llwvm.utils.network.FileUtil.INSTANCE.getOnlineCfgs();
             List<String> names = new ArrayList<>();
@@ -747,19 +1154,30 @@ public final class ClickGui extends Screen {
                 }
             }
             names.sort(String.CASE_INSENSITIVE_ORDER);
-            configMaxScroll = Math.max(0f, names.size() * 28f - viewListH);
+            contentTotal = names.size() * rowStep + 6f;
+            configMaxScroll = Math.max(0f, contentTotal - viewListH);
             configScroll = Math.clamp(configScroll, 0f, configMaxScroll);
-            vg.scissor(x + 2f, listTop, w - 4f, viewListH, () -> {
+            final float[] ry = { listTop - configScroll + 2f };
+            vg.scissor(lx + 2f, listTop, leftW - 4f, viewListH, () -> {
                 for (String name : names) {
                     float rowY = ry[0];
-                    if (rowY + 26f > listTop && rowY < listTop + viewListH) {
-                        if (("ONLINE:" + name).equals(selectedConfig)) {
-                            vg.roundedRectangleBorder(x + 6f, rowY - 1f, w - 12f, 28f, 9f, 1.5f,
-                                    ACCENT, Border.INSIDE);
+                    if (rowY + rowH > listTop && rowY < listTop + viewListH) {
+                        boolean selected = ("ONLINE:" + name).equals(selectedConfig);
+                        float rx = lx + 10f;
+                        float rw = leftW - 20f;
+                        boolean hover = contains(rx, rowY, rw, rowH, lastMouseX, lastMouseY);
+                        if (selected) {
+                            vg.roundedRectangle(rx, rowY, rw, rowH, 10f, Theme.rowHover(242));
+                            vg.roundedRectangleBorder(rx, rowY, rw, rowH, 10f, 1.5f, Theme.accent(170), Border.INSIDE);
+                        } else if (hover) {
+                            vg.roundedRectangle(rx, rowY, rw, rowH, 10f, Theme.row(170));
                         }
-                        String shown = name.length() > 26 ? name.substring(0, 26) : name;
-                        WsaTheme.text(vg, shown, x + 16f, rowY + 13f, TEXT, 230, 12.5f,
-                                false, Alignment.LEFT_MIDDLE);
+                        GuiKit.icon(vg, MaterialIcon.PUBLIC, rx + 18f, rowY + rowH / 2f, 12f,
+                                selected ? ACCENT : MUTED, selected ? 235 : 185, Alignment.CENTER_MIDDLE);
+                        String shown = GuiKit.fit(vg, name, NVGFonts.INTER_MEDIUM.getIdentifier(), 11.5f,
+                                Math.max(60f, rw - 132f));
+                        WsaTheme.text(vg, shown, rx + 34f, rowY + rowH / 2f, TEXT, 232, 11.5f,
+                                selected, Alignment.LEFT_MIDDLE);
                         Long updated = wsa.llwvm.utils.network.FileUtil.INSTANCE
                                 .cachedOnlineConfigUpdatedAt(name);
                         String right = updated != null
@@ -769,163 +1187,427 @@ public final class ClickGui extends Screen {
                                 : "LOAD";
                         int modCount = onlineModuleCount(name);
                         if (modCount >= 0)
-                            right = updated != null ? right + " \u00b7 " + modCount + " mods" : modCount + " mods";
-                        WsaTheme.text(vg, right, x + w - 16f, rowY + 13f,
-                                MUTED, 210, 10f, true, Alignment.RIGHT_MIDDLE);
-                        configHits.add(new RectHit(x + 8f, rowY, w - 16f, 26f, "ONLINE:" + name));
+                            right = updated != null ? right + " · " + modCount + " mods" : modCount + " mods";
+                        WsaTheme.text(vg, GuiKit.fit(vg, right, NVGFonts.INTER.getIdentifier(), 8.8f, 96f),
+                                rx + rw - 12f, rowY + rowH / 2f, MUTED, 205, 8.8f, true,
+                                Alignment.RIGHT_MIDDLE);
+                        configHits.add(new RectHit(rx, rowY, rw, rowH, "ONLINE:" + name));
                     }
-                    ry[0] += 28f;
+                    ry[0] += rowStep;
                 }
             });
             if (names.isEmpty()) {
-                WsaTheme.text(vg, "No online configs loaded", x + w / 2f, listTop + 24f,
-                        MUTED, 190, 11.5f, false, Alignment.CENTER_MIDDLE);
+                GuiKit.icon(vg, MaterialIcon.PUBLIC, lx + leftW / 2f, listTop + viewListH * 0.34f,
+                        24f, MUTED, 85, Alignment.CENTER_MIDDLE);
+                WsaTheme.text(vg, "No online configs loaded", lx + leftW / 2f, listTop + viewListH * 0.34f + 28f,
+                        MUTED, 195, 11f, true, Alignment.CENTER_MIDDLE);
             }
-            WsaTheme.text(vg, "Click a config to download and load it",
-                    x + w / 2f, by + 15f, MUTED, 180, 10.5f, false, Alignment.CENTER_MIDDLE);
-            drawConfigButton(vg, x + 12f, by + 36f, w - 24f, 28f, "Refresh list", "REFRESH_ONLINE", configHits);
+        }
+        if (configMaxScroll > 0f) {
+            float trackH = viewListH - 4f;
+            float thumbH = Math.max(20f, trackH * viewListH / (viewListH + configMaxScroll));
+            float thumbY = listTop + 2f + (trackH - thumbH) * (configScroll / configMaxScroll);
+            vg.roundedRectangle(lx + leftW - 6f, listTop + 2f, 3f, trackH, 1.5f, Theme.line(140));
+            vg.roundedRectangle(lx + leftW - 6f, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
+        }
+
+        if (wide) {
+            float rx = lx + leftW + gap;
+            float rw = contentX + contentW - rx;
+            float ry = ly;
+            float rh = lh;
+            GuiKit.card(vg, rx, ry, rw, rh, 14f, Theme.input(), 175, 185);
+            WsaTheme.label(vg, onlineTab ? "CLOUD SYNC" : "MANAGE CONFIG", rx + 16f, ry + 14f, ACCENT, 225);
+            String current = Client.configManager.configCurrent;
+            if (!onlineTab && current != null && !current.isBlank()) {
+                WsaTheme.text(vg, "active: " + current, rx + rw - 16f, ry + 17f, MUTED, 195, 9.2f, false,
+                        Alignment.RIGHT_MIDDLE);
+            }
+            GuiKit.hairline(vg, rx + 14f, rx + rw - 14f, ry + 38f, 155);
+            renderConfigActions(vg, rx + 16f, ry + 52f, rw - 32f, rh - 70f, onlineTab);
+        } else if (onlineTab) {
+            GuiKit.hairline(vg, lx + 14f, lx + leftW - 14f, listBottom + 5f, 145);
+            drawConfigButton(vg, lx + 14f, ly + lh - 12f - 30f, leftW - 28f, 30f,
+                    "Refresh online list", true, "REFRESH_ONLINE", configHits);
         }
     }
 
+    private void renderConfigActions(NVGU vg, float x, float y, float w, float h, boolean online) {
+        if (online) {
+            GuiKit.icon(vg, MaterialIcon.PUBLIC, x + 14f, y + 22f, 16f, ACCENT, 220, Alignment.CENTER_MIDDLE);
+            List<String> lines = GuiKit.wrap(vg,
+                    "Download shared presets into your workspace. Clicking a config loads it immediately.",
+                    NVGFonts.INTER.getIdentifier(), 10f, w - 34f, 3);
+            float ly = y + 42f;
+            for (String line : lines) {
+                WsaTheme.text(vg, line, x, ly, MUTED, 205, 10f, false, Alignment.LEFT_TOP);
+                ly += 14f;
+            }
+            if (!configFeedback.isBlank()) {
+                WsaTheme.text(vg, GuiKit.fit(vg, configFeedback, NVGFonts.INTER.getIdentifier(), 9.5f, w),
+                        x, y + h - 50f, ACCENT, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+            }
+            drawConfigButton(vg, x, y + h - 32f, w, 32f, "Refresh online list", true, "REFRESH_ONLINE", configHits);
+            return;
+        }
+        WsaTheme.label(vg, "CONFIG NAME", x, y, MUTED, 205);
+        float fy = y + 14f;
+        textField(vg, x, fy, w, 32f, configName, "new config name", editingConfigName, "EDIT_NAME", configHits);
+        float hintY = fy + 42f;
+        String msg = configFeedback.isEmpty() ? "Give this preset a name, then save your workspace." : configFeedback;
+        WsaTheme.text(vg, GuiKit.fit(vg, msg, NVGFonts.INTER.getIdentifier(), 9.5f, w), x, hintY,
+                configFeedback.isEmpty() ? MUTED : ACCENT, 205, 9.5f, false, Alignment.LEFT_MIDDLE);
+        float by = y + h - 32f;
+        float infoY = hintY + 18f;
+        float infoH = by - infoY - 14f;
+        if (infoH > 54f) {
+            vg.roundedRectangle(x, infoY, w, infoH, 11f, Theme.row(125));
+            vg.roundedRectangleBorder(x, infoY, w, infoH, 11f, 1f, Theme.line(145), Border.INSIDE);
+            GuiKit.icon(vg, MaterialIcon.TUNE, x + 20f, infoY + 22f, 14f, ACCENT, 215, Alignment.CENTER_MIDDLE);
+            WsaTheme.label(vg, "WORKSPACE", x + 36f, infoY + 13f, MUTED, 195);
+            String activeName = Client.configManager.configCurrent;
+            if (activeName == null || activeName.isBlank()) activeName = "default";
+            WsaTheme.text(vg, GuiKit.fit(vg, activeName, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12f, w - 52f),
+                    x + 36f, infoY + 29f, TEXT, 235, 12f, true, Alignment.LEFT_MIDDLE);
+            int enabled = 0;
+            int total = 0;
+            for (Module m : WsaBridge.allModules()) {
+                total++;
+                if (m.tempEnabled) enabled++;
+            }
+            WsaTheme.text(vg, enabled + " of " + total + " modules enabled", x + 20f, infoY + infoH - 20f,
+                    MUTED, 195, 9.5f, false, Alignment.LEFT_MIDDLE);
+        }
+        float bw = (w - 10f) / 2f;
+        drawConfigButton(vg, x, by, bw, 32f, "Save config", true, "SAVE", configHits);
+        drawConfigButton(vg, x + bw + 10f, by, bw, 32f, "Delete", false, "DELETE", configHits);
+    }
+
     private void drawConfigButton(NVGU vg, float x, float y, float w, float h, String label,
-                                  String id, List<RectHit> hits) {
-        panel(vg, x, y, w, h, 235);
-        WsaTheme.text(vg, label, x + w / 2f, y + h / 2f, TEXT, 235, 12f,
-                true, Alignment.CENTER_MIDDLE);
+                                  boolean primary, String id, List<RectHit> hits) {
+        boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
+        if (primary) {
+            vg.roundedRectangle(x, y, w, h, h / 2f, hover ? ACCENT : Theme.accent(210));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, ACCENT, Border.INSIDE);
+        } else {
+            vg.roundedRectangle(x, y, w, h, h / 2f, hover ? Theme.rowHover(235) : Theme.row(195));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, hover ? Theme.line(235) : Theme.line(185), Border.INSIDE);
+        }
+        WsaTheme.text(vg, GuiKit.fit(vg, label, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f, w - 18f),
+                x + w / 2f, y + h / 2f, primary ? Theme.onAccent() : TEXT, 238, 10f, true,
+                Alignment.CENTER_MIDDLE);
         hits.add(new RectHit(x, y, w, h, id));
     }
 
     private void renderHudSettings(NVGU vg) {
-        float x = 24f;
-        float y = 72f;
-        float w = 320f;
-        List<Setting<?>> settings = Hud.uiSettings();
-        float contentH = 8f;
-        for (Setting<?> s : settings) contentH += s instanceof Setting.Number ? 30f : 26f;
-        float viewH = Math.min(contentH, guiH - 142f);
-        float h = 46f + viewH;
-        hudMaxScroll = Math.max(0f, contentH - viewH);
-        hudScroll = Math.clamp(hudScroll, 0f, hudMaxScroll);
+        float gap = 12f;
+        boolean wide = contentW >= 620f;
+        float listW = wide ? Math.min(460f, contentW * 0.58f) : contentW;
+        float x = contentX;
+        float y = contentY;
+        float h = contentH;
         hudPanelX = x;
         hudPanelY = y;
-        hudPanelW = w;
+        hudPanelW = listW;
         hudPanelH = h;
-        panel(vg, x, y, w, h, 240);
-        WsaTheme.label(vg, "HUD WIDGETS", x + 16f, y + 12f, ACCENT, 220);
-        vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, LINE);
-        hudHits.clear();
-        final float[] sy = { y + 46f - hudScroll };
-        vg.scissor(x + 2f, y + 38f, w - 4f, viewH, () -> {
+        GuiKit.card(vg, x, y, listW, h, 14f, Theme.input(), 185, 185);
+        WsaTheme.label(vg, "HUD WIDGETS", x + 16f, y + 14f, ACCENT, 225);
+        WsaTheme.text(vg, "Click switches · right-click numbers resets", x + listW - 16f, y + 17f,
+                MUTED, 180, 8.8f, false, Alignment.RIGHT_MIDDLE);
+        GuiKit.hairline(vg, x + 14f, x + listW - 14f, y + 38f, 155);
+
+        List<Setting<?>> settings = Hud.uiSettings();
+        float totalH = 8f;
+        for (Setting<?> s : settings) totalH += hudRowHeight(s) + SETTING_ROW_GAP;
+        float viewTop = y + 42f;
+        float viewH = Math.max(24f, h - 52f);
+        hudMaxScroll = Math.max(0f, totalH - viewH);
+        hudScroll = Math.clamp(hudScroll, 0f, hudMaxScroll);
+        final float[] sy = { viewTop - hudScroll + 2f };
+        vg.scissor(x + 2f, viewTop, listW - 4f, viewH, () -> {
             for (Setting<?> s : settings) {
-                float rh = s instanceof Setting.Number ? 30f : 26f;
+                float rh = hudRowHeight(s);
                 float rowY = sy[0];
-                if (rowY + rh > y + 38f && rowY < y + h) {
-                    String value = s instanceof Setting.Bool bs ? (bs.get() ? "ON" : "OFF")
-                            : s instanceof Setting.Number n ? n.display() : String.valueOf(s.get());
-                    WsaTheme.text(vg, s.name, x + 16f, rowY + 6f, TEXT, 225, 12f,
-                            false, Alignment.LEFT_TOP);
-                    WsaTheme.text(vg, value, x + w - 16f, rowY + 6f,
-                            s instanceof Setting.Bool bs && bs.get() ? OK : MUTED,
-                            235, 12f, true, Alignment.RIGHT_TOP);
-                    if (s instanceof Setting.Number n) {
-                        float barW = w - 32f;
-                        vg.roundedRectangle(x + 16f, rowY + 23f, barW, 4f, 2f, LINE);
-                        vg.roundedRectangle(x + 16f, rowY + 23f,
-                                (float) (barW * (n.get() - n.min) / Math.max(1e-6, n.max - n.min)),
-                                4f, 2f, ACCENT);
+                if (rowY + rh > viewTop && rowY < viewTop + viewH) {
+                    boolean hover = contains(x + 11f, rowY, listW - 22f, rh, lastMouseX, lastMouseY)
+                            && contains(lastMouseX, lastMouseY, x + 2f, viewTop, listW - 4f, viewH);
+                    if (hover) vg.roundedRectangle(x + 11f, rowY, listW - 22f, rh, 10f, Theme.row(150));
+                    float innerX = x + 22f;
+                    float innerW = listW - 44f;
+                    if (s instanceof Setting.Bool b) {
+                        boolean on = b.get();
+                        WsaTheme.text(vg, s.name, innerX, rowY + rh / 2f, TEXT, 235, 12f, false,
+                                Alignment.LEFT_MIDDLE);
+                        float swW = 38f;
+                        float swH = 20f;
+                        float sx = innerX + innerW - swW;
+                        float syc = rowY + (rh - swH) / 2f;
+                        GuiKit.pillTrack(vg, sx, syc, swW, swH, on ? 1f : 0f, 245);
+                        WsaTheme.text(vg, on ? "ON" : "OFF", sx - 10f, rowY + rh / 2f, on ? OK : MUTED,
+                                210, 9f, true, Alignment.RIGHT_MIDDLE);
+                    } else if (s instanceof Setting.Number n) {
+                        WsaTheme.text(vg, s.name, innerX, rowY + 10f, TEXT, 235, 12f, false,
+                                Alignment.LEFT_TOP);
+                        WsaTheme.text(vg, n.display(), innerX + innerW, rowY + 10f, ACCENT, 240, 11.5f, true,
+                                Alignment.RIGHT_TOP);
+                        float barW = innerW;
+                        float barY = rowY + 38f;
+                        float ratio = (float) Math.clamp((n.get() - n.min) / Math.max(1e-6, n.max - n.min), 0f, 1f);
+                        vg.roundedRectangle(innerX, barY, barW, 5f, 2.5f, Theme.track());
+                        if (ratio > 0.001f) {
+                            vg.roundedRectangle(innerX, barY, Math.max(5f, barW * ratio), 5f, 2.5f, ACCENT);
+                        }
+                        float kx = innerX + barW * ratio;
+                        vg.circle(kx, barY + 2.5f, 5.4f, Theme.panel(255));
+                        vg.circle(kx, barY + 2.5f, 3.6f, ACCENT);
+                    } else {
+                        WsaTheme.text(vg, s.name, innerX, rowY + rh / 2f, TEXT, 235, 12f, false,
+                                Alignment.LEFT_MIDDLE);
+                        WsaTheme.text(vg, String.valueOf(s.get()), innerX + innerW, rowY + rh / 2f,
+                                MUTED, 230, 11.5f, true, Alignment.RIGHT_MIDDLE);
                     }
-                    hudHits.add(new RectHit(x + 8f, rowY, w - 16f, rh, s.name));
+                    hudHits.add(new RectHit(innerX - 8f, rowY, innerW + 16f, rh, s.name));
                 }
-                sy[0] += rh;
+                sy[0] += rh + SETTING_ROW_GAP;
             }
         });
         if (hudMaxScroll > 0f) {
-            float trackH = viewH - 8f;
+            float trackY = viewTop + 2f;
+            float trackH = viewH - 4f;
             float thumbH = Math.max(20f, trackH * viewH / (viewH + hudMaxScroll));
-            float thumbY = y + 42f + (trackH - thumbH) * (hudScroll / hudMaxScroll);
-            vg.roundedRectangle(x + w - 5f, thumbY, 3f, thumbH, 1.5f, ACCENT);
+            float thumbY = trackY + (trackH - thumbH) * (hudScroll / hudMaxScroll);
+            vg.roundedRectangle(x + listW - 6f, trackY, 3f, trackH, 1.5f, Theme.line(140));
+            vg.roundedRectangle(x + listW - 6f, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
         }
+
+        if (wide) {
+            float ix = x + listW + gap;
+            float iw = contentX + contentW - ix;
+            GuiKit.card(vg, ix, y, iw, h, 14f, Theme.input(), 172, 185);
+            WsaTheme.label(vg, "HUD OVERVIEW", ix + 16f, y + 14f, ACCENT, 225);
+            GuiKit.hairline(vg, ix + 14f, ix + iw - 14f, y + 38f, 155);
+            boolean primary = Hud.isPrimary();
+            float cy = y + 52f;
+            vg.roundedRectangle(ix + 14f, cy, iw - 28f, 58f, 11f, Theme.row(150));
+            vg.roundedRectangleBorder(ix + 14f, cy, iw - 28f, 58f, 11f, 1f,
+                    primary ? Theme.accent(130) : Theme.line(150), Border.INSIDE);
+            GuiKit.icon(vg, MaterialIcon.CORDS, ix + 34f, cy + 29f, 19f, primary ? ACCENT : MUTED,
+                    primary ? 235 : 175, Alignment.CENTER_MIDDLE);
+            WsaTheme.label(vg, "HUD ENGINE", ix + 54f, cy + 12f, MUTED, 195);
+            WsaTheme.text(vg, primary ? "Enabled" : "Disabled", ix + 54f, cy + 28f,
+                    primary ? OK : MUTED, 235, 13f, true, Alignment.LEFT_TOP);
+            float tx = ix + iw - 26f;
+            GuiKit.pillTrack(vg, tx - 38f, cy + 21f, 38f, 20f, primary ? 1f : 0f, 245);
+            cy += 72f;
+            int widgets = 0;
+            int widgetsOn = 0;
+            int styles = 0;
+            int stylesOn = 0;
+            for (Setting<?> s : settings) {
+                if (!(s instanceof Setting.Bool b)) continue;
+                if (s.name.startsWith("Custom ")) {
+                    styles++;
+                    if (b.get()) stylesOn++;
+                } else if (!s.name.equals("HUD Enabled")) {
+                    widgets++;
+                    if (b.get()) widgetsOn++;
+                }
+            }
+            WsaTheme.label(vg, "WIDGETS ENABLED", ix + 16f, cy, MUTED, 195);
+            WsaTheme.text(vg, widgetsOn + " / " + widgets, ix + iw - 16f, cy, ACCENT, 235, 11f, true,
+                    Alignment.RIGHT_TOP);
+            cy += 16f;
+            float barW = iw - 32f;
+            vg.roundedRectangle(ix + 16f, cy, barW, 6f, 3f, Theme.track());
+            if (widgets > 0) {
+                vg.roundedRectangle(ix + 16f, cy, Math.max(6f, barW * widgetsOn / (float) widgets), 6f, 3f, ACCENT);
+            }
+            cy += 26f;
+            WsaTheme.label(vg, "INTERFACE STYLES", ix + 16f, cy, MUTED, 195);
+            WsaTheme.text(vg, stylesOn + " / " + styles, ix + iw - 16f, cy, ACCENT, 235, 11f, true,
+                    Alignment.RIGHT_TOP);
+            cy += 22f;
+            GuiKit.hairline(vg, ix + 14f, ix + iw - 14f, cy, 145);
+            cy += 14f;
+            WsaTheme.label(vg, "RENDERING", ix + 16f, cy, MUTED, 195);
+            cy += 16f;
+            WsaTheme.text(vg, Hud.effectsEnabled() ? "Blur and transparency enabled" : "Effects off · Performance module",
+                    ix + 16f, cy, MUTED, 210, 10f, false, Alignment.LEFT_TOP);
+            cy += 24f;
+            List<String> tips = GuiKit.wrap(vg,
+                    "Toggle widgets here, then adjust layout positions beside them. Changes save with your config.",
+                    NVGFonts.INTER.getIdentifier(), 9.8f, iw - 32f, 4);
+            for (String tip : tips) {
+                WsaTheme.text(vg, tip, ix + 16f, cy, MUTED, 180, 9.8f, false, Alignment.LEFT_TOP);
+                cy += 14f;
+            }
+        }
+    }
+
+    private float hudRowHeight(Setting<?> s) {
+        return s instanceof Setting.Number ? 58f : 42f;
     }
 
     private void renderProfiles(NVGU vg) {
         profileHits.clear();
-        float x = 24f;
-        float y = 72f;
-        float w = 380f;
-        float h = Math.min(guiH - 96f, 460f);
-        panel(vg, x, y, w, h, 235);
-        WsaTheme.label(vg, "SERVER PROFILES", x + 16f, y + 12f, ACCENT, 220);
+        boolean wide = contentW >= 650f;
+        float gap = 12f;
+        float leftW = wide ? Math.min(420f, contentW * 0.55f) : contentW;
+        float lx = contentX;
+        float ly = contentY;
+        float lh = contentH;
         boolean enabled = ServerProfiles.isEnabled();
-        String state = enabled ? "ON" : "OFF";
-        WsaTheme.text(vg, state, x + w - 62f, y + 21f, enabled ? OK : MUTED, 230, 9.5f, true,
-                Alignment.RIGHT_MIDDLE);
-        float swx = x + w - 52f;
-        float swy = y + 11f;
-        vg.roundedRectangle(swx, swy, 36f, 18f, 9f, enabled ? ACCENT : Theme.track());
-        vg.roundedRectangleBorder(swx, swy, 36f, 18f, 9f, 1f, enabled ? ACCENT : LINE, Border.INSIDE);
-        vg.circle(swx + (enabled ? 27f : 9f), swy + 9f, 6.2f, enabled ? Theme.onAccent() : Theme.muted());
-        profileHits.add(new RectHit(swx - 4f, swy - 4f, 44f, 26f, "TOGGLE"));
-        vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, LINE);
-
-        float cy = y + 48f;
-        WsaTheme.label(vg, "HOST PATTERN", x + 16f, cy, MUTED, 205);
-        cy += 13f;
-        cy = textField(vg, x + 16f, cy, w - 32f, 30f, profilePattern,
-                "e.g. *.hypixel.net or play.example.com", profileFocus == 1, "FOCUS:1", profileHits);
-        cy += 8f;
-        WsaTheme.label(vg, "MODULE CONFIG", x + 16f, cy, MUTED, 205);
-        cy += 13f;
-        cy = textField(vg, x + 16f, cy, w - 32f, 30f, profileConfig,
-                "e.g. hypixel-legit", profileFocus == 2, "FOCUS:2", profileHits);
-        cy += 8f;
-
-        float bw = (w - 42f) / 2f;
-        pillAction(vg, x + 16f, cy, bw, 28f, "ADD PROFILE", true, "ADD", profileHits);
-        pillAction(vg, x + 26f + bw, cy, bw, 28f, "ASSIGN CURRENT", false, "ASSIGN", profileHits);
-        cy += 36f;
-        if (!profileFeedback.isEmpty()) {
-            WsaTheme.text(vg, profileFeedback, x + 16f, cy, MUTED, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+        if (wide) {
+            GuiKit.card(vg, lx, ly, leftW, lh, 14f, Theme.input(), 185, 185);
+            WsaTheme.label(vg, "SERVER PROFILES", lx + 16f, ly + 14f, ACCENT, 225);
+            float swW = 38f;
+            float swH = 20f;
+            float sx = lx + leftW - 16f - swW;
+            float sy = ly + 12f;
+            GuiKit.pillTrack(vg, sx, sy, swW, swH, enabled ? 1f : 0f, 245);
+            profileHits.add(new RectHit(sx - 4f, sy - 4f, swW + 8f, swH + 8f, "TOGGLE"));
+            GuiKit.hairline(vg, lx + 14f, lx + leftW - 14f, ly + 42f, 155);
+            float cy = ly + 54f;
+            WsaTheme.label(vg, "HOST PATTERN", lx + 16f, cy, MUTED, 205);
+            cy += 13f;
+            cy = textField(vg, lx + 16f, cy, leftW - 32f, 32f, profilePattern,
+                    "e.g. *.hypixel.net or play.example.com", profileFocus == 1, "FOCUS:1", profileHits);
+            cy += 12f;
+            WsaTheme.label(vg, "MODULE CONFIG", lx + 16f, cy, MUTED, 205);
+            cy += 13f;
+            cy = textField(vg, lx + 16f, cy, leftW - 32f, 32f, profileConfig,
+                    "e.g. hypixel-legit", profileFocus == 2, "FOCUS:2", profileHits);
+            cy += 14f;
+            float bw = (leftW - 42f) / 2f;
+            pillAction(vg, lx + 16f, cy, bw, 32f, "Add profile", true, "ADD", profileHits);
+            pillAction(vg, lx + 26f + bw, cy, bw, 32f, "Assign current", false, "ASSIGN", profileHits);
+            cy += 42f;
+            if (!profileFeedback.isEmpty()) {
+                WsaTheme.text(vg, GuiKit.fit(vg, profileFeedback, NVGFonts.INTER.getIdentifier(), 9.5f, leftW - 32f),
+                        lx + 16f, cy, ACCENT, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+                cy += 18f;
+            }
+            GuiKit.hairline(vg, lx + 14f, lx + leftW - 14f, cy, 145);
+            cy += 12f;
+            List<String> notes = GuiKit.wrap(vg,
+                    "Patterns accept * wildcards. When enabled, joining a matching host applies the chosen module config automatically.",
+                    NVGFonts.INTER.getIdentifier(), 9.5f, leftW - 32f, 4);
+            for (String note : notes) {
+                WsaTheme.text(vg, note, lx + 16f, cy, MUTED, 185, 9.5f, false, Alignment.LEFT_TOP);
+                cy += 14f;
+            }
+            float rx = lx + leftW + gap;
+            float rw = contentX + contentW - rx;
+            GuiKit.card(vg, rx, ly, rw, lh, 14f, Theme.input(), 172, 185);
+            WsaTheme.label(vg, "PROFILE LIST", rx + 16f, ly + 14f, ACCENT, 225);
+            String hostNow = ServerProfiles.currentHost();
+            WsaTheme.text(vg, GuiKit.fit(vg, ServerProfiles.all().size() + " profiles"
+                            + (hostNow.isEmpty() ? "" : " · current: " + hostNow),
+                            NVGFonts.INTER.getIdentifier(), 9f, rw - 150f),
+                    rx + rw - 16f, ly + 15f, MUTED, 190, 9f, false, Alignment.RIGHT_MIDDLE);
+            renderProfileList(vg, rx, ly, rw, lh, ly + 48f);
+        } else {
+            GuiKit.card(vg, lx, ly, leftW, lh, 14f, Theme.input(), 185, 185);
+            WsaTheme.label(vg, "SERVER PROFILES", lx + 16f, ly + 14f, ACCENT, 225);
+            float swW = 38f;
+            float swH = 20f;
+            float sx = lx + leftW - 16f - swW;
+            float sy = ly + 12f;
+            if (!profileFeedback.isEmpty()) {
+                WsaTheme.text(vg, GuiKit.fit(vg, profileFeedback, NVGFonts.INTER.getIdentifier(), 9f,
+                                Math.max(40f, sx - (lx + 120f) - 10f)),
+                        sx - 10f, ly + 15f, ACCENT, 220, 9f, false, Alignment.RIGHT_MIDDLE);
+            }
+            GuiKit.pillTrack(vg, sx, sy, swW, swH, enabled ? 1f : 0f, 245);
+            profileHits.add(new RectHit(sx - 4f, sy - 4f, swW + 8f, swH + 8f, "TOGGLE"));
+            GuiKit.hairline(vg, lx + 14f, lx + leftW - 14f, ly + 40f, 155);
+            float cy = ly + 46f;
+            float fieldW = Math.max(90f, (leftW - 42f) / 2f);
+            WsaTheme.label(vg, "HOST PATTERN", lx + 16f, cy, MUTED, 205);
+            WsaTheme.label(vg, "MODULE CONFIG", lx + 26f + fieldW, cy, MUTED, 205);
+            cy += 12f;
+            textField(vg, lx + 16f, cy, fieldW, 30f, profilePattern,
+                    "*.host.net", profileFocus == 1, "FOCUS:1", profileHits);
+            textField(vg, lx + 26f + fieldW, cy, fieldW, 30f, profileConfig,
+                    "config name", profileFocus == 2, "FOCUS:2", profileHits);
+            cy += 36f;
+            float bw = (leftW - 42f) / 2f;
+            pillAction(vg, lx + 16f, cy, bw, 28f, "Add profile", true, "ADD", profileHits);
+            pillAction(vg, lx + 26f + bw, cy, bw, 28f, "Assign current", false, "ASSIGN", profileHits);
+            cy += 36f;
+            GuiKit.hairline(vg, lx + 14f, lx + leftW - 14f, cy - 2f, 145);
+            renderProfileList(vg, lx, ly, leftW, lh, cy + 6f);
         }
-        cy += 16f;
-        vg.line(x + 16f, cy, x + w - 16f, cy, 1f, LINE);
-        cy += 10f;
+    }
 
+    private void renderProfileList(NVGU vg, float x, float y, float w, float h, float listTop) {
         List<ServerProfiles.Profile> profiles = ServerProfiles.all();
-        String host = ServerProfiles.currentHost();
-        WsaTheme.text(vg, profiles.size() + " profiles"
-                        + (host.isEmpty() ? "" : "  ·  current: " + host),
-                x + 16f, cy, MUTED, 195, 9.5f, false, Alignment.LEFT_MIDDLE);
-        cy += 16f;
+        float bottom = y + h - 12f;
+        float viewH = Math.max(20f, bottom - listTop);
+        profileListX = x;
+        profileListY = listTop;
+        profileListW = w;
+        profileListH = viewH;
+        profileMaxScroll = Math.max(0f, profiles.size() * 42f + 4f - viewH);
+        profileScroll = Math.clamp(profileScroll, 0f, profileMaxScroll);
         if (profiles.isEmpty()) {
-            WsaTheme.text(vg, "No server profiles yet", x + w / 2f, cy + 30f, MUTED, 200, 11f,
-                    false, Alignment.CENTER_MIDDLE);
+            GuiKit.icon(vg, MaterialIcon.PUBLIC, x + w / 2f, listTop + Math.min(42f, viewH * 0.34f), 24f,
+                    MUTED, 85, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "No server profiles yet", x + w / 2f,
+                    listTop + Math.min(42f, viewH * 0.34f) + 26f, MUTED, 200, 11f, true,
+                    Alignment.CENTER_MIDDLE);
             return;
         }
-        float listBottom = y + h - 10f;
-        for (ServerProfiles.Profile p : profiles) {
-            if (cy + 34f > listBottom) break;
-            vg.roundedRectangle(x + 12f, cy, w - 24f, 32f, 8f, Theme.row(220));
-            vg.roundedRectangleBorder(x + 12f, cy, w - 24f, 32f, 8f, 1f, LINE, Border.INSIDE);
-            String left = fitText(vg, p.pattern, 11.5f, w - 140f);
-            WsaTheme.text(vg, left, x + 22f, cy + 10f, TEXT, 235, 11.5f, true, Alignment.LEFT_MIDDLE);
-            WsaTheme.text(vg, p.config, x + w - 54f, cy + 10f, ACCENT, 230, 10f, true,
-                    Alignment.RIGHT_MIDDLE);
-            float dx = x + w - 40f;
-            boolean dh = contains(dx - 3f, cy + 4f, 24f, 24f, lastMouseX, lastMouseY);
-            WsaTheme.text(vg, "×", dx + 9f, cy + 16f, dh ? DANGER : MUTED, 230, 13f, true,
-                    Alignment.CENTER_MIDDLE);
-            profileHits.add(new RectHit(dx - 3f, cy + 4f, 24f, 24f, "REMOVE:" + p.pattern));
-            cy += 36f;
+        final float[] cy = { listTop + 2f - profileScroll };
+        vg.scissor(x + 2f, listTop, w - 4f, viewH, () -> {
+            for (ServerProfiles.Profile p : profiles) {
+                if (cy[0] + 38f < listTop || cy[0] > bottom) {
+                    cy[0] += 42f;
+                    continue;
+                }
+                boolean hover = contains(x + 10f, cy[0], w - 20f, 38f, lastMouseX, lastMouseY);
+                vg.roundedRectangle(x + 10f, cy[0], w - 20f, 38f, 10f,
+                        hover ? Theme.rowHover(235) : Theme.row(180));
+                vg.roundedRectangleBorder(x + 10f, cy[0], w - 20f, 38f, 10f, 1f,
+                        hover ? Theme.line(220) : Theme.line(150), Border.INSIDE);
+                GuiKit.icon(vg, MaterialIcon.PUBLIC, x + 26f, cy[0] + 19f, 12f, ACCENT, 215,
+                        Alignment.CENTER_MIDDLE);
+                String left = GuiKit.fit(vg, p.pattern, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, w - 160f);
+                WsaTheme.text(vg, left, x + 40f, cy[0] + 19f, TEXT, 235, 10.5f, true, Alignment.LEFT_MIDDLE);
+                String cfg = GuiKit.fit(vg, p.config, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.5f, 96f);
+                float cfgW = Math.max(44f, vg.textWidth(cfg, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.5f) + 16f);
+                float cfgX = x + w - 48f - cfgW;
+                vg.roundedRectangle(cfgX, cy[0] + 10f, cfgW, 18f, 9f, Theme.accent(36));
+                vg.roundedRectangleBorder(cfgX, cy[0] + 10f, cfgW, 18f, 9f, 1f, Theme.accent(120), Border.INSIDE);
+                WsaTheme.text(vg, cfg, cfgX + cfgW / 2f, cy[0] + 19f, ACCENT, 230, 8.8f, true,
+                        Alignment.CENTER_MIDDLE);
+                float dx = x + w - 38f;
+                boolean dh = contains(dx, cy[0] + 7f, 24f, 24f, lastMouseX, lastMouseY);
+                if (dh) vg.roundedRectangle(dx, cy[0] + 7f, 24f, 24f, 8f, Theme.rowHover(235));
+                GuiKit.icon(vg, MaterialIcon.DELETE, dx + 12f, cy[0] + 19f, 12f,
+                        dh ? DANGER : MUTED, dh ? 240 : 180, Alignment.CENTER_MIDDLE);
+                profileHits.add(new RectHit(dx, cy[0] + 7f, 24f, 24f, "REMOVE:" + p.pattern));
+                cy[0] += 42f;
+            }
+        });
+        if (profileMaxScroll > 0f) {
+            float trackY = listTop + 2f;
+            float trackH = viewH - 4f;
+            float thumbH = Math.max(20f, trackH * viewH / (viewH + profileMaxScroll));
+            float thumbY = trackY + (trackH - thumbH) * (profileScroll / profileMaxScroll);
+            vg.roundedRectangle(x + w - 6f, trackY, 3f, trackH, 1.5f, Theme.line(140));
+            vg.roundedRectangle(x + w - 6f, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
         }
     }
 
     private float textField(NVGU vg, float x, float y, float w, float h, String value,
                             String placeholder, boolean focused, String hitId, List<RectHit> hits) {
-        vg.roundedRectangle(x, y, w, h, 9f, Theme.input(220));
-        vg.roundedRectangleBorder(x, y, w, h, 9f, 1f, focused ? ACCENT : LINE, Border.INSIDE);
+        vg.roundedRectangle(x, y, w, h, 10f, Theme.input(focused ? 240 : 205));
+        vg.roundedRectangleBorder(x, y, w, h, 10f, 1f, focused ? ACCENT : Theme.line(175), Border.INSIDE);
         String shown = value.isEmpty() ? placeholder : value + (focused ? "_" : "");
-        WsaTheme.text(vg, fitTail(vg, shown, 11f, w - 20f), x + 10f, y + h / 2f,
-                value.isEmpty() ? MUTED : TEXT, 230, 11f, false, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, GuiKit.fit(vg, shown, NVGFonts.INTER.getIdentifier(), 10.8f, w - 22f),
+                x + 11f, y + h / 2f, value.isEmpty() ? MUTED : TEXT, 230, 10.8f, false,
+                Alignment.LEFT_MIDDLE);
         if (hitId != null && hits != null) hits.add(new RectHit(x, y, w, h, hitId));
         return y + h;
     }
@@ -933,225 +1615,322 @@ public final class ClickGui extends Screen {
     private void pillAction(NVGU vg, float x, float y, float w, float h, String label, boolean primary,
                             String hitId, List<RectHit> hits) {
         boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
-        java.awt.Color bg = primary ? (hover ? ACCENT : Theme.accent(200)) : (hover ? Theme.rowHover() : Theme.row());
-        vg.roundedRectangle(x, y, w, h, h / 2f, bg);
-        vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, primary ? ACCENT : LINE, Border.INSIDE);
-        WsaTheme.text(vg, label, x + w / 2f, y + h / 2f, primary ? Theme.onAccent() : TEXT,
-                235, 9f, true, Alignment.CENTER_MIDDLE);
+        if (primary) {
+            vg.roundedRectangle(x, y, w, h, h / 2f, hover ? ACCENT : Theme.accent(210));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, ACCENT, Border.INSIDE);
+        } else {
+            vg.roundedRectangle(x, y, w, h, h / 2f, hover ? Theme.rowHover(235) : Theme.row(190));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, hover ? Theme.line(230) : Theme.line(180), Border.INSIDE);
+        }
+        WsaTheme.text(vg, GuiKit.fit(vg, label, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 9.8f, w - 16f),
+                x + w / 2f, y + h / 2f, primary ? Theme.onAccent() : TEXT, 235, 9.8f, true,
+                Alignment.CENTER_MIDDLE);
         if (hits != null && hitId != null) hits.add(new RectHit(x, y, w, h, hitId));
     }
 
     private void renderTools(NVGU vg) {
         toolHits.clear();
-        float x = 24f;
-        float y = 72f;
-        float colW = Math.min(370f, (guiW - 48f - 16f) / 2f);
-        float h = Math.min(guiH - 96f, 480f);
+        float gap = 12f;
+        float colW = Math.max(190f, (contentW - gap) / 2f);
+        float x = contentX;
+        float y = contentY;
+        float h = contentH;
 
-        // Anti-cheat lab + Grim feedback
-        panel(vg, x, y, colW, h, 235);
-        WsaTheme.label(vg, "BYPASS LAB", x + 16f, y + 12f, ACCENT, 220);
-        vg.line(x + 1f, y + 38f, x + colW - 1f, y + 38f, 1f, LINE);
-        float cy = y + 48f;
+        // Left: Bypass lab + Grim feedback
+        GuiKit.card(vg, x, y, colW, h, 14f, Theme.input(), 185, 185);
+        GuiKit.icon(vg, MaterialIcon.BOLT, x + 26f, y + 20f, 14f, ACCENT, 230, Alignment.CENTER_MIDDLE);
+        WsaTheme.label(vg, "BYPASS LAB", x + 38f, y + 14f, ACCENT, 225);
+        GuiKit.hairline(vg, x + 14f, x + colW - 14f, y + 38f, 155);
+        float cy = y + 52f;
         String status = BypassLab.running()
                 ? "Running " + BypassLab.activeName() + "  " + (int) (BypassLab.progress() * 100) + "%"
                 : BypassLab.status();
-        WsaTheme.text(vg, fitText(vg, status, 10f, colW - 32f), x + 16f, cy, MUTED, 220, 10f,
-                false, Alignment.LEFT_MIDDLE);
-        cy += 18f;
+        WsaTheme.text(vg, GuiKit.fit(vg, status, NVGFonts.INTER.getIdentifier(), 10f, colW - 32f),
+                x + 16f, cy, MUTED, 220, 10f, false, Alignment.LEFT_MIDDLE);
+        cy += 17f;
         if (BypassLab.running()) {
             float barW = colW - 32f;
-            vg.roundedRectangle(x + 16f, cy, barW, 4f, 2f, Theme.track());
-            vg.roundedRectangle(x + 16f, cy, barW * BypassLab.progress(), 4f, 2f, ACCENT);
-            cy += 12f;
+            vg.roundedRectangle(x + 16f, cy, barW, 5f, 2.5f, Theme.track());
+            vg.roundedRectangle(x + 16f, cy, Math.max(5f, barW * BypassLab.progress()), 5f, 2.5f, ACCENT);
+            cy += 13f;
         }
         int idx = 0;
+        float bw = (colW - 32f - 8f) / 2f;
         for (BypassLab.Scenario sc : BypassLab.SCENARIOS) {
-            float bw = (colW - 38f) / 2f;
-            float bx = x + 16f + (idx % 2) * (bw + 6f);
-            float by = cy + (idx / 2) * 34f;
+            float bx = x + 16f + (idx % 2) * (bw + 8f);
+            float by = cy + (idx / 2) * 38f;
             boolean running = BypassLab.running();
-            pillAction(vg, bx, by, bw, 28f, sc.name().toUpperCase(Locale.ROOT), false,
+            pillAction(vg, bx, by, bw, 32f, sc.name(), false,
                     running ? null : "LAB:" + sc.name(), running ? null : toolHits);
             idx++;
         }
-        cy += ((BypassLab.SCENARIOS.length + 1) / 2) * 34f + 2f;
+        cy += ((BypassLab.SCENARIOS.length + 1) / 2) * 38f + 2f;
         if (BypassLab.running()) {
-            pillAction(vg, x + 16f, cy, colW - 32f, 26f, "CANCEL SCENARIO", false, "LAB_CANCEL", toolHits);
-            cy += 32f;
+            pillAction(vg, x + 16f, cy, colW - 32f, 28f, "Cancel scenario", false, "LAB_CANCEL", toolHits);
+            cy += 34f;
         }
-        WsaTheme.text(vg, fitText(vg, BypassLab.lastResult(), 9.5f, colW - 32f),
+        WsaTheme.text(vg, GuiKit.fit(vg, BypassLab.lastResult(), NVGFonts.INTER.getIdentifier(), 9.5f, colW - 32f),
                 x + 16f, cy, BypassLab.hasResult() ? (BypassLab.lastPassed() ? OK : DANGER) : MUTED,
                 220, 9.5f, false, Alignment.LEFT_MIDDLE);
         cy += 20f;
-        vg.line(x + 16f, cy, x + colW - 16f, cy, 1f, LINE);
-        cy += 10f;
-        WsaTheme.label(vg, "GRIM FEEDBACK", x + 16f, cy, ACCENT, 220);
-        float clearW = 48f;
-        float clearH = 18f;
+        GuiKit.hairline(vg, x + 14f, x + colW - 14f, cy, 145);
+        cy += 12f;
+        WsaTheme.label(vg, "GRIM FEEDBACK", x + 16f, cy, ACCENT, 225);
+        float clearW = 54f;
+        float clearH = 22f;
         float clearX = x + colW - 16f - clearW;
-        boolean ch = contains(clearX, cy - 8f, clearW, clearH, lastMouseX, lastMouseY);
-        vg.roundedRectangle(clearX, cy - 8f, clearW, clearH, 9f, ch ? Theme.rowHover() : Theme.row());
-        WsaTheme.text(vg, "CLEAR", clearX + clearW / 2f, cy + 1f, MUTED, 225, 8f, true,
-                Alignment.CENTER_MIDDLE);
-        toolHits.add(new RectHit(clearX, cy - 8f, clearW, clearH, "GRIM_CLEAR"));
-        cy += 14f;
-        WsaTheme.text(vg, fitText(vg, GrimFeedback.summary(), 9.5f, colW - 32f),
+        float clearY = cy - 6f;
+        boolean ch = contains(clearX, clearY, clearW, clearH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(clearX, clearY, clearW, clearH, 11f, ch ? Theme.rowHover(235) : Theme.row(170));
+        vg.roundedRectangleBorder(clearX, clearY, clearW, clearH, 11f, 1f, Theme.line(165), Border.INSIDE);
+        WsaTheme.text(vg, "Clear", clearX + clearW / 2f, clearY + clearH / 2f, ch ? TEXT : MUTED, 225,
+                9f, true, Alignment.CENTER_MIDDLE);
+        toolHits.add(new RectHit(clearX, clearY, clearW, clearH, "GRIM_CLEAR"));
+        cy += 16f;
+        WsaTheme.text(vg, GuiKit.fit(vg, GrimFeedback.summary(), NVGFonts.INTER.getIdentifier(), 9.5f, colW - 32f),
                 x + 16f, cy, GrimFeedback.total() == 0 ? MUTED : TEXT, 215, 9.5f, false,
                 Alignment.LEFT_MIDDLE);
         cy += 18f;
         List<GrimFeedback.Event> events = GrimFeedback.events();
         if (events.isEmpty()) {
-            WsaTheme.text(vg, "Server corrections will appear here", x + 16f, cy + 12f, MUTED, 185,
+            WsaTheme.text(vg, "Server corrections will appear here", x + 16f, cy + 10f, MUTED, 180,
                     9.5f, false, Alignment.LEFT_MIDDLE);
         } else {
             int shown = 0;
+            float limit = y + h - 12f;
             for (GrimFeedback.Event e : events) {
-                if (cy + 30f > y + h - 8f || shown >= 7) break;
-                java.awt.Color dot = switch (e.type()) {
+                if (cy + 22f > limit || shown >= 8) break;
+                Color dot = switch (e.type()) {
                     case "SETBACK" -> DANGER;
-                    case "VELOCITY" -> Theme.accent();
+                    case "VELOCITY" -> ACCENT;
                     default -> OK;
                 };
-                vg.circle(x + 20f, cy + 8f, 2.4f, dot);
-                WsaTheme.text(vg, fitText(vg, e.type() + "  " + e.detail(), 10f, colW - 88f),
-                        x + 30f, cy + 8f, TEXT, 225, 10f, false, Alignment.LEFT_MIDDLE);
-                WsaTheme.text(vg, fitText(vg, e.modules(), 8.5f, 70f),
-                        x + colW - 16f, cy + 8f, MUTED, 190, 8.5f, false, Alignment.RIGHT_MIDDLE);
-                cy += 16f;
+                vg.circle(x + 20f, cy + 7f, 2.6f, dot);
+                WsaTheme.text(vg, GuiKit.fit(vg, e.type() + "  " + e.detail(),
+                                NVGFonts.INTER.getIdentifier(), 10f, colW - 82f),
+                        x + 30f, cy + 7f, TEXT, 225, 10f, false, Alignment.LEFT_MIDDLE);
+                WsaTheme.text(vg, GuiKit.fit(vg, e.modules(), NVGFonts.INTER.getIdentifier(), 8.5f, 68f),
+                        x + colW - 16f, cy + 7f, MUTED, 190, 8.5f, false, Alignment.RIGHT_MIDDLE);
+                cy += 18f;
                 shown++;
             }
         }
 
-        // Right column: key conflicts + stability
-        float rx = x + colW + 16f;
-        panel(vg, rx, y, colW, h, 235);
-        WsaTheme.label(vg, "KEY CONFLICTS", rx + 16f, y + 12f, ACCENT, 220);
-        vg.line(rx + 1f, y + 38f, rx + colW - 1f, y + 38f, 1f, LINE);
-        float ry = y + 48f;
+        // Right: conflicts + stability
+        float rx = x + colW + gap;
+        GuiKit.card(vg, rx, y, colW, h, 14f, Theme.input(), 175, 185);
+        WsaTheme.label(vg, "KEY CONFLICTS", rx + 16f, y + 14f, ACCENT, 225);
+        GuiKit.hairline(vg, rx + 14f, rx + colW - 14f, y + 38f, 155);
+        float ry = y + 50f;
         List<KeyConflicts.Conflict> conflicts = KeyConflicts.find();
+        float stabY = Math.max(ry + 8f, y + h - 172f);
         if (conflicts.isEmpty()) {
-            WsaTheme.text(vg, "No conflicting keybinds", rx + 16f, ry, OK, 220, 10.5f, false,
+            GuiKit.icon(vg, MaterialIcon.CHECK, rx + 22f, ry + 8f, 11f, OK, 220, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "No conflicting keybinds", rx + 34f, ry + 8f, OK, 220, 10.5f, false,
                     Alignment.LEFT_MIDDLE);
-            ry += 22f;
+            ry += 24f;
         } else {
             for (KeyConflicts.Conflict c : conflicts) {
-                if (ry + 30f > y + h - 130f) break;
-                vg.roundedRectangle(rx + 12f, ry - 4f, colW - 24f, 26f, 8f, Theme.row(200));
-                String key = WsaBridge.keyName(c.key()).toUpperCase(Locale.ROOT);
-                WsaTheme.text(vg, key, rx + 20f, ry + 9f, DANGER, 235, 9.5f, true, Alignment.LEFT_MIDDLE);
-                String names = fitText(vg, String.join(", ", c.names()), 9.5f, colW - 116f);
-                WsaTheme.text(vg, names, rx + 96f, ry + 9f, TEXT, 220, 9.5f, false,
-                        Alignment.LEFT_MIDDLE);
-                ry += 30f;
+                if (ry + 30f > stabY - 8f) break;
+                vg.roundedRectangle(rx + 12f, ry - 4f, colW - 24f, 28f, 9f, Theme.row(185));
+                vg.roundedRectangleBorder(rx + 12f, ry - 4f, colW - 24f, 28f, 9f, 1f, Theme.line(145), Border.INSIDE);
+                String key = GuiBridgeKeyName(c.key());
+                WsaTheme.text(vg, GuiKit.fit(vg, key, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8.8f, 50f),
+                        rx + 20f, ry + 10f, DANGER, 235, 8.8f, true, Alignment.LEFT_MIDDLE);
+                String names = GuiKit.fit(vg, String.join(", ", c.names()), NVGFonts.INTER.getIdentifier(),
+                        9.5f, colW - 92f);
+                WsaTheme.text(vg, names, rx + 78f, ry + 10f, TEXT, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+                ry += 32f;
             }
         }
-        ry = Math.max(ry + 6f, y + h - 158f);
-        vg.line(rx + 16f, ry, rx + colW - 16f, ry, 1f, LINE);
-        ry += 10f;
-        WsaTheme.label(vg, "STABILITY", rx + 16f, ry, ACCENT, 220);
-        ry += 18f;
+        GuiKit.hairline(vg, rx + 14f, rx + colW - 14f, stabY, 145);
+        float sy = stabY + 12f;
+        WsaTheme.label(vg, "STABILITY", rx + 16f, sy, ACCENT, 225);
+        sy += 20f;
         boolean auto = LlwvmClient.AUTO_RECONNECT.get();
-        WsaTheme.text(vg, "Auto reconnect", rx + 16f, ry, TEXT, 225, 10.5f, false, Alignment.LEFT_MIDDLE);
-        WsaTheme.text(vg, auto ? "ON" : "OFF", rx + colW - 62f, ry, auto ? OK : MUTED, 230, 9f, true,
+        WsaTheme.text(vg, "Auto reconnect", rx + 16f, sy, TEXT, 230, 11f, false, Alignment.LEFT_MIDDLE);
+        float swW = 38f;
+        float swH = 20f;
+        float swX = rx + colW - 16f - swW;
+        float swY = sy - swH / 2f;
+        GuiKit.pillTrack(vg, swX, swY, swW, swH, auto ? 1f : 0f, 245);
+        WsaTheme.text(vg, auto ? "ON" : "OFF", swX - 10f, sy, auto ? OK : MUTED, 210, 9f, true,
                 Alignment.RIGHT_MIDDLE);
-        float asx = rx + colW - 52f;
-        float asy = ry - 9f;
-        vg.roundedRectangle(asx, asy, 36f, 18f, 9f, auto ? ACCENT : Theme.track());
-        vg.circle(asx + (auto ? 27f : 9f), asy + 9f, 6.2f, auto ? Theme.onAccent() : Theme.muted());
-        toolHits.add(new RectHit(asx - 4f, asy - 4f, 44f, 26f, "AUTORECONNECT"));
-        ry += 24f;
+        toolHits.add(new RectHit(swX - 6f, swY - 5f, swW + 12f, swH + 10f, "AUTORECONNECT"));
+        sy += 28f;
         WsaTheme.text(vg, "Quick accounts  ·  " + WsaBridge.keyName(LlwvmClient.ACCOUNT_SWITCH_KEY.get()),
-                rx + 16f, ry, MUTED, 215, 9.5f, false, Alignment.LEFT_MIDDLE);
-        ry += 22f;
+                rx + 16f, sy, MUTED, 210, 9.8f, false, Alignment.LEFT_MIDDLE);
+        sy += 24f;
         String crash = gg.llwvm.core.CrashGuard.recovered()
                 ? gg.llwvm.core.CrashGuard.recoveryMessage() : "Crash guard armed";
-        WsaTheme.text(vg, fitText(vg, crash, 9f, colW - 32f), rx + 16f, ry,
-                gg.llwvm.core.CrashGuard.recovered() ? DANGER : MUTED, 200, 9f, false,
+        WsaTheme.text(vg, GuiKit.fit(vg, crash, NVGFonts.INTER.getIdentifier(), 9.2f, colW - 32f),
+                rx + 16f, sy, gg.llwvm.core.CrashGuard.recovered() ? DANGER : MUTED, 200, 9.2f, false,
                 Alignment.LEFT_MIDDLE);
-        ry += 24f;
-        pillAction(vg, rx + 16f, ry, colW - 32f, 26f, "NOTIFICATION HISTORY",
+        pillAction(vg, rx + 16f, y + h - 42f, colW - 32f, 30f, "Notification history",
                 false, "OPEN_HISTORY", toolHits);
+    }
+
+    private static String GuiBridgeKeyName(int key) {
+        return WsaBridge.keyName(key).toUpperCase(Locale.ROOT);
     }
 
     private void renderTheme(NVGU vg) {
         themeHits.clear();
-        float x = 24f;
-        float y = 72f;
-        float w = 380f;
-        float h = Math.min(guiH - 96f, 470f);
-        panel(vg, x, y, w, h, 235);
-        WsaTheme.label(vg, "THEME", x + 16f, y + 12f, ACCENT, 220);
-        WsaTheme.text(vg, Theme.presetName().toUpperCase(Locale.ROOT), x + w - 16f, y + 21f,
-                MUTED, 215, 9f, true, Alignment.RIGHT_MIDDLE);
-        vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, LINE);
-        float cy = y + 50f;
+        boolean wide = contentW >= 620f;
+        float gap = 12f;
+        float leftW = wide ? Math.min(430f, contentW * 0.58f) : contentW;
+        float x = contentX;
+        float y = contentY;
+        float h = contentH;
+        GuiKit.card(vg, x, y, leftW, h, 14f, Theme.input(), 185, 185);
+        WsaTheme.label(vg, "THEME", x + 16f, y + 14f, ACCENT, 225);
+        WsaTheme.text(vg, Theme.presetName().toUpperCase(Locale.ROOT), x + leftW - 16f, y + 17f,
+                MUTED, 210, 8.8f, true, Alignment.RIGHT_MIDDLE);
+        GuiKit.hairline(vg, x + 14f, x + leftW - 14f, y + 38f, 155);
+        themeCardX = x;
+        themeCardY = y;
+        themeCardW = leftW;
+        themeCardH = h;
+        final float VIEW_TOP_OFF = 44f;
+        final float CONTENT_H = 380f;
+        float viewTop = y + VIEW_TOP_OFF;
+        float viewH = Math.max(24f, h - VIEW_TOP_OFF - 10f);
+        themeMaxScroll = Math.max(0f, CONTENT_H - viewH);
+        themeScroll = Math.clamp(themeScroll, 0f, themeMaxScroll);
+        final float[] cyv = { viewTop + 6f - themeScroll };
+        List<RectHit> rawThemeHits = new ArrayList<>();
+        vg.scissor(x + 2f, viewTop, leftW - 4f, viewH, () -> {
+            float cy = cyv[0];
+            WsaTheme.text(vg, "Surface", x + 16f, cy, TEXT, 230, 11.5f, false, Alignment.LEFT_MIDDLE);
+            boolean light = Theme.isLight();
+            float segW = 118f;
+            float segH = 30f;
+            float sx = x + leftW - 16f - segW;
+            float sy = cy - segH / 2f;
+            boolean segHover = contains(sx, sy, segW, segH, lastMouseX, lastMouseY);
+            vg.roundedRectangle(sx, sy, segW, segH, segH / 2f, Theme.input(segHover ? 235 : 190));
+            vg.roundedRectangleBorder(sx, sy, segW, segH, segH / 2f, 1f, Theme.line(190), Border.INSIDE);
+            float halfW = segW / 2f - 3f;
+            float activeX = sx + 3f + (light ? halfW + 0f : 0f);
+            vg.roundedRectangle(activeX, sy + 3f, halfW, segH - 6f, (segH - 6f) / 2f, Theme.rowHover(245));
+            WsaTheme.text(vg, "Dark", sx + segW * 0.25f, cy, light ? MUTED : TEXT, light ? 200 : 235,
+                    9.5f, !light, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "Light", sx + segW * 0.75f, cy, light ? TEXT : MUTED, light ? 235 : 200,
+                    9.5f, light, Alignment.CENTER_MIDDLE);
+            rawThemeHits.add(new RectHit(sx, sy, segW, segH, "MODE"));
+            cy += 32f;
+            GuiKit.hairline(vg, x + 14f, x + leftW - 14f, cy, 145);
+            cy += 12f;
 
-        WsaTheme.text(vg, "Surface", x + 16f, cy, TEXT, 225, 11f, false, Alignment.LEFT_MIDDLE);
-        boolean light = Theme.isLight();
-        float bw = 96f;
-        float bx = x + w - 16f - bw;
-        boolean lh = contains(bx, cy - 14f, bw, 28f, lastMouseX, lastMouseY);
-        vg.roundedRectangle(bx, cy - 14f, bw, 28f, 14f, lh ? Theme.rowHover() : Theme.row());
-        vg.roundedRectangleBorder(bx, cy - 14f, bw, 28f, 14f, 1f, LINE, Border.INSIDE);
-        WsaTheme.text(vg, light ? "LIGHT" : "DARK", bx + bw / 2f, cy, TEXT, 235, 9f, true,
-                Alignment.CENTER_MIDDLE);
-        themeHits.add(new RectHit(bx, cy - 14f, bw, 28f, "MODE"));
-        cy += 30f;
-        vg.line(x + 16f, cy, x + w - 16f, cy, 1f, LINE);
-        cy += 12f;
+            WsaTheme.label(vg, "ACCENT PRESETS", x + 16f, cy, MUTED, 205);
+            cy += 15f;
+            int col = 0;
+            float pw = (leftW - 44f) / 3f;
+            int presets = Theme.PRESETS.length;
+            for (Theme.Preset preset : Theme.PRESETS) {
+                int row = col / 3;
+                int c = col % 3;
+                float px = x + 16f + c * (pw + 6f);
+                float py = cy + row * 38f;
+                boolean selected = Theme.matchesPreset(preset.name());
+                boolean hover = contains(px, py, pw, 32f, lastMouseX, lastMouseY);
+                vg.roundedRectangle(px, py, pw, 32f, 10f,
+                        selected ? Theme.rowHover(240) : (hover ? Theme.row(185) : Theme.row(130)));
+                vg.roundedRectangleBorder(px, py, pw, 32f, 10f, 1f,
+                        selected ? Theme.accent(180) : (hover ? Theme.line(220) : Theme.line(145)), Border.INSIDE);
+                Color swatch = new Color(preset.rgb());
+                vg.circle(px + 14f, py + 16f, 5.2f, swatch);
+                vg.circleBorder(px + 14f, py + 16f, 5.2f, 1f, GuiKit.a(Color.WHITE, 45));
+                WsaTheme.text(vg, GuiKit.fit(vg, preset.name(), NVGFonts.INTER_MEDIUM.getIdentifier(), 9.4f,
+                                pw - 42f),
+                        px + 24f, py + 16f, selected || hover ? TEXT : MUTED, 230, 9.4f, selected,
+                        Alignment.LEFT_MIDDLE);
+                if (selected) {
+                    GuiKit.icon(vg, MaterialIcon.CHECK, px + pw - 13f, py + 16f, 11f, ACCENT, 235,
+                            Alignment.CENTER_MIDDLE);
+                }
+                rawThemeHits.add(new RectHit(px, py, pw, 32f, "PRESET:" + preset.name()));
+                col++;
+            }
+            cy += ((presets + 2) / 3) * 38f + 2f;
+            GuiKit.hairline(vg, x + 14f, x + leftW - 14f, cy, 145);
+            cy += 12f;
 
-        WsaTheme.label(vg, "ACCENT PRESETS", x + 16f, cy, MUTED, 205);
-        cy += 14f;
-        int col = 0;
-        for (Theme.Preset preset : Theme.PRESETS) {
-            float pw = (w - 38f) / 2f;
-            float px = x + 16f + (col % 2) * (pw + 6f);
-            float py = cy + (col / 2) * 34f;
-            boolean selected = Theme.matchesPreset(preset.name());
-            boolean hover = contains(px, py, pw, 28f, lastMouseX, lastMouseY);
-            vg.roundedRectangle(px, py, pw, 28f, 10f, selected ? Theme.rowHover() : Theme.row());
-            vg.roundedRectangleBorder(px, py, pw, 28f, 10f, 1f, selected ? ACCENT : LINE, Border.INSIDE);
-            java.awt.Color swatch = new java.awt.Color(preset.rgb());
-            vg.circle(px + 16f, py + 14f, 5f, swatch);
-            WsaTheme.text(vg, preset.name(), px + 28f, py + 14f, selected || hover ? TEXT : MUTED,
-                    230, 10f, selected, Alignment.LEFT_MIDDLE);
-            themeHits.add(new RectHit(px, py, pw, 28f, "PRESET:" + preset.name()));
-            col++;
+            WsaTheme.label(vg, "CUSTOM HEX OR THEME JSON", x + 16f, cy, MUTED, 205);
+            cy += 15f;
+            List<RectHit> fieldHits = new ArrayList<>();
+            cy = textField(vg, x + 16f, cy, leftW - 32f, 32f, themeInput,
+                    "#RRGGBB or paste theme JSON", themeInputFocused, "FOCUS", fieldHits);
+            rawThemeHits.addAll(fieldHits);
+            cy += 8f;
+            float half = (leftW - 38f) / 2f;
+            pillAction(vg, x + 16f, cy, half, 30f, "Apply", true, "APPLY", rawThemeHits);
+            pillAction(vg, x + 22f + half, cy, half, 30f, "Copy JSON", false, "COPY", rawThemeHits);
+            cy += 38f;
+            if (!themeFeedback.isEmpty()) {
+                WsaTheme.text(vg, GuiKit.fit(vg, themeFeedback, NVGFonts.INTER.getIdentifier(), 9.3f, leftW - 32f),
+                        x + 16f, cy, MUTED, 215, 9.3f, false, Alignment.LEFT_MIDDLE);
+            }
+            cy += 16f;
+            pillAction(vg, x + 16f, cy, leftW - 32f, 28f, "Reset to Brass Dark", false, "RESET", rawThemeHits);
+        });
+        for (RectHit r : rawThemeHits) {
+            float ny1 = Math.max(r.y(), viewTop + 1f);
+            float ny2 = Math.min(r.y() + r.h(), viewTop + viewH);
+            if (ny2 > ny1) themeHits.add(new RectHit(r.x(), ny1, r.w(), ny2 - ny1, r.id()));
         }
-        cy += ((Theme.PRESETS.length + 1) / 2) * 34f + 4f;
-        vg.line(x + 16f, cy, x + w - 16f, cy, 1f, LINE);
-        cy += 12f;
-
-        WsaTheme.label(vg, "CUSTOM HEX OR THEME JSON", x + 16f, cy, MUTED, 205);
-        cy += 14f;
-        cy = textField(vg, x + 16f, cy, w - 32f, 30f, themeInput,
-                "#RRGGBB or paste theme JSON", themeInputFocused, "FOCUS", themeHits);
-        cy += 8f;
-        float half = (w - 38f) / 2f;
-        pillAction(vg, x + 16f, cy, half, 28f, "APPLY", true, "APPLY", themeHits);
-        pillAction(vg, x + 22f + half, cy, half, 28f, "COPY JSON", false, "COPY", themeHits);
-        cy += 34f;
-        if (!themeFeedback.isEmpty()) {
-            WsaTheme.text(vg, fitText(vg, themeFeedback, 9.5f, w - 32f), x + 16f, cy, MUTED, 220,
-                    9.5f, false, Alignment.LEFT_MIDDLE);
+        if (themeMaxScroll > 0f) {
+            float trackY = viewTop + 2f;
+            float trackH = Math.max(16f, viewH - 4f);
+            float thumbH = Math.max(20f, trackH * viewH / (viewH + themeMaxScroll));
+            float thumbY = trackY + (trackH - thumbH) * (themeScroll / themeMaxScroll);
+            vg.roundedRectangle(x + leftW - 7f, trackY, 3f, trackH, 1.5f, Theme.line(140));
+            vg.roundedRectangle(x + leftW - 7f, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
         }
-        cy += 18f;
-        pillAction(vg, x + 16f, cy, w - 32f, 26f, "RESET TO BRASS DARK", false, "RESET", themeHits);
-    }
 
-    private static String fitText(NVGU vg, String text, float size, float maxWidth) {
-        return fitTail(vg, text == null ? "" : text, size, maxWidth);
-    }
-
-    private static String fitTail(NVGU vg, String text, float size, float maxWidth) {
-        if (text == null || text.isEmpty()) return "";
-        String font = wsa.llwvm.utils.nanovg.NVGFonts.INTER.getIdentifier();
-        if (vg.textWidth(text, font, size) <= maxWidth) return text;
-        String value = text;
-        while (value.length() > 1 && vg.textWidth("…" + value, font, size) > maxWidth)
-            value = value.substring(0, value.length() - 1);
-        return "…" + value;
+        if (wide) {
+            float rx = x + leftW + gap;
+            float rw = contentX + contentW - rx;
+            GuiKit.card(vg, rx, y, rw, h, 14f, Theme.input(), 170, 185);
+            WsaTheme.label(vg, "PREVIEW", rx + 16f, y + 14f, ACCENT, 225);
+            GuiKit.hairline(vg, rx + 14f, rx + rw - 14f, y + 38f, 155);
+            float px = rx + 16f;
+            float py = y + 52f;
+            float pwid = rw - 32f;
+            float ph = Math.max(60f, Math.min(h - 72f, 248f));
+            vg.roundedRectangle(px, py, pwid, ph, 12f, Theme.panel(255));
+            vg.roundedRectangleBorder(px, py, pwid, ph, 12f, 1f, Theme.line(210), Border.INSIDE);
+            WsaTheme.label(vg, "SAMPLE PANEL", px + 14f, py + 14f, MUTED, 195);
+            WsaTheme.text(vg, "Modern controls", px + 14f, py + 30f, Theme.text(), 240, 13f, true,
+                    Alignment.LEFT_TOP);
+            float rowY = py + 58f;
+            WsaTheme.text(vg, "Active toggle", px + 14f, rowY + 10f, Theme.text(), 230, 10.5f, false,
+                    Alignment.LEFT_MIDDLE);
+            GuiKit.pillTrack(vg, px + pwid - 52f, rowY, 38f, 20f, 1f, 245);
+            rowY += 32f;
+            WsaTheme.text(vg, "Accent button", px + 14f, rowY + 15f, Theme.onAccent(), 245, 9.5f, true,
+                    Alignment.LEFT_MIDDLE);
+            vg.roundedRectangle(px + pwid - 106f, rowY, 92f, 28f, 14f, Theme.accent());
+            WsaTheme.text(vg, "Action", px + pwid - 60f, rowY + 14f, Theme.onAccent(), 245, 9.5f, true,
+                    Alignment.CENTER_MIDDLE);
+            rowY += 40f;
+            vg.roundedRectangle(px + 14f, rowY, pwid - 28f, 5f, 2.5f, Theme.track());
+            vg.roundedRectangle(px + 14f, rowY, Math.max(5f, (pwid - 28f) * 0.62f), 5f, 2.5f, Theme.accent());
+            vg.circle(px + 14f + (pwid - 28f) * 0.62f, rowY + 2.5f, 5.2f, Theme.panel(255));
+            vg.circle(px + 14f + (pwid - 28f) * 0.62f, rowY + 2.5f, 3.4f, Theme.accent());
+            rowY += 26f;
+            WsaTheme.label(vg, "PALETTE", px + 14f, rowY, MUTED, 195);
+            rowY += 16f;
+            Color[] palette = {Theme.accent(), Theme.ok(), Theme.danger(), Theme.text(), Theme.muted()};
+            float sw = Math.min(44f, (pwid - 28f - 24f) / 5f);
+            for (int i = 0; i < palette.length; i++) {
+                float tx = px + 14f + i * (sw + 6f);
+                vg.roundedRectangle(tx, rowY, sw, 24f, 7f, GuiKit.a(palette[i], 255));
+                vg.roundedRectangleBorder(tx, rowY, sw, 24f, 7f, 1f, Theme.line(165), Border.INSIDE);
+            }
+            WsaTheme.text(vg, Theme.isLight() ? "Light surface" : "Dark surface",
+                    rx + 16f, py + ph + 18f, MUTED, 195, 9.5f, false, Alignment.LEFT_MIDDLE);
+        }
     }
 
     private void applyThemeInput() {
@@ -1177,6 +1956,57 @@ public final class ClickGui extends Screen {
         themeFeedback = "Enter 6-digit hex or theme JSON";
     }
 
+    private static boolean contains(RectHit r, float mx, float my) {
+        return contains(r.x(), r.y(), r.w(), r.h(), mx, my);
+    }
+
+    private static boolean contains(float x, float y, float w, float h, float mx, float my) {
+        return mx >= x && mx <= x + w && my >= y && my <= y + h;
+    }
+
+    private void applySettingsScrollbar(float my) {
+        if (settingsMaxScroll <= 0f || settingsTrackH <= settingsThumbH) return;
+        float range = settingsTrackH - settingsThumbH;
+        float thumbTop = Math.clamp(my - settingsScrollbarOffsetY,
+                settingsTrackY, settingsTrackY + range);
+        settingsScroll = (thumbTop - settingsTrackY) / range * settingsMaxScroll;
+    }
+
+    private void applyModuleScrollbar(float my) {
+        if (moduleMaxScroll <= 0f || moduleTrackH <= moduleThumbH) return;
+        float range = moduleTrackH - moduleThumbH;
+        float thumbTop = Math.clamp(my - moduleScrollbarOffsetY, moduleTrackY, moduleTrackY + range);
+        moduleScroll = (thumbTop - moduleTrackY) / range * moduleMaxScroll;
+    }
+
+    private void navigateFocus(int dir) {
+        List<Module> list = browserModules();
+        if (list.isEmpty()) return;
+        int idx = list.indexOf(focusModule);
+        int next;
+        if (idx < 0) next = dir > 0 ? 0 : list.size() - 1;
+        else next = (idx + dir + list.size()) % list.size();
+        Module m = list.get(next);
+        selectModule(m);
+        ensureFocusVisible(next);
+    }
+
+    private void ensureFocusVisible(int idx) {
+        if (idx < 0 || moduleViewH <= 0f) return;
+        float top = idx * BODY_ROW_H;
+        float sc = moduleScroll;
+        if (top < sc) sc = top;
+        else if (top + BODY_ROW_H > sc + moduleViewH) sc = top + BODY_ROW_H - moduleViewH;
+        moduleScroll = Math.clamp(sc, 0f, moduleMaxScroll);
+    }
+
+    private void openSettingsFor(Module m, ModuleCategory cat) {
+        if (m == null) return;
+        selectModule(m);
+        focusCategory = cat;
+        panelOpenedAt = System.currentTimeMillis();
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         float mx = NanoVGManager.toScaledMouseX(event.x());
@@ -1185,6 +2015,11 @@ public final class ClickGui extends Screen {
         lastMouseX = mx;
         lastMouseY = my;
 
+        if (closeHit != null && contains(closeHit, mx, my)) {
+            setSearchFocused(false);
+            closeRequested = true;
+            return true;
+        }
         for (int i = tabHits.size() - 1; i >= 0; i--) {
             RectHit r = tabHits.get(i);
             if (contains(r, mx, my)) {
@@ -1336,15 +2171,13 @@ public final class ClickGui extends Screen {
                 if (!contains(r, mx, my)) continue;
                 pendingHudSetting = r.id();
                 pendingHudY = my;
+                pendingRight = right;
                 return true;
             }
             return true;
         }
 
         // MODULES tab
-        setSearchFocused(mx >= (guiW - 280f) / 2f && mx <= (guiW + 280f) / 2f && my >= 16f && my <= 50f);
-        if (searchFocused) return true;
-
         if (colorSetting != null) {
             for (RectHit r : colorHits) {
                 if (contains(r, mx, my)) {
@@ -1358,6 +2191,23 @@ public final class ClickGui extends Screen {
             colorSetting = null;
         }
 
+        boolean overSearch = contains(searchX, searchY, searchW, searchH, mx, my);
+        if (overSearch) {
+            setSearchFocused(true);
+            return true;
+        }
+        if (searchFocused) setSearchFocused(false);
+
+        if (inspectorFavHit != null && contains(inspectorFavHit, mx, my) && settingsModule != null) {
+            toggleFavorite(settingsModule);
+            return true;
+        }
+        if (moduleSwitch != null
+                && contains(moduleSwitch.x(), moduleSwitch.y(), moduleSwitch.w(), moduleSwitch.h(), mx, my)) {
+            moduleSwitch.toggleModule().toggle();
+            Client.configManager.saveCurrentIfFilesExist();
+            return true;
+        }
         if (settingsModule != null && settingsMaxScroll > 0f && !right
                 && mx >= settingsPanelX + settingsPanelW - 12f
                 && mx <= settingsPanelX + settingsPanelW
@@ -1372,26 +2222,17 @@ public final class ClickGui extends Screen {
             }
             return true;
         }
-
-        if (moduleSwitch != null && mx >= moduleSwitch.x && mx <= moduleSwitch.x + moduleSwitch.w
-                && my >= moduleSwitch.y && my <= moduleSwitch.y + moduleSwitch.h) {
-            moduleSwitch.toggleModule().toggle();
-            Client.configManager.saveCurrentIfFilesExist();
-            return true;
-        }
         for (int i = controls.size() - 1; i >= 0; i--) {
             Control c = controls.get(i);
-            if (!contains(c.x, c.y, c.w, c.h, mx, my)) continue;
-            if (WsaBridge.isNumber(c.setting) && !right) {
-                // Sliders drag directly from the press point along the track.
-                draggingNumber = c.setting;
+            if (!contains(c.x(), c.y(), c.w(), c.h(), mx, my)) continue;
+            if (WsaBridge.isNumber(c.setting()) && !right) {
+                draggingNumber = c.setting();
                 draggingBarX = c.barX();
                 draggingBarW = Math.max(1f, c.barW());
-                WsaBridge.setByRatio(c.setting, (mx - c.barX()) / draggingBarW);
+                WsaBridge.setByRatio(c.setting(), (mx - c.barX()) / draggingBarW);
                 pendingControl = null;
                 return true;
             }
-            // Defer other clicks to mouseReleased: a vertical drag scrolls the panel instead.
             pendingControl = c;
             pendingX = mx;
             pendingY = my;
@@ -1406,138 +2247,61 @@ public final class ClickGui extends Screen {
             scrollStartValue = settingsScroll;
             return true;
         }
-        for (int ci = columnRects.size() - 1; ci >= 0; ci--) {
-            ColumnRect col = columnRects.get(ci);
-            if (mx < col.x || mx > col.x + COLUMN_W) continue;
-            float[] thumb = columnThumb.get(col.category());
-            float colMax = columnMaxScroll.getOrDefault(col.category(), 0f);
-            if (thumb != null && colMax > 0f && !right
-                    && mx >= col.x + COLUMN_W - 12f
-                    && my >= col.y() + HEADER_H && my <= col.y() + col.h()) {
-                draggingColumnScrollbar = col.category();
-                float trackY = thumb[1];
-                float trackH = thumb[3];
-                float thumbH = thumb[4];
-                float range = Math.max(1f, trackH - thumbH);
-                float thumbY = trackY + range
-                        * (columnScroll.getOrDefault(col.category(), 0f) / colMax);
-                columnScrollbarOffsetY = my >= thumbY && my <= thumbY + thumbH
-                        ? my - thumbY : thumbH / 2f;
-                float top = Math.clamp(my - columnScrollbarOffsetY, trackY, trackY + range);
-                columnScroll.put(col.category(), (top - trackY) / range * colMax);
-                return true;
-            }
-            if (my >= col.y && my < col.y + HEADER_H) {
-                activeDrag = new ColumnDrag(col.category, mx - col.x, my - col.y);
-                columnOrder.remove(col.category);
-                columnOrder.add(col.category);
-                return true;
-            }
-            int idx = (int) ((my - (col.y() + HEADER_H) + col.scroll()) / ROW_H);
-            if (idx >= 0) {
-                List<wsa.llwvm.hacks.Module> mods = visibleModules(col.category);
-                if (idx < mods.size()) {
-                    wsa.llwvm.hacks.Module m = mods.get(idx);
-                    focusCategory = col.category();
-                    focusModule = m;
-                    if (event.button() == Keys.MOUSE_BUTTON_MIDDLE) {
-                        toggleFavorite(m);
-                    } else if (right) {
-                        settingsModule = m;
-                        settingsScroll = 0f;
-                        capturingKey = null;
-                        editingText = null;
-                        colorSetting = null;
-                        panelAnchorX = col.x + COLUMN_W;
-                        panelAnchorY = col.y + HEADER_H + idx * ROW_H;
-                        panelOpenedAt = System.currentTimeMillis();
-                    } else {
-                        m.toggle();
-                        Client.configManager.saveCurrentIfFilesExist();
-                    }
-                } else settingsModule = null;
+
+        for (RectHit r : chipHits) {
+            if (!contains(r, mx, my)) continue;
+            if (r.id().startsWith("CAT:")) {
+                ModuleCategory cat = ModuleCategory.valueOf(r.id().substring(4));
+                filterCategory = cat;
+                focusCategory = cat;
+                search = "";
+                moduleScroll = 0f;
+                List<Module> mods = visibleModules(cat);
+                if (mods.isEmpty()) {
+                    settingsModule = null;
+                    focusModule = null;
+                } else {
+                    selectModule(mods.get(0));
+                }
             }
             return true;
         }
-        settingsModule = null;
-        return true;
-    }
 
-    private static void panel(NVGU vg, float x, float y, float w, float h, int alpha) {
-        vg.roundedRectangle(x, y, w, h, 4f, Theme.panel(alpha));
-        vg.roundedRectangleBorder(x, y, w, h, 4f, 1f,
-                Theme.line(Math.min(255, alpha + 15)),
-                Border.INSIDE);
-    }
-
-    private static void column(NVGU vg, float x, float y, float w, float h, int alpha) {
-        panel(vg, x, y, w, h, alpha);
-    }
-
-    private static boolean contains(RectHit r, float mx, float my) {
-        return contains(r.x(), r.y(), r.w(), r.h(), mx, my);
-    }
-
-    private static boolean contains(float x, float y, float w, float h, float mx, float my) {
-        return mx >= x && mx <= x + w && my >= y && my <= y + h;
-    }
-
-    private void applySettingsScrollbar(float my) {
-        if (settingsMaxScroll <= 0f || settingsTrackH <= settingsThumbH) return;
-        float range = settingsTrackH - settingsThumbH;
-        float thumbTop = Math.clamp(my - settingsScrollbarOffsetY,
-                settingsTrackY, settingsTrackY + range);
-        settingsScroll = (thumbTop - settingsTrackY) / range * settingsMaxScroll;
-    }
-
-
-    private void navigateFocus(int dir) {
-        List<wsa.llwvm.hacks.Module> list = visibleModules(focusCategory);
-        int idx = list.indexOf(focusModule);
-        if (idx < 0) idx = dir > 0 ? -1 : 0;
-        int next = idx + dir;
-        if (next < 0 || next >= list.size()) {
-            int ci = columnOrder.indexOf(focusCategory) + dir;
-            while (ci >= 0 && ci < columnOrder.size()) {
-                ModuleCategory cat = columnOrder.get(ci);
-                List<wsa.llwvm.hacks.Module> l = visibleModules(cat);
-                if (!l.isEmpty()) {
-                    focusCategory = cat;
-                    focusModule = dir > 0 ? l.get(0) : l.get(l.size() - 1);
-                    ensureFocusVisible();
-                    return;
-                }
-                ci += dir;
+        if (moduleMaxScroll > 0f && !right
+                && mx >= browserX + browserW - 12f && mx <= browserX + browserW
+                && my >= moduleViewY && my <= moduleViewY + moduleViewH) {
+            draggingModuleScrollbar = true;
+            if (my >= moduleThumbY && my <= moduleThumbY + moduleThumbH) {
+                moduleScrollbarOffsetY = my - moduleThumbY;
+            } else {
+                moduleScrollbarOffsetY = moduleThumbH / 2f;
+                applyModuleScrollbar(my);
             }
-            return;
+            return true;
         }
-        focusModule = list.get(next);
-        ensureFocusVisible();
-    }
 
-    private void ensureFocusVisible() {
-        List<wsa.llwvm.hacks.Module> list = visibleModules(focusCategory);
-        int idx = list.indexOf(focusModule);
-        if (idx < 0) return;
-        float colY = columnY.getOrDefault(focusCategory, 72f);
-        float viewH = Math.max(ROW_H, guiH - colY - HEADER_H - 22f);
-        float top = idx * ROW_H;
-        float sc = columnScroll.getOrDefault(focusCategory, 0f);
-        if (top < sc) sc = top;
-        else if (top + ROW_H > sc + viewH) sc = top + ROW_H - viewH;
-        columnScroll.put(focusCategory, sc);
-    }
-
-    private void openSettingsFor(wsa.llwvm.hacks.Module m, ModuleCategory cat) {
-        settingsModule = m;
-        settingsScroll = 0f;
-        capturingKey = null;
-        editingText = null;
-        colorSetting = null;
-        int idx = visibleModules(cat).indexOf(m);
-        panelAnchorX = columnX.getOrDefault(cat, 24f) + COLUMN_W;
-        panelAnchorY = columnY.getOrDefault(cat, 72f) + HEADER_H + Math.max(0, idx) * ROW_H;
-        panelOpenedAt = System.currentTimeMillis();
+        for (int i = 0; i < moduleHits.size(); i++) {
+            ModuleHit hit = moduleHits.get(i);
+            if (!contains(hit.x(), hit.y(), hit.w(), hit.h(), mx, my)) continue;
+            Module m = hit.module();
+            if (event.button() == Keys.MOUSE_BUTTON_MIDDLE) {
+                toggleFavorite(m);
+                return true;
+            }
+            if (contains(hit.toggleX(), hit.toggleY(), hit.toggleW(), hit.toggleH(), mx, my)) {
+                selectModule(m);
+                m.toggle();
+                Client.configManager.saveCurrentIfFilesExist();
+                return true;
+            }
+            if (contains(hit.favX(), hit.favY(), hit.favW(), hit.favH(), mx, my)) {
+                toggleFavorite(m);
+                return true;
+            }
+            selectModule(m);
+            return true;
+        }
+        return true;
     }
 
     @Override
@@ -1546,38 +2310,34 @@ public final class ClickGui extends Screen {
         float my = NanoVGManager.toScaledMouseY(mouseY);
         lastMouseX = mx;
         lastMouseY = my;
-        if (tab == Tab.MODULES && settingsModule != null
-                && mx >= settingsPanelX && mx <= settingsPanelX + settingsPanelW
-                && my >= settingsPanelY && my <= settingsPanelY + settingsPanelH) {
-            settingsScroll = Math.clamp(settingsScroll - (float) verticalAmount * 42f,
-                    0f, settingsMaxScroll);
-            return true;
-        }
-        if (tab == Tab.HUD
-                && mx >= hudPanelX && mx <= hudPanelX + hudPanelW
-                && my >= hudPanelY && my <= hudPanelY + hudPanelH) {
-            hudScroll = Math.clamp(hudScroll - (float) verticalAmount * 42f, 0f, hudMaxScroll);
-            return true;
-        }
-        if (tab == Tab.CONFIGS
-                && mx >= configPanelX && mx <= configPanelX + configPanelW
-                && my >= configPanelY && my <= configPanelY + configPanelH) {
-            configScroll = Math.clamp(configScroll - (float) verticalAmount * 42f,
-                    0f, configMaxScroll);
-            return true;
-        }
         if (tab == Tab.MODULES) {
-            for (int ci = columnRects.size() - 1; ci >= 0; ci--) {
-                ColumnRect col = columnRects.get(ci);
-                if (mx >= col.x() && mx <= col.x() + COLUMN_W
-                        && my >= col.y() && my <= col.y() + col.h()) {
-                    float max = columnMaxScroll.getOrDefault(col.category(), 0f);
-                    columnScroll.put(col.category(), Math.clamp(
-                            columnScroll.getOrDefault(col.category(), 0f)
-                                    - (float) verticalAmount * 42f, 0f, max));
-                    return true;
-                }
+            if (settingsModule != null
+                    && contains(settingsPanelX, settingsPanelY, settingsPanelW, settingsPanelH, mx, my)) {
+                settingsScroll = Math.clamp(settingsScroll - (float) verticalAmount * 44f,
+                        0f, settingsMaxScroll);
+                return true;
             }
+            if (contains(browserX, browserY, browserW, browserH, mx, my)) {
+                moduleScroll = Math.clamp(moduleScroll - (float) verticalAmount * BODY_ROW_H,
+                        0f, moduleMaxScroll);
+                return true;
+            }
+        }
+        if (tab == Tab.HUD && contains(hudPanelX, hudPanelY, hudPanelW, hudPanelH, mx, my)) {
+            hudScroll = Math.clamp(hudScroll - (float) verticalAmount * 44f, 0f, hudMaxScroll);
+            return true;
+        }
+        if (tab == Tab.CONFIGS && contains(configPanelX, configPanelY, configPanelW, configPanelH, mx, my)) {
+            configScroll = Math.clamp(configScroll - (float) verticalAmount * 42f, 0f, configMaxScroll);
+            return true;
+        }
+        if (tab == Tab.PROFILES && contains(profileListX, profileListY, profileListW, profileListH, mx, my)) {
+            profileScroll = Math.clamp(profileScroll - (float) verticalAmount * 42f, 0f, profileMaxScroll);
+            return true;
+        }
+        if (tab == Tab.THEME && contains(themeCardX, themeCardY, themeCardW, themeCardH, mx, my)) {
+            themeScroll = Math.clamp(themeScroll - (float) verticalAmount * 40f, 0f, themeMaxScroll);
+            return true;
         }
         return false;
     }
@@ -1618,6 +2378,10 @@ public final class ClickGui extends Screen {
             applySettingsScrollbar(my);
             return true;
         }
+        if (draggingModuleScrollbar) {
+            applyModuleScrollbar(my);
+            return true;
+        }
         if (scrollingPanel) {
             settingsScroll = Math.clamp(scrollStartValue - (my - scrollStartY), 0f, settingsMaxScroll);
             return true;
@@ -1626,30 +2390,17 @@ public final class ClickGui extends Screen {
             hudScroll = Math.clamp(hudScrollStartValue - (my - hudScrollStartY), 0f, hudMaxScroll);
             return true;
         }
-        if (draggingColumnScrollbar != null) {
-            float[] thumb = columnThumb.get(draggingColumnScrollbar);
-            float colMax = columnMaxScroll.getOrDefault(draggingColumnScrollbar, 0f);
-            if (thumb != null && colMax > 0f) {
-                float range = Math.max(1f, thumb[3] - thumb[4]);
-                float top = Math.clamp(my - columnScrollbarOffsetY, thumb[1], thumb[1] + range);
-                columnScroll.put(draggingColumnScrollbar, (top - thumb[1]) / range * colMax);
-            }
-            return true;
-        }
-        if (activeDrag != null) {
-            columnX.put(activeDrag.category, Math.max(8f, Math.min(guiW - COLUMN_W - 8f, mx - activeDrag.offsetX)));
-            columnY.put(activeDrag.category, Math.max(8f, Math.min(guiH - 40f, my - activeDrag.offsetY)));
-            return true;
-        }
         return false;
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (pendingHudSetting != null) {
-            Setting<?> s = Hud.uiSettings().stream().filter(x -> x.name.equals(pendingHudSetting)).findFirst().orElse(null);
+            Setting<?> s = Hud.uiSettings().stream().filter(x -> x.name.equals(pendingHudSetting))
+                    .findFirst().orElse(null);
             if (s instanceof Setting.Bool b) b.toggle();
-            else if (s instanceof Setting.Number n && !pendingRight) n.setClamped(Math.min(n.max, n.get() + n.step));
+            else if (s instanceof Setting.Number n && !pendingRight)
+                n.setClamped(Math.min(n.max, n.get() + n.step));
             else if (s instanceof Setting.Number n && pendingRight) n.reset();
             pendingHudSetting = null;
             ConfigManager.save();
@@ -1657,19 +2408,20 @@ public final class ClickGui extends Screen {
         if (pendingControl != null) {
             Control c = pendingControl;
             pendingControl = null;
-            if (WsaBridge.isKey(c.setting)) capturingKey = c.setting;
-            else if (WsaBridge.isText(c.setting)) {
-                editingText = c.setting;
-                textBuffer = String.valueOf(c.setting.get());
+            SettingValue<?> setting = c.setting();
+            if (WsaBridge.isKey(setting)) capturingKey = setting;
+            else if (WsaBridge.isText(setting)) {
+                editingText = setting;
+                textBuffer = String.valueOf(setting.get());
                 if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
-            } else if (WsaBridge.isColor(c.setting)) colorSetting = c.setting;
+            } else if (WsaBridge.isColor(setting)) colorSetting = setting;
             else {
-                if (WsaBridge.isNumber(c.setting)) {
-                    if (pendingRight) WsaBridge.click(c.setting, true);
-                    else WsaBridge.setByRatio(c.setting,
+                if (WsaBridge.isNumber(setting)) {
+                    if (pendingRight) WsaBridge.click(setting, true);
+                    else WsaBridge.setByRatio(setting,
                             (pendingX - c.barX()) / Math.max(1f, c.barW()));
                 } else {
-                    WsaBridge.click(c.setting, pendingRight);
+                    WsaBridge.click(setting, pendingRight);
                 }
                 Client.configManager.saveCurrentIfFilesExist();
             }
@@ -1678,15 +2430,9 @@ public final class ClickGui extends Screen {
         draggingColor = null;
         draggingNumber = null;
         draggingSettingsScrollbar = false;
+        draggingModuleScrollbar = false;
         scrollingPanel = false;
         scrollingHud = false;
-        draggingColumnScrollbar = null;
-        if (activeDrag != null) {
-            COL_X.get(activeDrag.category()).setClamped(columnX.getOrDefault(activeDrag.category(), 24f));
-            COL_Y.get(activeDrag.category()).setClamped(columnY.getOrDefault(activeDrag.category(), 72f));
-            ConfigManager.save();
-        }
-        activeDrag = null;
         return false;
     }
 
@@ -1706,7 +2452,7 @@ public final class ClickGui extends Screen {
                 if (clip != null) {
                     clip = clip.replaceAll("[\\r\\n]+", " ").trim();
                     if (profileFocus == 1) profilePattern = (profilePattern + clip);
-                    else profileConfig = (profileConfig + clip);
+                    else profileConfig = profileConfig + clip;
                 }
             }
             return true;
@@ -1742,6 +2488,10 @@ public final class ClickGui extends Screen {
                 Client.configManager.saveCurrentIfFilesExist();
             } else if (event.key() == InputConstants.KEY_BACKSPACE && !textBuffer.isEmpty()) {
                 textBuffer = textBuffer.substring(0, textBuffer.length() - 1);
+            } else if (event.key() == InputConstants.KEY_V
+                    && (event.modifiers() & InputConstants.MOD_CONTROL) != 0 && minecraft != null) {
+                String clip = minecraft.keyboardHandler.getClipboard();
+                if (clip != null) textBuffer += clip.replaceAll("[\\r\\n]+", " ").trim();
             }
             return true;
         }
@@ -1760,6 +2510,10 @@ public final class ClickGui extends Screen {
         }
         if (tab == Tab.MODULES && !searchFocused) {
             int k = event.key();
+            if (k == InputConstants.KEY_F && (event.modifiers() & InputConstants.MOD_CONTROL) != 0) {
+                setSearchFocused(true);
+                return true;
+            }
             if (k == InputConstants.KEY_UP) { navigateFocus(-1); return true; }
             if (k == InputConstants.KEY_DOWN) { navigateFocus(1); return true; }
             if ((k == InputConstants.KEY_RETURN || k == InputConstants.KEY_NUMPADENTER) && focusModule != null) {
@@ -1772,9 +2526,32 @@ public final class ClickGui extends Screen {
                 return true;
             }
         }
-        if (searchFocused && event.key() == InputConstants.KEY_BACKSPACE && !search.isEmpty()) {
-            search = search.substring(0, search.length() - 1);
-            return true;
+        if (searchFocused) {
+            if (event.key() == InputConstants.KEY_BACKSPACE && !search.isEmpty()) {
+                search = search.substring(0, search.length() - 1);
+                moduleScroll = 0f;
+                return true;
+            }
+            if (event.key() == InputConstants.KEY_V
+                    && (event.modifiers() & InputConstants.MOD_CONTROL) != 0 && minecraft != null) {
+                String clip = minecraft.keyboardHandler.getClipboard();
+                if (clip != null) search += clip.replaceAll("[\\r\\n]+", " ").trim();
+                return true;
+            }
+            if (event.key() == InputConstants.KEY_DOWN || event.key() == InputConstants.KEY_UP) {
+                navigateFocus(event.key() == InputConstants.KEY_DOWN ? 1 : -1);
+                return true;
+            }
+            if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
+                List<Module> list = browserModules();
+                if (!list.isEmpty()) {
+                    Module m = list.contains(focusModule) ? focusModule : list.get(0);
+                    selectModule(m);
+                    m.toggle();
+                    Client.configManager.saveCurrentIfFilesExist();
+                }
+                return true;
+            }
         }
         if (event.key() == InputConstants.KEY_ESCAPE) {
             // Defer closing to tick(): closing here lets vanilla open the pause menu.
@@ -1798,7 +2575,7 @@ public final class ClickGui extends Screen {
             themeInput += new String(Character.toChars(c));
             return true;
         }
-        if (editingText != null && c >= 32 && c != 127 && textBuffer.length() < 64) {
+        if (editingText != null && c >= 32 && c != 127 && textBuffer.length() < 128) {
             textBuffer += (char) c;
             return true;
         }
@@ -1806,8 +2583,9 @@ public final class ClickGui extends Screen {
             configName += (char) c;
             return true;
         }
-        if (searchFocused && c >= 32 && c != 127 && search.length() < 24) {
+        if (searchFocused && c >= 32 && c != 127 && search.length() < 32) {
             search += (char) c;
+            moduleScroll = 0f;
             return true;
         }
         return false;

@@ -18,17 +18,33 @@ import net.minecraft.network.chat.Component;
 import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
 import org.nvgu.util.Border;
+import wsa.llwvm.utils.nanovg.MaterialIcon;
 import wsa.llwvm.utils.nanovg.NVGFonts;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.WsaTheme;
 
 /** Fast account switcher overlay; bound to the account switcher key. */
 public final class QuickAccountScreen extends Screen {
+    private static final float WIDTH = 420f;
+    private static final float ROW_H = 48f;
+    private static final float ROW_STEP = 52f;
+    private static final float HEADER_H = 56f;
+    private static final float FOOTER_H = 34f;
+    private static final float MAX_ROWS = 8f;
+
     private List<LlwvmAccounts.Account> accounts = List.of();
     private int selected;
     private float guiW;
     private float guiH;
     private final long openedAt = System.currentTimeMillis();
+
+    private float panelX;
+    private float panelY;
+    private float panelW;
+    private float panelH;
+    private float listTop;
+    private float listViewH;
+    private int firstVisible;
 
     public QuickAccountScreen() {
         super(Component.literal("Quick Accounts"));
@@ -71,75 +87,155 @@ public final class QuickAccountScreen extends Screen {
         }
     }
 
+    private void computeLayout() {
+        panelW = Math.min(WIDTH, Math.max(280f, guiW - 32f));
+        float rows = accounts.isEmpty() ? 1f : Math.min(accounts.size(), MAX_ROWS);
+        listViewH = Math.min(accounts.size(), MAX_ROWS) * ROW_STEP;
+        float listArea = accounts.isEmpty() ? 74f : listViewH + 6f;
+        panelH = HEADER_H + listArea + FOOTER_H + 12f;
+        float appear = WsaTheme.easeOutCubic((System.currentTimeMillis() - openedAt) / 140f);
+        panelX = (guiW - panelW) / 2f;
+        panelY = Math.max(20f, guiH * 0.28f - panelH / 2f) + (1f - appear) * 8f;
+        panelY = Math.min(panelY, Math.max(12f, guiH - panelH - 12f));
+        listTop = panelY + HEADER_H + 4f;
+    }
+
     private void render(NVGU vg) {
         if (accounts.isEmpty()) refresh();
-        Theme.backdrop(vg, guiW, guiH, 12f, 120);
-        float appear = WsaTheme.easeOutCubic((System.currentTimeMillis() - openedAt) / 140f);
+        computeLayout();
+        Color accent = Theme.accent();
+        Color text = Theme.text();
+        Color muted = Theme.muted();
+        Color ok = Theme.ok();
+        Color danger = Theme.danger();
+        Theme.backdrop(vg, guiW, guiH, 12f, 124);
 
-        float width = 380f;
-        float rowH = 34f;
-        float headerH = 36f;
-        float maxRows = 9f;
-        float listH = Math.min(accounts.size(), maxRows) * rowH + 8f;
-        float height = headerH + Math.max(rowH, listH) + 10f;
-        float x = (guiW - width) / 2f;
-        float y = Math.max(30f, guiH * 0.28f - height / 2f) + (1f - appear) * 8f;
+        GuiKit.panel(vg, panelX, panelY, panelW, panelH, 16f, 246);
 
-        vg.roundedRectangle(x, y, width, height, 14f, Theme.panel(240));
-        vg.roundedRectangleBorder(x, y, width, height, 14f, 1f, Theme.line(230), Border.INSIDE);
-        WsaTheme.label(vg, "QUICK ACCOUNTS", x + 16f, y + 13f, Theme.accent(), 225);
-        WsaTheme.text(vg, "Enter to switch · Esc to close", x + width - 16f, y + 18f,
-                Theme.muted(), 190, 9f, false, Alignment.RIGHT_MIDDLE);
-        vg.line(x + 1f, y + headerH, x + width - 1f, y + headerH, 1f, Theme.line(180));
+        // Header
+        GuiKit.icon(vg, MaterialIcon.PERSON, panelX + 28f, panelY + 29f, 17f, accent, 235,
+                Alignment.CENTER_MIDDLE);
+        WsaTheme.text(vg, "Quick Accounts", panelX + 46f, panelY + 22f, text, 242, 13.5f, true,
+                Alignment.LEFT_TOP);
+        WsaTheme.text(vg, "Switch profile instantly", panelX + 46f, panelY + 37f, muted, 185, 9.2f,
+                false, Alignment.LEFT_TOP);
+        String countLabel = accounts.size() + (accounts.size() == 1 ? " account" : " accounts");
+        float countW = Math.max(62f, vg.textWidth(countLabel, NVGFonts.INTER_MEDIUM.getIdentifier(), 8.8f) + 20f);
+        float countX = panelX + panelW - 14f - countW;
+        vg.roundedRectangle(countX, panelY + 19f, countW, 20f, 10f, Theme.input(170));
+        vg.roundedRectangleBorder(countX, panelY + 19f, countW, 20f, 10f, 1f, Theme.line(160), Border.INSIDE);
+        WsaTheme.text(vg, countLabel, countX + countW / 2f, panelY + 29f, muted, 215, 8.8f, true,
+                Alignment.CENTER_MIDDLE);
+        GuiKit.hairline(vg, panelX + 12f, panelX + panelW - 12f, panelY + HEADER_H - 4f, 145);
 
         if (accounts.isEmpty()) {
-            WsaTheme.text(vg, "No saved accounts", x + width / 2f, y + headerH + 22f,
-                    Theme.muted(), 210, 12f, false, Alignment.CENTER_MIDDLE);
-            return;
+            GuiKit.icon(vg, MaterialIcon.PERSON, panelX + panelW / 2f, listTop + 24f, 22f, muted, 85,
+                    Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "No saved accounts", panelX + panelW / 2f, listTop + 48f, muted, 205,
+                    11f, true, Alignment.CENTER_MIDDLE);
+        } else {
+            firstVisible = Math.max(0, selected - (int) MAX_ROWS + 1);
+            firstVisible = Math.min(firstVisible, Math.max(0, accounts.size() - (int) MAX_ROWS));
+            float trackW = 3f;
+            boolean scrollable = accounts.size() > (int) MAX_ROWS;
+            vg.scissor(panelX + 2f, listTop, panelW - 8f, listViewH, () -> {
+                int lastVisible = Math.min(accounts.size(), firstVisible + (int) MAX_ROWS);
+                for (int i = firstVisible; i < lastVisible; i++) {
+                    float rowY = listTop + 2f + (i - firstVisible) * ROW_STEP;
+                    LlwvmAccounts.Account account = accounts.get(i);
+                    boolean active = LlwvmAccounts.isActive(account);
+                    boolean isSelected = i == selected;
+                    float rx = panelX + 8f;
+                    float rw = panelW - 16f - (scrollable ? 4f : 0f);
+                    if (isSelected) {
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.rowHover(242));
+                        vg.roundedRectangleBorder(rx, rowY, rw, ROW_H, 11f, 1f, Theme.accent(145),
+                                Border.INSIDE);
+                        vg.roundedRectangle(rx, rowY + 13f, 3f, ROW_H - 26f, 1.5f, accent);
+                    } else if (active) {
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.rowHover(190));
+                    }
+                    GuiKit.avatar(vg, rx + 26f, rowY + ROW_H / 2f, 14f, account.name, active);
+                    String shownName = GuiKit.fit(vg, account.name,
+                            NVGFonts.INTER_SEMIBOLD.getIdentifier(), 11.8f, rw - 164f);
+                    WsaTheme.text(vg, shownName, rx + 48f, rowY + 18f,
+                            active || isSelected ? text : Theme.text(228),
+                            active || isSelected ? 242 : 218, 11.8f, active || isSelected,
+                            Alignment.LEFT_MIDDLE);
+
+                    String proxyId = LlwvmAccounts.proxyIdOf(account);
+                    ProxyEntry proxy = proxyId == null ? null : LlwvmProxies.find(proxyId);
+                    String sub;
+                    Color subColor;
+                    if (proxy != null) {
+                        sub = proxy.type + "  ·  " + proxy.label();
+                        subColor = Theme.accent();
+                    } else if (proxyId != null) {
+                        sub = "Proxy binding missing";
+                        subColor = danger;
+                    } else if (account.expired()) {
+                        sub = account.renewable() ? "Expired token · renewable" : "Expired token";
+                        subColor = danger;
+                    } else if (account.microsoft) {
+                        sub = "Microsoft account";
+                        subColor = muted;
+                    } else {
+                        sub = "Offline account";
+                        subColor = muted;
+                    }
+                    WsaTheme.text(vg, GuiKit.fit(vg, sub, NVGFonts.INTER.getIdentifier(), 9.2f, rw - 164f),
+                            rx + 48f, rowY + 33f, subColor, 205, 9.2f, false, Alignment.LEFT_MIDDLE);
+
+                    String tag;
+                    Color tagColor;
+                    if (active) {
+                        tag = "ACTIVE";
+                        tagColor = ok;
+                    } else if (account.expired() && !account.renewable()) {
+                        tag = "EXPIRED";
+                        tagColor = danger;
+                    } else if (account.microsoft) {
+                        tag = "MICROSOFT";
+                        tagColor = muted;
+                    } else {
+                        tag = "OFFLINE";
+                        tagColor = muted;
+                    }
+                    float tagW = Math.max(52f, vg.textWidth(tag, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8.2f) + 18f);
+                    float tagX = rx + rw - 10f - tagW;
+                    float tagY = rowY + (ROW_H - 20f) / 2f;
+                    vg.roundedRectangle(tagX, tagY, tagW, 20f, 10f, GuiKit.a(tagColor, 30));
+                    vg.roundedRectangleBorder(tagX, tagY, tagW, 20f, 10f, 1f, GuiKit.a(tagColor, 125), Border.INSIDE);
+                    WsaTheme.text(vg, tag, tagX + tagW / 2f, tagY + 10f, tagColor, 230, 8.2f, true,
+                            Alignment.CENTER_MIDDLE);
+                }
+            });
+            if (scrollable) {
+                float trackY = listTop + 4f;
+                float trackH = Math.max(24f, listViewH - 12f);
+                float thumbH = Math.max(22f, trackH * MAX_ROWS / accounts.size());
+                float maxFirst = Math.max(1, accounts.size() - (int) MAX_ROWS);
+                float thumbY = trackY + (trackH - thumbH) * (firstVisible / (float) maxFirst);
+                vg.roundedRectangle(panelX + panelW - 9f, trackY, trackW, trackH, 1.5f, Theme.line(150));
+                vg.roundedRectangle(panelX + panelW - 9f, thumbY, trackW, thumbH, 1.5f, Theme.muted(165));
+            }
         }
 
-        float rowY = y + headerH + 4f;
-        int start = Math.max(0, selected - (int) maxRows + 1);
-        int end = Math.min(accounts.size(), start + (int) maxRows);
-        for (int i = start; i < end; i++) {
-            LlwvmAccounts.Account account = accounts.get(i);
-            boolean active = LlwvmAccounts.isActive(account);
-            boolean hovered = i == selected;
-            float ry = rowY + (i - start) * rowH;
-            if (hovered) {
-                vg.roundedRectangle(x + 6f, ry, width - 12f, rowH - 4f, 9f, Theme.rowHover());
-                vg.roundedRectangleBorder(x + 6f, ry, width - 12f, rowH - 4f, 9f, 1f,
-                        Theme.accent(140), Border.INSIDE);
-            }
-            Color dot = active ? Theme.ok() : account.expired() ? Theme.danger() : Theme.dim();
-            vg.circle(x + 20f, ry + (rowH - 4f) / 2f, 3.2f, dot);
-            WsaTheme.text(vg, account.name, x + 32f, ry + (rowH - 4f) / 2f,
-                    active ? Theme.text() : hovered ? Theme.text(240) : Theme.muted(225),
-                    235, 12f, active || hovered, Alignment.LEFT_MIDDLE);
-
-            String badge = "";
-            Color badgeColor = Theme.muted();
-            String proxyId = LlwvmAccounts.proxyIdOf(account);
-            if (proxyId != null) {
-                ProxyEntry proxy = LlwvmProxies.find(proxyId);
-                badge = proxy != null ? proxy.type + " " + proxy.label() : "proxy missing";
-                badgeColor = proxy != null ? Theme.accent() : Theme.danger();
-            } else if (account.expired()) {
-                badge = "EXPIRED";
-                badgeColor = Theme.danger();
-            } else if (account.microsoft) {
-                badge = "MICROSOFT";
-                badgeColor = Theme.muted();
-            } else {
-                badge = "OFFLINE";
-                badgeColor = Theme.muted();
-            }
-            String tag = active ? "ACTIVE" + (badge.isEmpty() ? "" : " · " + badge) : badge;
-            if (!tag.isEmpty()) {
-                WsaTheme.text(vg, tag, x + width - 16f, ry + (rowH - 4f) / 2f,
-                        active ? Theme.ok() : badgeColor, 210, 8.5f, true, Alignment.RIGHT_MIDDLE);
-            }
-        }
+        // Footer
+        float fy = panelY + panelH - FOOTER_H + 6f;
+        GuiKit.hairline(vg, panelX + 12f, panelX + panelW - 12f, fy, 130);
+        float fmid = fy + 16f;
+        float fx = panelX + 16f;
+        WsaTheme.text(vg, "↑↓", fx, fmid, text, 215, 8.8f, true, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, "Navigate", fx + 18f, fmid, muted, 190, 8.8f, false, Alignment.LEFT_MIDDLE);
+        fx += 72f;
+        WsaTheme.text(vg, "Enter", fx, fmid, text, 215, 8.8f, true, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, "Switch", fx + 33f, fmid, muted, 190, 8.8f, false, Alignment.LEFT_MIDDLE);
+        fx += 80f;
+        WsaTheme.text(vg, "Esc", fx, fmid, text, 215, 8.8f, true, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, "Close", fx + 25f, fmid, muted, 190, 8.8f, false, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, "Alt Manager", panelX + panelW - 16f, fmid, muted, 150, 8.5f, false,
+                Alignment.RIGHT_MIDDLE);
     }
 
     private void switchTo(int index) {
@@ -173,25 +269,28 @@ public final class QuickAccountScreen extends Screen {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (accounts.isEmpty() || verticalAmount == 0) return false;
+        int step = verticalAmount > 0 ? -1 : 1;
+        selected = Math.clamp(selected + step, 0, accounts.size() - 1);
+        return true;
+    }
+
+    @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         float mx = NanoVGManager.toScaledMouseX(event.x());
         float my = NanoVGManager.toScaledMouseY(event.y());
-        float width = 380f;
-        float rowH = 34f;
-        float headerH = 36f;
-        float maxRows = 9f;
-        float listH = Math.min(accounts.size(), maxRows) * rowH + 8f;
-        float height = headerH + Math.max(rowH, listH) + 10f;
-        float x = (guiW - width) / 2f;
-        float y = Math.max(30f, guiH * 0.28f - height / 2f);
-        if (mx < x || mx > x + width || my < y || my > y + height) {
+        computeLayout();
+        if (mx < panelX || mx > panelX + panelW || my < panelY || my > panelY + panelH) {
             LlwvmClient.clientGuiClose(this);
             return true;
         }
-        int start = Math.max(0, selected - (int) maxRows + 1);
-        int row = (int) ((my - (y + headerH + 4f)) / rowH);
-        if (my >= y + headerH + 4f && row >= 0 && start + row < accounts.size()) {
-            switchTo(start + row);
+        if (my >= listTop && my <= listTop + listViewH && !accounts.isEmpty()) {
+            int row = (int) ((my - (listTop + 2f)) / ROW_STEP);
+            int idx = firstVisible + row;
+            if (row >= 0 && row < (int) MAX_ROWS && idx >= 0 && idx < accounts.size()) {
+                switchTo(idx);
+            }
         }
         return true;
     }
