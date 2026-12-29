@@ -138,6 +138,40 @@ public final class WsaTheme {
       return 1f - (1f - c) * (1f - c) * (1f - c) * (1f - c);
    }
 
+   /** Material 3 standard / emphasized easing: cubic-bezier(0.2, 0, 0, 1). */
+   public static float easeEmphasized(float t) {
+      return cubicBezier(0.2f, 0f, 0f, 1f, t);
+   }
+
+   /** Material 3 emphasized decelerate: cubic-bezier(0.05, 0.7, 0.1, 1). */
+   public static float easeEmphasizedDecelerate(float t) {
+      return cubicBezier(0.05f, 0.7f, 0.1f, 1f, t);
+   }
+
+   /** Material 3 emphasized accelerate: cubic-bezier(0.3, 0, 0.8, 0.15). */
+   public static float easeEmphasizedAccelerate(float t) {
+      return cubicBezier(0.3f, 0f, 0.8f, 0.15f, t);
+   }
+
+   private static float cubicBezier(float x1, float y1, float x2, float y2, float t) {
+      float x = Math.clamp(t, 0f, 1f);
+      if (x <= 0f) return 0f;
+      if (x >= 1f) return 1f;
+      float lo = 0f;
+      float hi = 1f;
+      for (int i = 0; i < 12; i++) {
+         float mid = (lo + hi) * 0.5f;
+         if (bezierAxis(mid, x1, x2) < x) lo = mid;
+         else hi = mid;
+      }
+      return bezierAxis((lo + hi) * 0.5f, y1, y2);
+   }
+
+   private static float bezierAxis(float u, float p1, float p2) {
+      float inv = 1f - u;
+      return 3f * inv * inv * u * p1 + 3f * inv * u * u * p2 + u * u * u;
+   }
+
    public static float lerp(float from, float to, float t) {
       return from + (to - from) * Math.clamp(t, 0f, 1f);
    }

@@ -446,7 +446,8 @@ public final class Hud {
             long remain = t.expiresAt() - now;
             float fade = Math.clamp(remain / 600f, 0f, 1f);
             long age = 2600L - remain;
-            float slide = age < 160L ? (1f - age / 160f) * 18f : 0f;
+            float enter = Math.clamp(WsaTheme.easeEmphasizedDecelerate(age / 220f), 0f, 1f);
+            float slide = (1f - enter) * 18f;
             String sub = t.sub() == null ? "" : t.sub();
             float titleW = vg.textWidth(t.title(), NVGFonts.INTER_MEDIUM.getIdentifier(), 11f);
             float subW = sub.isEmpty() ? 0f : vg.textWidth(sub, NVGFonts.INTER_MEDIUM.getIdentifier(), 11f) + 6f;
@@ -454,7 +455,7 @@ public final class Hud {
             float bh = 28f;
             float x = screenW - bw - 12f + slide;
             float ty = y - bh;
-            int alpha = (int) (215 * fade);
+            int alpha = Math.round(215f * fade * enter);
             glassPanel(vg, x, ty, bw, bh, 12f, alpha);
             vg.roundedRectangle(x + 10f, ty + bh / 2f - 3f, 6f, 6f, 3f,
                     t.ok() ? Theme.ok(alpha) : Theme.danger(alpha));

@@ -99,6 +99,7 @@ public final class ProxyManagerScreen extends Screen {
    private volatile boolean fetching;
    private final AtomicInteger importGeneration = new AtomicInteger();
    private boolean fileBrowserOpen;
+   private long fileBrowserOpenedAt;
    private Path browserDir;
    private List<Path> browserEntries = new ArrayList<>();
    private float browserScroll;
@@ -189,11 +190,12 @@ public final class ProxyManagerScreen extends Screen {
 
       long nowMs = System.currentTimeMillis();
       float elapsed = nowMs - openedAt;
+      float rootT = Math.clamp(WsaTheme.easeEmphasizedDecelerate(elapsed / 260f), 0f, 1f);
 
-      Theme.backdrop(vg, guiW, guiH, 14f, 128);
+      Theme.backdrop(vg, guiW, guiH, 14f, Math.round(128f * rootT));
 
       float pad = 24f;
-      float headerT = WsaTheme.easeOutCubic(elapsed / 190f);
+      float headerT = WsaTheme.easeEmphasizedDecelerate(elapsed / 280f);
       renderHeader(vg, pad, 20f - (1f - headerT) * 12f, guiW - pad * 2f, 44f, headerT, nowMs);
       renderTabs(vg, pad, 70f, guiW - pad * 2f, 30f, headerT);
 
@@ -203,8 +205,8 @@ public final class ProxyManagerScreen extends Screen {
       float rightX = pad + leftW + 16f;
       float rightW = Math.max(220f, guiW - rightX - pad);
 
-      float leftT = WsaTheme.easeOutCubic((elapsed - 35f) / 230f);
-      float rightT = WsaTheme.easeOutCubic((elapsed - 70f) / 230f);
+      float leftT = WsaTheme.easeEmphasizedDecelerate((elapsed - 40f) / 300f);
+      float rightT = WsaTheme.easeEmphasizedDecelerate((elapsed - 85f) / 300f);
       switch (view) {
          case LIST -> {
             renderProxyList(vg, pad - (1f - leftT) * 18f, colY, leftW, colH, leftT, nowMs);
@@ -264,7 +266,8 @@ public final class ProxyManagerScreen extends Screen {
                WsaTheme.text(vg, label, px + 12f, py + 13f, auto ? TEXT : MUTED, 235, 8.5f, true,
                      Alignment.LEFT_MIDDLE);
                float tx = px + pillW - 10f - toggleW;
-               GuiKit.pillTrack(vg, tx, py + 4f, toggleW, 18f, auto ? 1f : 0f, 255);
+               float autoT = animStable(i == 0 ? "tab:auto" : "tab:fallback", auto ? 1f : 0f, 18f);
+               GuiKit.pillTrack(vg, tx, py + 4f, toggleW, 18f, autoT, 255);
                boolean isAuto = i == 0;
                targets.add(new ClickTarget(px, py, pillW, 24f, () -> {
                   if (isAuto) LlwvmProxies.setAutoSelect(!LlwvmProxies.isAutoSelect());
@@ -641,6 +644,7 @@ public final class ProxyManagerScreen extends Screen {
             start = Path.of(".").toAbsolutePath();
       }
       fileBrowserOpen = true;
+      fileBrowserOpenedAt = System.currentTimeMillis();
       browserScroll = 0f;
       browserMaxScroll = 0f;
       loadBrowserDir(start);
@@ -723,11 +727,17 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private void renderFileBrowser(NVGU vg) {
-      Theme.backdrop(vg, guiW, guiH, 12f, 170);
+      float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+            (System.currentTimeMillis() - fileBrowserOpenedAt) / 240f), 0f, 1f);
+      Theme.backdrop(vg, guiW, guiH, 12f, Math.round(170f * t));
       float mw = Math.min(guiW - 40f, 720f);
       float mh = Math.min(guiH - 48f, 520f);
       float mx = (guiW - mw) * 0.5f;
-      float my = (guiH - mh) * 0.5f;
+      float my = (guiH - mh) * 0.5f + (1f - t) * 14f;
+      vg.globalAlpha(t, () -> renderFileBrowserBody(vg, mx, my, mw, mh));
+   }
+
+   private void renderFileBrowserBody(NVGU vg, float mx, float my, float mw, float mh) {
       panelBox(vg, mx, my, mw, mh, 248);
       WsaTheme.label(vg, "IMPORT FROM FILE", mx + 18f, my + 14f, ACCENT, 235);
       iconButton(vg, "browser:close", mx + mw - 34f, my + 8f, 24f, 24f, 9f, MaterialIcon.CLOSE,
@@ -804,8 +814,8 @@ public final class ProxyManagerScreen extends Screen {
          float trackH = lh - 4f;
          float thumbH = Math.max(26f, trackH * (lh / Math.max(lh, lh + browserMaxScroll)));
          float thumbY = trackY + (browserScroll / browserMaxScroll) * (trackH - thumbH);
-         vg.roundedRectangle(trackX, trackY, 3f, trackH, 1.5f, a(LINE, 150f));
-         vg.roundedRectangle(trackX, thumbY, 3f, thumbH, 1.5f, a(ACCENT, 190f));
+         vg.roundedRectangle(trackX, trackY, 4f, trackH, 2f, Theme.outlineVariant(80));
+         vg.roundedRectangle(trackX, thumbY, 4f, thumbH, 2f, Theme.muted(185));
       }
 
       pillButton(vg, "browser:cancel", mx + mw - 108f, my + mh - 40f, 94f, 28f, "CANCEL",

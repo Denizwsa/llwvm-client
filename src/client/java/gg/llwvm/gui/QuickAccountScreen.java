@@ -37,6 +37,7 @@ public final class QuickAccountScreen extends Screen {
     private float guiW;
     private float guiH;
     private final long openedAt = System.currentTimeMillis();
+    private float openT = 1f;
 
     private float panelX;
     private float panelY;
@@ -93,9 +94,10 @@ public final class QuickAccountScreen extends Screen {
         listViewH = Math.min(accounts.size(), MAX_ROWS) * ROW_STEP;
         float listArea = accounts.isEmpty() ? 74f : listViewH + 6f;
         panelH = HEADER_H + listArea + FOOTER_H + 12f;
-        float appear = WsaTheme.easeOutCubic((System.currentTimeMillis() - openedAt) / 140f);
+        openT = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (System.currentTimeMillis() - openedAt) / 260f), 0f, 1f);
         panelX = (guiW - panelW) / 2f;
-        panelY = Math.max(20f, guiH * 0.28f - panelH / 2f) + (1f - appear) * 8f;
+        panelY = Math.max(20f, guiH * 0.28f - panelH / 2f) + (1f - openT) * 10f;
         panelY = Math.min(panelY, Math.max(12f, guiH - panelH - 12f));
         listTop = panelY + HEADER_H + 4f;
     }
@@ -103,12 +105,17 @@ public final class QuickAccountScreen extends Screen {
     private void render(NVGU vg) {
         if (accounts.isEmpty()) refresh();
         computeLayout();
+        Theme.backdrop(vg, guiW, guiH, 12f, Math.round(124f * openT));
+        final float t = openT;
+        vg.globalAlpha(t, () -> renderContent(vg));
+    }
+
+    private void renderContent(NVGU vg) {
         Color accent = Theme.accent();
         Color text = Theme.text();
         Color muted = Theme.muted();
         Color ok = Theme.ok();
         Color danger = Theme.danger();
-        Theme.backdrop(vg, guiW, guiH, 12f, 124);
 
         GuiKit.panel(vg, panelX, panelY, panelW, panelH, 28f, 248);
 

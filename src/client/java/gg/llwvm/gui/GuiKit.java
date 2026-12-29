@@ -115,7 +115,14 @@ final class GuiKit {
 
     static void slider(NVGU vg, float x, float y, float w, float h, float ratio,
                        boolean hovered, boolean dragging, Color accent) {
+        slider(vg, x, y, w, h, ratio, hovered ? 1f : 0f, dragging ? 1f : 0f, accent);
+    }
+
+    static void slider(NVGU vg, float x, float y, float w, float h, float ratio,
+                       float hoverT, float dragT, Color accent) {
         float k = Math.clamp(ratio, 0f, 1f);
+        float hv = Math.clamp(hoverT, 0f, 1f);
+        float dv = Math.clamp(dragT, 0f, 1f);
         float cy = y + h / 2f;
         float trackH = Math.min(8f, Math.max(4f, h * 0.30f));
         float ty = cy - trackH / 2f;
@@ -125,8 +132,12 @@ final class GuiKit {
         if (k > 0.001f) {
             vg.roundedRectangle(x, ty, Math.min(w, activeW), trackH, trackH / 2f, on);
         }
-        float knobR = dragging ? 8.5f : (hovered ? 8f : 7f);
+        float knobR = 7f + hv * 1.1f + dv * 1.7f;
         float kx = Math.clamp(x + w * k, x, x + w);
+        if (hv > 0.01f || dv > 0.01f) {
+            // M3 state layer halo around the handle.
+            vg.circle(kx, cy, knobR + 5f + dv * 3f, a(on, Math.round(20f * hv + 18f * dv)));
+        }
         vg.circle(kx, cy, knobR, on);
     }
 
@@ -173,18 +184,29 @@ final class GuiKit {
     /** Material 3 filter chip. */
     static void chip(NVGU vg, float x, float y, float w, float h, String label,
                      boolean selected, boolean hovered) {
-        if (selected) {
-            vg.roundedRectangle(x, y, w, h, h / 2f,
-                    hovered ? Theme.mix(Theme.secondaryContainer(), Theme.onSecondaryContainer(), 0.08f)
-                            : Theme.secondaryContainer());
-            WsaTheme.text(vg, fit(vg, label, 9.8f, w - 20f), x + w / 2f, y + h / 2f,
-                    Theme.onSecondaryContainer(), 255, 9.8f, true, Alignment.CENTER_MIDDLE);
-        } else {
-            if (hovered) vg.roundedRectangle(x, y, w, h, h / 2f, Theme.onSurface(20));
-            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, Theme.outline(), Border.INSIDE);
-            WsaTheme.text(vg, fit(vg, label, 9.8f, w - 20f), x + w / 2f, y + h / 2f,
-                    hovered ? Theme.onSurface() : Theme.onSurfaceVariant(), 235, 9.8f, false, Alignment.CENTER_MIDDLE);
+        chip(vg, x, y, w, h, label, selected ? 1f : 0f, hovered ? 1f : 0f);
+    }
+
+    /** Material 3 filter chip with eased selection and hover state layers. */
+    static void chip(NVGU vg, float x, float y, float w, float h, String label,
+                     float selectT, float hoverT) {
+        float s = Math.clamp(selectT, 0f, 1f);
+        float hv = Math.clamp(hoverT, 0f, 1f);
+        if (s < 0.999f && hv > 0.005f) {
+            vg.roundedRectangle(x, y, w, h, h / 2f, Theme.onSurface(Math.round(20f * hv * (1f - s))));
         }
+        if (s > 0.005f) {
+            Color fill = Theme.mix(Theme.secondaryContainer(), Theme.onSecondaryContainer(), 0.08f * hv);
+            vg.roundedRectangle(x, y, w, h, h / 2f, a(fill, Math.round(255f * s)));
+        }
+        if (s < 0.999f) {
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
+                    a(Theme.outline(), Math.round(255f * (1f - s))), Border.INSIDE);
+        }
+        Color fg = Theme.mix(Theme.mix(Theme.onSurfaceVariant(), Theme.onSurface(), hv),
+                Theme.onSecondaryContainer(), s);
+        WsaTheme.text(vg, fit(vg, label, 9.8f, w - 20f), x + w / 2f, y + h / 2f,
+                fg, 240, 9.8f, s > 0.5f, Alignment.CENTER_MIDDLE);
     }
 
     static void iconButton(NVGU vg, float cx, float cy, float size, String glyph,

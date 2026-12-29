@@ -65,9 +65,14 @@ public final class NotificationHistoryScreen extends Screen {
             lastMouseX = NanoVGManager.toScaledMouseX(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()));
             lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
         }
-        Theme.backdrop(vg, guiW, guiH, 14f, 120);
-        float appear = WsaTheme.easeOutCubic((System.currentTimeMillis() - openedAt) / 180f);
-        float offY = (1f - appear) * 10f;
+        float appear = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (System.currentTimeMillis() - openedAt) / 260f), 0f, 1f);
+        Theme.backdrop(vg, guiW, guiH, 14f, Math.round(120f * appear));
+        final float offY = (1f - appear) * 10f;
+        vg.globalAlpha(appear, () -> renderContent(vg, offY));
+    }
+
+    private void renderContent(NVGU vg, float offY) {
         float pad = 24f;
         float x = pad;
         float width = guiW - pad * 2f;

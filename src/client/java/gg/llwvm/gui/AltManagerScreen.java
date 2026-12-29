@@ -173,18 +173,22 @@ public final class AltManagerScreen extends Screen {
             lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
         }
         syncTheme();
-        openAlpha = WsaTheme.easeOutCubic((float) (System.currentTimeMillis() - openedAt) / 180f);
-        Theme.backdrop(vg, guiW, guiH, 14f, 116);
+        openAlpha = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (float) (System.currentTimeMillis() - openedAt) / 300f), 0f, 1f);
+        Theme.backdrop(vg, guiW, guiH, 14f, Math.round(116f * openAlpha));
+        final float openT = openAlpha;
+        vg.globalAlpha(openT, () -> renderWindow(vg, openT));
+    }
 
+    private void renderWindow(NVGU vg, float openT) {
         float winX = 16f;
-        float winY = 16f;
+        float winY = 16f + (1f - openT) * 12f;
         float winW = Math.max(520f, guiW - 32f);
         float winH = Math.max(340f, guiH - 32f);
         if (guiW < winW + 32f) {
             winX = Math.max(0f, (guiW - winW) / 2f);
         }
-        int panelAlpha = (int) (248 * openAlpha);
-        GuiKit.panel(vg, winX, winY, winW, winH, 24f, panelAlpha);
+        GuiKit.panel(vg, winX, winY, winW, winH, 24f, 248);
 
         // Header
         LlwvmLogo.wordmark(vg, winX + 20f, winY + 26f, 14f, TEXT);

@@ -139,10 +139,19 @@ public final class ClickGui extends Screen {
     private enum Tab { MODULES, CONFIGS, HUD, PROFILES, MUSIC, TOOLS, THEME }
     private Tab tab = Tab.MODULES;
 
-    public void openHudTab() { tab = Tab.HUD; resetFocus(); }
-    public void openMusicTab() { tab = Tab.MUSIC; resetFocus(); }
-    public void openToolsTab() { tab = Tab.TOOLS; resetFocus(); }
-    public void openThemeTab() { tab = Tab.THEME; resetFocus(); }
+    private void setTab(Tab next) {
+        if (next == null) return;
+        if (next != tab) {
+            tab = next;
+            tabChangedAt = System.currentTimeMillis();
+        }
+        resetFocus();
+    }
+
+    public void openHudTab() { setTab(Tab.HUD); }
+    public void openMusicTab() { setTab(Tab.MUSIC); }
+    public void openToolsTab() { setTab(Tab.TOOLS); }
+    public void openThemeTab() { setTab(Tab.THEME); }
 
     private void resetFocus() {
         settingsModule = null;
@@ -195,9 +204,17 @@ public final class ClickGui extends Screen {
     private float lastMouseX = -1000f;
     private float lastMouseY = -1000f;
     private long screenOpenedAt;
+    private long tabChangedAt;
+    private long colorPickerOpenedAt;
+    private long musicBrowserOpenedAt;
+    private boolean screenShown;
+    private float contentReveal = 1f;
+    private float navIndicatorY = Float.NaN;
+    private float searchFocusT;
     private long lastRenderNanos;
     private float frameDt;
     private final Map<Module, Float> switchAnim = new HashMap<>();
+    private final Map<String, Float> anims = new HashMap<>();
     private double dragStartX;
     private double dragStartValue;
     private float settingsScroll;
@@ -352,10 +369,21 @@ public final class ClickGui extends Screen {
         super.init();
         guiW = NanoVGManager.getScaledScreenWidth();
         guiH = NanoVGManager.getScaledScreenHeight();
-        screenOpenedAt = System.currentTimeMillis();
+        if (!screenShown) {
+            screenShown = true;
+            screenOpenedAt = System.currentTimeMillis();
+            tabChangedAt = screenOpenedAt;
+            navIndicatorY = Float.NaN;
+        }
         lastRenderNanos = System.nanoTime();
         if (settingsModule == null && focusModule != null) settingsModule = focusModule;
         if (Client.nanoVgManager != null) Client.nanoVgManager.load(this::render);
+    }
+
+    @Override
+    public void removed() {
+        screenShown = false;
+        super.removed();
     }
 
     @Override
@@ -365,11 +393,32 @@ public final class ClickGui extends Screen {
         if (Client.nanoVgManager != null) Client.nanoVgManager.load(this::render);
     }
 
+    private float animStable(String key, float target, float speed) {
+        float previous = anims.getOrDefault(key, target);
+        float value = WsaTheme.approach(previous, target, frameDt, speed);
+        if (Math.abs(target - value) < 0.002f) value = target;
+        anims.put(key, value);
+        return value;
+    }
+
+    private float animFromZero(String key, float target, float speed) {
+        float previous = anims.getOrDefault(key, 0f);
+        float value = WsaTheme.approach(previous, target, frameDt, speed);
+        if (Math.abs(target - value) < 0.002f) value = target;
+        anims.put(key, value);
+        return value;
+    }
+
     private void computeLayout() {
-        winX = 16f;
-        winY = 16f;
-        winW = Math.max(420f, guiW - 32f);
-        winH = Math.max(280f, guiH - 32f);
+        long now = System.currentTimeMillis();
+        float appear = WsaTheme.easeEmphasizedDecelerate((now - screenOpenedAt) / 320f);
+        float baseW = Math.max(420f, guiW - 32f);
+        float baseH = Math.max(280f, guiH - 32f);
+        float scale = 0.955f + 0.045f * appear;
+        winW = baseW * scale;
+        winH = baseH * scale;
+        winX = (guiW - winW) * 0.5f;
+        winY = (guiH - winH) * 0.5f + (1f - appear) * 8f;
         sidebarW = Math.clamp(winW * 0.185f, 152f, 206f);
         contentX = winX + sidebarW + 20f;
         contentW = Math.max(220f, winW - sidebarW - 40f);
@@ -402,21 +451,38 @@ public final class ClickGui extends Screen {
             lastMouseX = NanoVGManager.toScaledMouseX(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()));
             lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
         }
-        Theme.backdrop(vg, guiW, guiH, 14f, 122);
+        long nowMs = System.currentTimeMillis();
+        float screenT = WsaTheme.easeEmphasizedDecelerate((nowMs - screenOpenedAt) / 320f);
+        float revealAt = Math.max(tabChangedAt, screenOpenedAt);
+        contentReveal = WsaTheme.easeEmphasizedDecelerate((nowMs - revealAt) / 240f);
+        Theme.backdrop(vg, guiW, guiH, 14f, Math.round(122 * Math.clamp(screenT, 0f, 1f)));
         computeLayout();
-        renderShell(vg);
-        switch (tab) {
-            case MODULES -> renderModules(vg);
-            case CONFIGS -> renderConfigs(vg);
-            case HUD -> renderHudSettings(vg);
-            case PROFILES -> renderProfiles(vg);
-            case MUSIC -> renderMusic(vg);
-            case TOOLS -> renderTools(vg);
-            case THEME -> renderTheme(vg);
-        }
-        if (colorSetting != null) renderColorPicker(vg);
-        renderFooter(vg);
-        if (tab == Tab.MUSIC && musicBrowserOpen) renderMusicBrowser(vg);
+        final float sT = Math.clamp(screenT, 0f, 1f);
+        final float cT = Math.clamp(contentReveal, 0f, 1f);
+        vg.globalAlpha(sT, () -> {
+            renderShell(vg);
+            float savedY = contentY;
+            float savedH = contentH;
+            float drop = (1f - cT) * 8f;
+            contentY += drop;
+            contentH -= drop;
+            vg.globalAlpha(cT, () -> {
+                switch (tab) {
+                    case MODULES -> renderModules(vg);
+                    case CONFIGS -> renderConfigs(vg);
+                    case HUD -> renderHudSettings(vg);
+                    case PROFILES -> renderProfiles(vg);
+                    case MUSIC -> renderMusic(vg);
+                    case TOOLS -> renderTools(vg);
+                    case THEME -> renderTheme(vg);
+                }
+            });
+            contentY = savedY;
+            contentH = savedH;
+            if (colorSetting != null) renderColorPicker(vg);
+            renderFooter(vg);
+            if (tab == Tab.MUSIC && musicBrowserOpen) renderMusicBrowser(vg);
+        });
     }
 
     private void renderShell(NVGU vg) {
@@ -444,18 +510,25 @@ public final class ClickGui extends Screen {
         float tabStep = Math.clamp(navAvailable / (float) Tab.values().length, 38f, 46f);
         float tabH = 36f;
         float tabMid = tabH / 2f;
+        float targetNavY = ny + tabStep * tab.ordinal();
+        if (Float.isNaN(navIndicatorY)) navIndicatorY = targetNavY;
+        navIndicatorY = WsaTheme.approach(navIndicatorY, targetNavY, frameDt, 15f);
+        if (Math.abs(navIndicatorY - targetNavY) < 0.25f) navIndicatorY = targetNavY;
+        // M3 navigation drawer active indicator slides between destinations.
+        vg.roundedRectangle(nx, navIndicatorY, nw, tabH, tabH / 2f, Theme.secondaryContainer());
         for (Tab t : Tab.values()) {
             boolean active = t == tab;
             boolean hover = contains(nx, ny, nw, tabH, lastMouseX, lastMouseY);
-            if (active) {
-                vg.roundedRectangle(nx, ny, nw, tabH, tabH / 2f, Theme.secondaryContainer());
-            } else if (hover) {
-                vg.roundedRectangle(nx, ny, nw, tabH, tabH / 2f, Theme.onSurface(20));
+            float hoverT = animStable("navhover:" + t.name(), hover && !active ? 1f : 0f, 18f);
+            if (hoverT > 0.005f) {
+                vg.roundedRectangle(nx, ny, nw, tabH, tabH / 2f, Theme.onSurface(Math.round(20f * hoverT)));
             }
-            Color fg = active ? Theme.onSecondaryContainer() : (hover ? TEXT : MUTED);
-            GuiKit.icon(vg, tabIcon(t), nx + 22f, ny + tabMid, 15f, fg, active ? 255 : 215,
-                    Alignment.CENTER_MIDDLE);
-            WsaTheme.text(vg, tabTitle(t), nx + 40f, ny + tabMid, fg, active ? 255 : 225,
+            Color fg = active ? Theme.onSecondaryContainer()
+                    : Theme.mix(MUTED, TEXT, hoverT);
+            GuiKit.icon(vg, tabIcon(t), nx + 22f, ny + tabMid, 15f, fg,
+                    active ? 255 : Math.round(205 + 35 * hoverT), Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, tabTitle(t), nx + 40f, ny + tabMid, fg,
+                    active ? 255 : Math.round(220 + 30 * hoverT),
                     11.5f, active, Alignment.LEFT_MIDDLE);
             if (t == Tab.MODULES) {
                 int enabled = 0;
@@ -506,8 +579,12 @@ public final class ClickGui extends Screen {
             case TOOLS -> "Bypass lab, feedback and stability tools";
             case THEME -> "Surface, accent and shareable theme data";
         };
-        WsaTheme.text(vg, title, contentX, winY + 18f, TEXT, 250, 19f, true, Alignment.LEFT_TOP);
-        WsaTheme.text(vg, subtitle, contentX, winY + 43f, MUTED, 210, 10.5f, false, Alignment.LEFT_TOP);
+        vg.globalAlpha(0.2f + 0.8f * Math.clamp(contentReveal, 0f, 1f), () -> {
+            WsaTheme.text(vg, title, contentX, winY + 18f + (1f - contentReveal) * 4f, TEXT, 250, 19f, true,
+                    Alignment.LEFT_TOP);
+            WsaTheme.text(vg, subtitle, contentX, winY + 43f + (1f - contentReveal) * 4f, MUTED, 210, 10.5f,
+                    false, Alignment.LEFT_TOP);
+        });
 
         float closeS = 40f;
         float cx = winX + winW - 20f - closeS;
@@ -655,12 +732,14 @@ public final class ClickGui extends Screen {
         searchH = 38f;
         vg.roundedRectangle(searchX, searchY, searchW, searchH, searchH / 2f,
                 Theme.surfaceContainerHighest());
-        if (searchFocused) {
-            vg.roundedRectangleBorder(searchX, searchY, searchW, searchH, searchH / 2f, 2f,
-                    ACCENT, Border.INSIDE);
+        searchFocusT = animStable("search:focus", searchFocused ? 1f : 0f, 18f);
+        if (searchFocusT > 0.01f) {
+            vg.roundedRectangleBorder(searchX, searchY, searchW, searchH, searchH / 2f,
+                    1f + searchFocusT, Theme.mix(Theme.outline(), ACCENT, searchFocusT),
+                    Border.INSIDE);
         }
         GuiKit.icon(vg, MaterialIcon.SEARCH, searchX + 20f, searchY + searchH / 2f, 14f,
-                searchFocused ? ACCENT : MUTED, 225, Alignment.CENTER_MIDDLE);
+                Theme.mix(MUTED, ACCENT, searchFocusT), 225, Alignment.CENTER_MIDDLE);
         String searchText = search.isEmpty() ? "Search modules" : search;
         WsaTheme.text(vg, GuiKit.fit(vg, searchText + (searchFocused ? "_" : ""),
                         NVGFonts.INTER.getIdentifier(), 11.5f, searchW - 48f),
@@ -682,7 +761,9 @@ public final class ClickGui extends Screen {
             }
             boolean active = c == filterCategory && search.isBlank();
             boolean hover = contains(chipX, chipY, cw, 26f, lastMouseX, lastMouseY);
-            GuiKit.chip(vg, chipX, chipY, cw, 26f, label, active, hover);
+            float selT = animStable("chip:" + c.name(), active ? 1f : 0f, 16f);
+            float hovT = animStable("chiphover:" + c.name(), hover ? 1f : 0f, 18f);
+            GuiKit.chip(vg, chipX, chipY, cw, 26f, label, selT, hovT);
             chipHits.add(new RectHit(chipX, chipY, cw, 26f, "CAT:" + c.name()));
             chipX += cw + 6f;
         }
@@ -715,10 +796,14 @@ public final class ClickGui extends Screen {
                     boolean focused = m == focusModule;
                     boolean hover = contains(rx, ry, rw, 32f, lastMouseX, lastMouseY);
                     Color cat = categoryColor(m.moduleCategory);
-                    if (selected) {
-                        vg.roundedRectangle(rx, ry, rw, 32f, 16f, Theme.secondaryContainer());
-                    } else if (hover) {
-                        vg.roundedRectangle(rx, ry, rw, 32f, 16f, Theme.onSurface(18));
+                    float hoverT = animStable("modhover:" + m.moduleName, hover && !selected ? 1f : 0f, 18f);
+                    float selT = animStable("modsel:" + m.moduleName, selected ? 1f : 0f, 17f);
+                    if (hoverT > 0.005f) {
+                        vg.roundedRectangle(rx, ry, rw, 32f, 16f, Theme.onSurface(Math.round(18f * hoverT)));
+                    }
+                    if (selT > 0.005f) {
+                        vg.roundedRectangle(rx, ry, rw, 32f, 16f,
+                                Theme.secondaryContainer(Math.round(255f * selT)));
                     }
                     if (focused && !selected) {
                         vg.roundedRectangleBorder(rx, ry, rw, 32f, 16f, 1f,
@@ -790,7 +875,10 @@ public final class ClickGui extends Screen {
                     MUTED, 210, 12f, true, Alignment.CENTER_MIDDLE);
             return;
         }
-        renderInspector(vg);
+        long panelAt = panelOpenedAt == 0L ? screenOpenedAt : panelOpenedAt;
+        float inspectorT = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (System.currentTimeMillis() - panelAt) / 220f), 0f, 1f);
+        vg.globalAlpha(inspectorT, () -> renderInspector(vg));
     }
 
     private void renderInspector(NVGU vg) {
@@ -919,7 +1007,8 @@ public final class ClickGui extends Screen {
             float swH = 22f;
             float sx = innerX + innerW - swW;
             float sy = midY - swH / 2f;
-            GuiKit.pillTrack(vg, sx, sy, swW, swH, on ? 1f : 0f, 255);
+            float toggleT = animStable("setting:" + System.identityHashCode(s), on ? 1f : 0f, 18f);
+            GuiKit.pillTrack(vg, sx, sy, swW, swH, toggleT, 255);
             controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
             return;
         }
@@ -933,7 +1022,10 @@ public final class ClickGui extends Screen {
             float ratio = (float) WsaBridge.ratio(s);
             boolean active = draggingNumber == s;
             boolean barHover = contains(barX, barY, barW, 24f, lastMouseX, lastMouseY);
-            GuiKit.slider(vg, barX, barY, barW, 24f, ratio, barHover, active);
+            String sliderKey = "slider:" + System.identityHashCode(s);
+            float hovT = animStable(sliderKey + ":h", barHover || active ? 1f : 0f, 20f);
+            float dragT = animStable(sliderKey + ":d", active ? 1f : 0f, 22f);
+            GuiKit.slider(vg, barX, barY, barW, 24f, ratio, hovT, dragT, ACCENT);
             controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, barX, barW));
             return;
         }
@@ -1036,7 +1128,14 @@ public final class ClickGui extends Screen {
         float w = 232f;
         float h = 136f;
         float x = Math.clamp(settingsPanelX + settingsPanelW - w - 18f, 10f, Math.max(10f, guiW - w - 10f));
-        float y = Math.clamp(settingsPanelY + settingsHeaderH + 10f, 10f, Math.max(10f, guiH - h - 10f));
+        float baseY = Math.clamp(settingsPanelY + settingsHeaderH + 10f, 10f, Math.max(10f, guiH - h - 10f));
+        float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (System.currentTimeMillis() - colorPickerOpenedAt) / 180f), 0f, 1f);
+        final float fy = baseY + (1f - t) * 8f;
+        vg.globalAlpha(t, () -> renderColorPickerBody(vg, x, fy, w, h));
+    }
+
+    private void renderColorPickerBody(NVGU vg, float x, float y, float w, float h) {
         GuiKit.panel(vg, x, y, w, h, 24f, 252);
         Color current = ((wsa.llwvm.utils.value.ColorValue) colorSetting).get();
         Color rgb = new Color(current.getRed(), current.getGreen(), current.getBlue());
@@ -1054,9 +1153,11 @@ public final class ClickGui extends Screen {
             float barX = x + 38f;
             float barW = w - 56f;
             float ratio = WsaBridge.colorComponent(colorSetting, i);
-            GuiKit.slider(vg, barX, ry, barW, 22f, ratio,
-                    contains(barX, ry, barW, 22f, lastMouseX, lastMouseY),
-                    draggingColorComponent == i, tones[i]);
+            boolean chHover = contains(barX, ry, barW, 22f, lastMouseX, lastMouseY);
+            boolean chDrag = draggingColorComponent == i;
+            float chHoverT = animStable("color:" + i + ":h", chHover || chDrag ? 1f : 0f, 20f);
+            float chDragT = animStable("color:" + i + ":d", chDrag ? 1f : 0f, 22f);
+            GuiKit.slider(vg, barX, ry, barW, 22f, ratio, chHoverT, chDragT, tones[i]);
             colorHits.add(new RectHit(barX, ry, barW, 22f, String.valueOf(i)));
         }
     }
@@ -1383,7 +1484,11 @@ public final class ClickGui extends Screen {
                 if (rowY + rh > viewTop && rowY < viewTop + viewH) {
                     boolean hover = contains(x + 11f, rowY, listW - 22f, rh, lastMouseX, lastMouseY)
                             && contains(lastMouseX, lastMouseY, x + 2f, viewTop, listW - 4f, viewH);
-                    if (hover) vg.roundedRectangle(x + 11f, rowY, listW - 22f, rh, 16f, Theme.onSurface(16));
+                    float rowHoverT = animStable("hudrow:" + s.name, hover ? 1f : 0f, 18f);
+                    if (rowHoverT > 0.005f) {
+                        vg.roundedRectangle(x + 11f, rowY, listW - 22f, rh, 16f,
+                                Theme.onSurface(Math.round(16f * rowHoverT)));
+                    }
                     float innerX = x + 22f;
                     float innerW = listW - 44f;
                     if (s instanceof Setting.Bool b) {
@@ -1394,7 +1499,8 @@ public final class ClickGui extends Screen {
                         float swH = 20f;
                         float sx = innerX + innerW - swW;
                         float syc = rowY + (rh - swH) / 2f;
-                        GuiKit.pillTrack(vg, sx, syc, swW, swH, on ? 1f : 0f, 245);
+                        float toggleT = animStable("hudbool:" + System.identityHashCode(s), on ? 1f : 0f, 18f);
+                        GuiKit.pillTrack(vg, sx, syc, swW, swH, toggleT, 245);
                         WsaTheme.text(vg, on ? "ON" : "OFF", sx - 10f, rowY + rh / 2f, on ? OK : MUTED,
                                 210, 9f, true, Alignment.RIGHT_MIDDLE);
                     } else if (s instanceof Setting.Number n) {
@@ -1449,7 +1555,8 @@ public final class ClickGui extends Screen {
                     primary ? Theme.onPrimaryContainer() : MUTED, 245, 13f, true,
                     Alignment.LEFT_TOP);
             float tx = ix + iw - 26f;
-            GuiKit.pillTrack(vg, tx - 38f, cy + 21f, 38f, 20f, primary ? 1f : 0f, 245);
+            float hudEngineT = animStable("hud:engine", primary ? 1f : 0f, 16f);
+            GuiKit.pillTrack(vg, tx - 38f, cy + 21f, 38f, 20f, hudEngineT, 245);
             cy += 72f;
             int widgets = 0;
             int widgetsOn = 0;
@@ -1520,7 +1627,8 @@ public final class ClickGui extends Screen {
             float swH = 20f;
             float sx = lx + leftW - 16f - swW;
             float sy = ly + 12f;
-            GuiKit.pillTrack(vg, sx, sy, swW, swH, enabled ? 1f : 0f, 245);
+            float profilesT = animStable("profiles:enabled", enabled ? 1f : 0f, 16f);
+            GuiKit.pillTrack(vg, sx, sy, swW, swH, profilesT, 245);
             profileHits.add(new RectHit(sx - 4f, sy - 4f, swW + 8f, swH + 8f, "TOGGLE"));
             GuiKit.hairline(vg, lx + 14f, lx + leftW - 14f, ly + 42f, 155);
             float cy = ly + 54f;
@@ -1574,7 +1682,8 @@ public final class ClickGui extends Screen {
                                 Math.max(40f, sx - (lx + 120f) - 10f)),
                         sx - 10f, ly + 15f, ACCENT, 220, 9f, false, Alignment.RIGHT_MIDDLE);
             }
-            GuiKit.pillTrack(vg, sx, sy, swW, swH, enabled ? 1f : 0f, 245);
+            float profilesT = animStable("profiles:enabled", enabled ? 1f : 0f, 16f);
+            GuiKit.pillTrack(vg, sx, sy, swW, swH, profilesT, 245);
             profileHits.add(new RectHit(sx - 4f, sy - 4f, swW + 8f, swH + 8f, "TOGGLE"));
             GuiKit.hairline(vg, lx + 14f, lx + leftW - 14f, ly + 40f, 155);
             float cy = ly + 46f;
@@ -1754,12 +1863,19 @@ public final class ClickGui extends Screen {
         musicSeekX = sx;
         musicSeekW = sw;
         boolean seekHover = contains(sx - 4f, progressY - 9f, sw + 8f, 28f, lastMouseX, lastMouseY);
+        float seekHoverT = animStable("music:seek:h", seekHover || draggingMusicSeek ? 1f : 0f, 20f);
+        float seekDragT = animStable("music:seek:d", draggingMusicSeek ? 1f : 0f, 22f);
         vg.roundedRectangle(sx, progressY, sw, 5f, 2.5f, Theme.surfaceContainerHighest());
         if (ratio > 0f) {
             vg.roundedRectangle(sx, progressY, Math.max(5f, sw * ratio), 5f, 2.5f, ACCENT);
         }
-        float knobR = seekHover || draggingMusicSeek ? 6.4f : 5.4f;
-        vg.circle(sx + sw * ratio, progressY + 2.5f, knobR, ACCENT);
+        float knobR = 5.4f + seekHoverT * 1.0f + seekDragT * 1.2f;
+        float seekX = sx + sw * ratio;
+        if (seekHoverT > 0.01f || seekDragT > 0.01f) {
+            vg.circle(seekX, progressY + 2.5f, knobR + 5f + seekDragT * 2f,
+                    GuiKit.a(ACCENT, Math.round(20f * seekHoverT + 18f * seekDragT)));
+        }
+        vg.circle(seekX, progressY + 2.5f, knobR, ACCENT);
         musicHits.add(new RectHit(sx - 4f, progressY - 9f, sw + 8f, 28f, "SEEK"));
         long shownPos = draggingMusicSeek && musicPendingSeek >= 0f
                 ? Math.round(duration * musicPendingSeek) : MusicPlayer.positionMs();
@@ -1796,8 +1912,15 @@ public final class ClickGui extends Screen {
         if (vol > 0f) {
             vg.roundedRectangle(vx, volumeCy - 2.5f, Math.max(5f, vw * vol), 5f, 2.5f, ACCENT);
         }
-        float volKnobR = volHover || draggingMusicVolume ? 6.4f : 5.4f;
-        vg.circle(vx + vw * vol, volumeCy, volKnobR, ACCENT);
+        float volHoverT = animStable("music:vol:h", volHover || draggingMusicVolume ? 1f : 0f, 20f);
+        float volDragT = animStable("music:vol:d", draggingMusicVolume ? 1f : 0f, 22f);
+        float volKnobR = 5.4f + volHoverT * 1.0f + volDragT * 1.2f;
+        float volX = vx + vw * vol;
+        if (volHoverT > 0.01f || volDragT > 0.01f) {
+            vg.circle(volX, volumeCy, volKnobR + 5f + volDragT * 2f,
+                    GuiKit.a(ACCENT, Math.round(20f * volHoverT + 18f * volDragT)));
+        }
+        vg.circle(volX, volumeCy, volKnobR, ACCENT);
         WsaTheme.text(vg, Math.round(vol * 100f) + "%", x + w - 18f, volumeCy, MUTED, 200, 9f,
                 true, Alignment.RIGHT_MIDDLE);
         musicHits.add(new RectHit(vx - 4f, volumeCy - 10f, vw + 8f, 26f, "VOLUME"));
@@ -1958,6 +2081,7 @@ public final class ClickGui extends Screen {
         Path start = firstExistingDir(home.resolve("Music"), home.resolve("Müzik"),
                 home.resolve("Downloads"), home.resolve("İndirilenler"), home, Path.of("/"));
         musicBrowserOpen = true;
+        musicBrowserOpenedAt = System.currentTimeMillis();
         musicBrowserScroll = 0f;
         musicBrowserMaxScroll = 0f;
         loadMusicBrowserDir(start);
@@ -2009,11 +2133,17 @@ public final class ClickGui extends Screen {
 
     private void renderMusicBrowser(NVGU vg) {
         musicBrowserHits.clear();
+        float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (System.currentTimeMillis() - musicBrowserOpenedAt) / 220f), 0f, 1f);
+        Theme.backdrop(vg, guiW, guiH, 12f, Math.round(170f * t));
+        vg.globalAlpha(t, () -> renderMusicBrowserBody(vg, t));
+    }
+
+    private void renderMusicBrowserBody(NVGU vg, float open) {
         float mw = Math.min(guiW - 40f, 700f);
         float mh = Math.min(guiH - 48f, 500f);
         float mx = (guiW - mw) * 0.5f;
-        float my = (guiH - mh) * 0.5f;
-        Theme.backdrop(vg, guiW, guiH, 12f, 170);
+        float my = (guiH - mh) * 0.5f + (1f - open) * 14f;
         if (GuiKit.glass()) {
             vg.beginEffectBatch();
             WsaTheme.renderPanelEffects(vg, mx, my, mw, mh, 28f, 0.92f);
@@ -2210,8 +2340,7 @@ public final class ClickGui extends Screen {
         }
         if (accepted.isEmpty()) return;
         if (tab != Tab.MUSIC) {
-            tab = Tab.MUSIC;
-            resetFocus();
+            setTab(Tab.MUSIC);
         }
         int last = MusicPlayer.importFiles(accepted);
         if (last >= 0) {
@@ -2408,7 +2537,8 @@ public final class ClickGui extends Screen {
         float swH = 20f;
         float swX = rx + colW - 16f - swW;
         float swY = sy - swH / 2f;
-        GuiKit.pillTrack(vg, swX, swY, swW, swH, auto ? 1f : 0f, 245);
+        float autoT = animStable("tools:auto", auto ? 1f : 0f, 16f);
+        GuiKit.pillTrack(vg, swX, swY, swW, swH, autoT, 245);
         WsaTheme.text(vg, auto ? "ON" : "OFF", swX - 10f, sy, auto ? OK : MUTED, 210, 9f, true,
                 Alignment.RIGHT_MIDDLE);
         toolHits.add(new RectHit(swX - 6f, swY - 5f, swW + 12f, swH + 10f, "AUTORECONNECT"));
@@ -2463,17 +2593,18 @@ public final class ClickGui extends Screen {
             float sx = x + leftW - 16f - segW;
             float sy = cy - segH / 2f;
             boolean segHover = contains(sx, sy, segW, segH, lastMouseX, lastMouseY);
+            float segT = animStable("theme:mode", light ? 1f : 0f, 16f);
             vg.roundedRectangleBorder(sx, sy, segW, segH, segH / 2f, 1f, Theme.outline(), Border.INSIDE);
             float halfW = segW / 2f - 3f;
-            float activeX = sx + 3f + (light ? halfW + 0f : 0f);
+            float activeX = sx + 3f + halfW * segT;
             vg.roundedRectangle(activeX, sy + 3f, halfW, segH - 6f, (segH - 6f) / 2f,
                     Theme.secondaryContainer());
+            Color darkFg = Theme.mix(Theme.onSurfaceVariant(), Theme.onSecondaryContainer(), 1f - segT);
+            Color lightFg = Theme.mix(Theme.onSurfaceVariant(), Theme.onSecondaryContainer(), segT);
             WsaTheme.text(vg, "Dark", sx + segW * 0.25f, cy,
-                    light ? Theme.onSurfaceVariant() : Theme.onSecondaryContainer(), light ? 215 : 250,
-                    9.5f, !light, Alignment.CENTER_MIDDLE);
+                    darkFg, Math.round(215 + 35 * (1f - segT)), 9.5f, segT < 0.5f, Alignment.CENTER_MIDDLE);
             WsaTheme.text(vg, "Light", sx + segW * 0.75f, cy,
-                    light ? Theme.onSecondaryContainer() : Theme.onSurfaceVariant(), light ? 250 : 215,
-                    9.5f, light, Alignment.CENTER_MIDDLE);
+                    lightFg, Math.round(215 + 35 * segT), 9.5f, segT > 0.5f, Alignment.CENTER_MIDDLE);
             rawThemeHits.add(new RectHit(sx, sy, segW, segH, "MODE"));
             cy += 32f;
             GuiKit.hairline(vg, x + 14f, x + leftW - 14f, cy, 145);
@@ -2491,19 +2622,26 @@ public final class ClickGui extends Screen {
                 float py = cy + row * 40f;
                 boolean selected = Theme.matchesPreset(preset.name());
                 boolean hover = contains(px, py, pw, 34f, lastMouseX, lastMouseY);
-                vg.roundedRectangle(px, py, pw, 34f, 17f,
-                        selected ? Theme.secondaryContainer()
-                                : (hover ? Theme.onSurface(18) : Theme.surfaceContainerHighest(150)));
+                float selT = animStable("preset:" + preset.name(), selected ? 1f : 0f, 16f);
+                float hovT = animStable("presethover:" + preset.name(), hover ? 1f : 0f, 18f);
+                vg.roundedRectangle(px, py, pw, 34f, 17f, Theme.surfaceContainerHighest(150));
+                if (hovT > 0.005f) {
+                    vg.roundedRectangle(px, py, pw, 34f, 17f, Theme.onSurface(Math.round(18f * hovT)));
+                }
+                if (selT > 0.005f) {
+                    vg.roundedRectangle(px, py, pw, 34f, 17f,
+                            Theme.secondaryContainer(Math.round(255f * selT)));
+                }
                 Color swatch = new Color(preset.rgb());
                 vg.circle(px + 14f, py + 17f, 5.2f, swatch);
+                Color presetFg = Theme.mix(Theme.mix(MUTED, TEXT, hovT), Theme.onSecondaryContainer(), selT);
                 WsaTheme.text(vg, GuiKit.fit(vg, preset.name(), NVGFonts.INTER_MEDIUM.getIdentifier(), 9.4f,
                                 pw - 42f),
-                        px + 24f, py + 17f, selected ? Theme.onSecondaryContainer()
-                                : (hover ? TEXT : MUTED), selected ? 255 : 225, 9.4f, selected,
+                        px + 24f, py + 17f, presetFg, Math.round(225 + 30 * selT), 9.4f, selT > 0.5f,
                         Alignment.LEFT_MIDDLE);
-                if (selected) {
+                if (selT > 0.01f) {
                     GuiKit.icon(vg, MaterialIcon.CHECK, px + pw - 13f, py + 17f, 11f,
-                            Theme.onSecondaryContainer(), 240, Alignment.CENTER_MIDDLE);
+                            Theme.onSecondaryContainer(), Math.round(240 * selT), Alignment.CENTER_MIDDLE);
                 }
                 rawThemeHits.add(new RectHit(px, py, pw, 34f, "PRESET:" + preset.name()));
                 col++;
@@ -2684,9 +2822,8 @@ public final class ClickGui extends Screen {
         for (int i = tabHits.size() - 1; i >= 0; i--) {
             RectHit r = tabHits.get(i);
             if (contains(r, mx, my)) {
-                tab = Tab.valueOf(r.id());
+                setTab(Tab.valueOf(r.id()));
                 setSearchFocused(false);
-                resetFocus();
                 return true;
             }
         }
@@ -3141,7 +3278,10 @@ public final class ClickGui extends Screen {
                 editingText = setting;
                 textBuffer = String.valueOf(setting.get());
                 if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
-            } else if (WsaBridge.isColor(setting)) colorSetting = setting;
+            } else if (WsaBridge.isColor(setting)) {
+                if (colorSetting != setting) colorPickerOpenedAt = System.currentTimeMillis();
+                colorSetting = setting;
+            }
             else {
                 if (WsaBridge.isNumber(setting)) {
                     if (pendingRight) WsaBridge.click(setting, true);

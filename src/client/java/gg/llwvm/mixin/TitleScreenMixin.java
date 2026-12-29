@@ -33,6 +33,24 @@ public class TitleScreenMixin {
     private static final float PW = 186f;
     private static final float HX = PX + PW + 8f;
     private static final float HW = 42f;
+    private static long shownAt;
+    private static long lastAnimNanos;
+    private static final java.util.Map<String, Float> HOVER_ANIM = new java.util.HashMap<>();
+
+    @Inject(method = "init()V", at = @At("TAIL"))
+    private void llwvm$onTitleInit(CallbackInfo ci) {
+        shownAt = System.currentTimeMillis();
+        HOVER_ANIM.clear();
+    }
+
+    private static float animHover(String key, boolean hover, float dt) {
+        float target = hover ? 1f : 0f;
+        float current = HOVER_ANIM.getOrDefault(key, 0f);
+        float value = WsaTheme.approach(current, target, dt, 18f);
+        if (Math.abs(target - value) < 0.002f) value = target;
+        HOVER_ANIM.put(key, value);
+        return value;
+    }
 
     @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"))
     private void llwvm$renderAltButton(GuiGraphicsExtractor extractor, CallbackInfo ci) {
@@ -59,16 +77,29 @@ public class TitleScreenMixin {
 
     private static void renderButton(NVGU vg) {
         float[] mouse = mouse();
-        capsule(vg, BX, BY, BW, BH, MaterialIcon.PERSON, "Alt Manager", "Accounts & sessions",
-                hover(mouse, BX, BY, BW, BH));
-        capsule(vg, PX, BY, PW, BH, MaterialIcon.PUBLIC, "Proxy Manager", "SOCKS5 · SOCKS4 · HTTP",
-                hover(mouse, PX, BY, PW, BH));
-        iconCapsule(vg, HX, BY, HW, BH, MaterialIcon.CLOCK, hover(mouse, HX, BY, HW, BH));
+        long now = System.currentTimeMillis();
+        if (shownAt == 0L) shownAt = now;
+        long nowNanos = System.nanoTime();
+        float dt = lastAnimNanos == 0L ? 0.016f
+                : Math.clamp((nowNanos - lastAnimNanos) / 1_000_000_000f, 0f, 0.05f);
+        lastAnimNanos = nowNanos;
+        float enter = Math.clamp(WsaTheme.easeEmphasizedDecelerate((now - shownAt) / 320f), 0f, 1f);
+        float offY = (1f - enter) * 10f;
+        final float alpha = enter;
+        vg.globalAlpha(alpha, () -> {
+            float h1 = animHover("alt", hover(mouse, BX, BY, BW, BH), dt);
+            float h2 = animHover("proxy", hover(mouse, PX, BY, PW, BH), dt);
+            float h3 = animHover("history", hover(mouse, HX, BY, HW, BH), dt);
+            capsule(vg, BX, BY + offY, BW, BH, MaterialIcon.PERSON, "Alt Manager", "Accounts & sessions", h1);
+            capsule(vg, PX, BY + offY, PW, BH, MaterialIcon.PUBLIC, "Proxy Manager",
+                    "SOCKS5 · SOCKS4 · HTTP", h2);
+            iconCapsule(vg, HX, BY + offY, HW, BH, MaterialIcon.CLOCK, h3);
+        });
     }
 
     private static void capsule(NVGU vg, float x, float y, float w, float h, String icon,
-                                String title, String subtitle, boolean hover) {
-        surface(vg, x, y, w, h, hover);
+                                String title, String subtitle, float hoverT) {
+        surface(vg, x, y, w, h, hoverT);
         float tileR = 14f;
         float tx = x + 10f + tileR;
         float ty = y + h / 2f;
@@ -80,26 +111,30 @@ public class TitleScreenMixin {
         WsaTheme.text(vg, fit(vg, title, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 11.5f, maxW),
                 textX, y + 13f, Theme.text(), 242, 11.5f, true, Alignment.LEFT_MIDDLE);
         WsaTheme.text(vg, fit(vg, subtitle, NVGFonts.INTER.getIdentifier(), 8.8f, maxW),
-                textX, y + 28f, Theme.muted(), hover ? 215 : 185, 8.8f, false, Alignment.LEFT_MIDDLE);
+                textX, y + 28f, Theme.muted(), Math.round(185 + 30 * hoverT), 8.8f, false,
+                Alignment.LEFT_MIDDLE);
     }
 
-    private static void iconCapsule(NVGU vg, float x, float y, float w, float h, String icon, boolean hover) {
-        surface(vg, x, y, w, h, hover);
-        vg.text(icon, x + w / 2f, y + h / 2f, hover ? Theme.accent() : Theme.muted(),
+    private static void iconCapsule(NVGU vg, float x, float y, float w, float h, String icon, float hoverT) {
+        surface(vg, x, y, w, h, hoverT);
+        if (hoverT > 0.01f) {
+            vg.circle(x + w / 2f, y + h / 2f, h * 0.42f, Theme.onSurface(Math.round(18f * hoverT)));
+        }
+        vg.text(icon, x + w / 2f, y + h / 2f, Theme.mix(Theme.muted(), Theme.accent(), hoverT),
                 NVGFonts.ICON.getIdentifier(), 16f, Alignment.CENTER_MIDDLE);
     }
 
-    private static void surface(NVGU vg, float x, float y, float w, float h, boolean hover) {
+    private static void surface(NVGU vg, float x, float y, float w, float h, float hoverT) {
         float radius = h / 2f;
         if (WsaTheme.effectsEnabled()) {
             vg.beginEffectBatch();
             WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 0.82f);
             vg.flushEffectBatch();
             vg.roundedRectangle(x, y, w, h, radius,
-                    hover ? Theme.surfaceContainerHighest(235) : Theme.surfaceContainerHigh(215));
+                    Theme.mix(Theme.surfaceContainerHigh(215), Theme.surfaceContainerHighest(235), hoverT));
         } else {
             vg.roundedRectangle(x, y, w, h, radius,
-                    hover ? Theme.surfaceContainerHighest() : Theme.surfaceContainerHigh());
+                    Theme.mix(Theme.surfaceContainerHigh(), Theme.surfaceContainerHighest(), hoverT));
         }
     }
 

@@ -189,14 +189,18 @@ public final class CommandPaletteScreen extends Screen {
             lastMouseX = NanoVGManager.toScaledMouseX(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()));
             lastMouseY = NanoVGManager.toScaledMouseY(minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
         }
-        Theme.backdrop(vg, guiW, guiH, 14f, 110);
-        float appear = WsaTheme.easeOutCubic((System.currentTimeMillis() - openedAt) / 140f);
+        float appear = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (System.currentTimeMillis() - openedAt) / 260f), 0f, 1f);
+        Theme.backdrop(vg, guiW, guiH, 14f, Math.round(110f * appear));
 
         panelW = (int) Math.min(560f, guiW - 32f);
         panelH = (int) Math.min(430f, guiH - 60f);
         panelX = (int) ((guiW - panelW) / 2f);
-        panelY = (int) Math.max(24f, guiH * 0.22f - panelH / 2f + (1f - appear) * 10f);
+        panelY = (int) Math.max(24f, guiH * 0.22f - panelH / 2f + (1f - appear) * 12f);
+        vg.globalAlpha(appear, () -> renderContent(vg));
+    }
 
+    private void renderContent(NVGU vg) {
         vg.roundedRectangle(panelX, panelY, panelW, panelH, 28f,
                 Theme.panel(GuiKit.glass() ? 248 : 255));
         vg.roundedRectangleBorder(panelX, panelY, panelW, panelH, 28f, 1f,
