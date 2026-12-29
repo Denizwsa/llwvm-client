@@ -1,5 +1,6 @@
 package wsa.llwvm.utils.render;
 
+import gg.llwvm.gui.Theme;
 import wsa.llwvm.hacks.ModuleManager;
 import wsa.llwvm.hacks.features.render.Performance;
 import wsa.llwvm.utils.nanovg.NVGFonts;
@@ -11,26 +12,24 @@ import org.nvgu.util.Border;
 import org.nvgu.util.LinearGradientDirection;
 
 /**
- * Shared Wsa visual language: translucent glass/blur surfaces, hairline edges,
- * violet/cyan accents and eased animation helpers.
+ * Shared Material 3 visual language for the Wsa/Interface layer.
+ *
+ * <p>Colors now come from the same dynamic tonal palettes as {@link Theme}. Surfaces are
+ * flat tonal containers instead of glossy gradients, corners follow the Material shape scale
+ * and colored neon glows are gone.</p>
  */
 public final class WsaTheme {
 
-   public static final Color BG = new Color(0x0B, 0x0C, 0x11);
-   public static final Color PANEL = new Color(0x14, 0x16, 0x1F);
-   public static final Color RAISED = new Color(0x1B, 0x1E, 0x29);
-   public static final Color LINE = new Color(0x27, 0x2B, 0x3A);
-   public static final Color TEXT = new Color(0xF1, 0xF2, 0xF7);
-   public static final Color MUTED = new Color(0x86, 0x8C, 0x9E);
-   public static final Color VIOLET = new Color(0x9B, 0x7C, 0xFF);
-   public static final Color CYAN = new Color(0x4D, 0xE2, 0xFF);
-   public static final Color DANGER = new Color(0xF0, 0x5A, 0x67);
-   public static final Color OK = new Color(0x55, 0xE0, 0x9A);
-   public static final Color WARNING = new Color(0xF2, 0xC2, 0x5A);
+   // Material 3 shape scale (extra-small 4, small 8, medium 12, large 16, extra-large 28)
+   public static final float R_SMALL = 12f;
+   public static final float R_HUD_SAFE = 12f;
+   public static final float R_PANEL = 16f;
 
-   public static final float R_SMALL = 4f;
-   public static final float R_HUD_SAFE = 4f;
-   public static final float R_PANEL = 6f;
+   public static final float RADIUS_LABEL = 8f;
+   public static final float RADIUS_HUD = 12f;
+   public static final float RADIUS_PANEL = R_PANEL;
+   public static final float RADIUS_MENU = 24f;
+   public static final float RADIUS_CONTROL = 16f;
 
    private static final Shader2DRenderer.GlassRequest PANEL_GLASS = Shader2DRenderer.GlassRequest.panel();
    private static final Shader2DRenderer.GlassRequest COMPACT_GLASS = Shader2DRenderer.GlassRequest.compact();
@@ -47,91 +46,85 @@ public final class WsaTheme {
    }
 
    public static Color withAlpha(Color color, int alpha) {
+      if (color == null) return new Color(255, 255, 255, Math.clamp(alpha, 0, 255));
       return new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.clamp(alpha, 0, 255));
    }
 
-   public static Color panel(int alpha) { return withAlpha(PANEL, alpha); }
-   public static Color raised(int alpha) { return withAlpha(RAISED, alpha); }
-   public static Color line(int alpha) { return withAlpha(LINE, alpha); }
-   public static Color text(int alpha) { return withAlpha(TEXT, alpha); }
-   public static Color muted(int alpha) { return withAlpha(MUTED, alpha); }
-   public static Color violet(int alpha) { return withAlpha(VIOLET, alpha); }
-   public static Color cyan(int alpha) { return withAlpha(CYAN, alpha); }
-   public static Color danger(int alpha) { return withAlpha(DANGER, alpha); }
-   public static Color warn(int alpha) { return withAlpha(WARNING, alpha); }
-   public static Color warning(int alpha) { return warn(alpha); }
-   public static Color scrollbarThumb(int alpha) { return violet(alpha); }
-   public static Color iconIdle(int alpha) { return muted(alpha); }
-   public static Color base(int alpha) { return panel(alpha); }
-   public static Color accent(int alpha) { return violet(alpha); }
-   public static Color accentWarm(int alpha) { return cyan(alpha); }
-   public static Color inputFocus(int alpha) { return cyan(alpha); }
-   public static Color sliderFill(int alpha) { return violet(alpha); }
-   public static Color switchOn(int alpha) { return violet(alpha); }
-   public static final Color CONTROL_TRACK = withAlpha(LINE, 210);
-   public static final Color KNOB_FILL = TEXT;
-   public static final Color KNOB_ON_FILL = BG;
+   // Material 3 roles -------------------------------------------------------
+   public static Color bg() { return Theme.surface(); }
+   public static Color panel() { return Theme.surfaceContainerHigh(); }
+   public static Color raised() { return Theme.surfaceContainerHighest(); }
+   public static Color line() { return Theme.outlineVariant(); }
+   public static Color text() { return Theme.onSurface(); }
+   public static Color muted() { return Theme.onSurfaceVariant(); }
+   public static Color accent() { return Theme.primary(); }
+   public static Color accentWarm() { return Theme.tertiary(); }
+   public static Color danger() { return Theme.error(); }
+   public static Color ok() { return Theme.success(); }
+   public static Color warn() { return Theme.warning(); }
 
-   public static final Color ACCENT = VIOLET;
-   public static final Color ACCENT_WARM = CYAN;
-   public static final Color COMPACT_BACKGROUND = withAlpha(RAISED, 74);
-   public static final float RADIUS_LABEL = 3f;
-   public static final float RADIUS_HUD = 4f;
-   public static final float RADIUS_PANEL = R_PANEL;
-   public static final float RADIUS_MENU = R_PANEL;
-   public static final float RADIUS_CONTROL = R_SMALL;
+   public static Color panel(int alpha) { return Theme.surfaceContainerHigh(alpha); }
+   public static Color raised(int alpha) { return Theme.surfaceContainerHighest(alpha); }
+   public static Color line(int alpha) { return Theme.outlineVariant(alpha); }
+   public static Color text(int alpha) { return Theme.onSurface(alpha); }
+   public static Color muted(int alpha) { return Theme.onSurfaceVariant(alpha); }
+   public static Color violet(int alpha) { return Theme.primary(alpha); }
+   public static Color cyan(int alpha) { return Theme.tertiary(alpha); }
+   public static Color danger(int alpha) { return Theme.error(alpha); }
+   public static Color ok(int alpha) { return Theme.success(alpha); }
+   public static Color warn(int alpha) { return Theme.warning(alpha); }
+   public static Color warning(int alpha) { return Theme.warning(alpha); }
+   public static Color scrollbarThumb(int alpha) { return Theme.onSurfaceVariant(alpha); }
+   public static Color iconIdle(int alpha) { return Theme.onSurfaceVariant(alpha); }
+   public static Color base(int alpha) { return Theme.surfaceContainerHigh(alpha); }
+   public static Color accent(int alpha) { return Theme.primary(alpha); }
+   public static Color accentWarm(int alpha) { return Theme.tertiary(alpha); }
+   public static Color inputFocus(int alpha) { return Theme.primary(alpha); }
+   public static Color sliderFill(int alpha) { return Theme.primary(alpha); }
+   public static Color switchOn(int alpha) { return Theme.primary(alpha); }
 
-   /** Blur + subtle dark veil behind full-screen menus. */
+   public static Color controlTrack() { return Theme.surfaceContainerHighest(); }
+   public static Color knobFill() { return Theme.outline(); }
+   public static Color knobOnFill() { return Theme.onPrimary(); }
+   public static Color compactBackground() { return Theme.surfaceContainerHigh(); }
+
+   /** Blur + Material scrim behind full-screen menus; opaque surface in performance mode. */
    public static void backdrop(NVGU vg, float width, float height, float blur, int veilAlpha) {
-      if (effectsEnabled()) {
-         vg.beginEffectBatch();
-         vg.blurRoundedRectangle(0f, 0f, width, height, 0f, blur, 0.65f);
-         vg.flushEffectBatch();
-      }
-      if (veilAlpha > 0)
-         vg.rectangle(0f, 0f, width, height, withAlpha(BG, veilAlpha));
+      Theme.backdrop(vg, width, height, blur, veilAlpha);
    }
 
-   /** Soft outer glow behind a rounded box; call before drawing the box. */
+   /** Material surfaces use tonal elevation instead of colored glows. */
    public static void glow(NVGU vg, float x, float y, float width, float height,
          float radius, Color color, int alpha) {
-      if (alpha <= 0 || !effectsEnabled())
-         return;
-      vg.shadowRoundedRectangle(x, y, width, height, radius, 18f, 3f, 0f, 0f,
-            withAlpha(color, Math.min(255, alpha)));
+      // Intentionally empty: Material 3 does not use neon halos.
    }
 
-   /** Translucent glass panel with hairline edge and optional violet glow. */
+   /** Tonal Material surface with optional frosted glass when effects are enabled. */
    public static void panel(NVGU vg, float x, float y, float width, float height,
          float radius, int alpha, int glowAlpha) {
       if (width <= 0f || height <= 0f)
          return;
       float opacity = Math.clamp(alpha / 255f, 0f, 1f);
-      if (glowAlpha > 0)
-         glow(vg, x, y, width, height, radius, VIOLET, glowAlpha);
-      if (effectsEnabled())
-         vg.liquidGlassRoundedRectangle(x, y, width, height, radius, opacity, PANEL_GLASS);
-      vg.roundedRectangle(x, y, width, height, radius,
-            vg.linearGradient(x, y, width, height, Math.max(1f, height),
-                  withAlpha(BG, (int) (54 * opacity)), withAlpha(BG, (int) (86 * opacity)),
-                  LinearGradientDirection.TOP_TO_BOTTOM));
-      vg.roundedRectangleBorder(x, y, width, height, radius, 1f,
-            line((int) (210 * opacity)), Border.INSIDE);
+      boolean glass = effectsEnabled();
+      if (glass)
+         vg.liquidGlassRoundedRectangle(x, y, width, height, radius, Math.clamp(opacity * 0.94f, 0f, 1f), PANEL_GLASS);
+      int fillAlpha = glass ? Math.round(Math.min(255f, 240f * opacity)) : Math.round(255f * opacity);
+      vg.roundedRectangle(x, y, width, height, radius, Theme.surfaceContainerHigh(fillAlpha));
    }
 
+   /** Material 3 has no glossy top highlights; kept as a no-op for compatibility. */
    public static void topHighlight(NVGU vg, float x, float y, float width, Color color, int alpha) {
-      vg.line(x + 1f, y + 0.5f, x + width - 1f, y + 0.5f, 1f, withAlpha(color, alpha));
    }
 
    public static void label(NVGU vg, String value, float x, float y, Color color, int alpha) {
-      vg.text(value.toUpperCase(java.util.Locale.ROOT), x, y, withAlpha(color, alpha),
-            NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f, Alignment.LEFT_TOP);
+      vg.text(value, x, y, withAlpha(color, alpha),
+            NVGFonts.INTER_MEDIUM.getIdentifier(), 10f, Alignment.LEFT_TOP);
    }
 
    public static void text(NVGU vg, String value, float x, float y, Color color,
          int alpha, float size, boolean semibold, Alignment alignment) {
       vg.text(value, x, y, withAlpha(color, alpha),
-            semibold ? NVGFonts.INTER_SEMIBOLD.getIdentifier() : NVGFonts.INTER.getIdentifier(),
+            semibold ? NVGFonts.INTER_MEDIUM.getIdentifier() : NVGFonts.INTER.getIdentifier(),
             size, alignment);
    }
 
@@ -187,13 +180,11 @@ public final class WsaTheme {
       if (width <= 0f || height <= 0f)
          return;
       float opacity = Math.clamp(alpha, 0f, 1f);
-      vg.roundedRectangle(x, y, width, height, radius,
-            vg.linearGradient(x, y, width, height, Math.max(1f, height),
-                  withAlpha(BG, Math.clamp((int) (54 * opacity) + offset, 0, 255)),
-                  withAlpha(BG, Math.clamp((int) (86 * opacity) + offset, 0, 255)),
-                  LinearGradientDirection.TOP_TO_BOTTOM));
-      vg.roundedRectangleBorder(x, y, width, height, radius, 1f,
-            line((int) (200 * opacity)), Border.INSIDE);
+      if (opacity <= 0.001f)
+         return;
+      Color fill = Theme.surfaceContainerHigh();
+      int a = Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
+      vg.roundedRectangle(x, y, width, height, radius, withAlpha(fill, a));
    }
 
    public static void renderCompactEffects(NVGU vg, float x, float y, float width, float height,
@@ -212,8 +203,11 @@ public final class WsaTheme {
 
    public static void renderCompact(NVGU vg, float x, float y, float width, float height,
          float radius, float alpha, int offset) {
-      vg.roundedRectangle(x, y, width, height, radius,
-            withAlpha(RAISED, Math.clamp((int) (74 * Math.clamp(alpha, 0f, 1f)) + offset, 0, 255)));
+      float opacity = Math.clamp(alpha, 0f, 1f);
+      if (opacity <= 0.001f)
+         return;
+      int a = Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
+      vg.roundedRectangle(x, y, width, height, radius, Theme.surfaceContainerHigh(a));
    }
 
    public static void renderCompact(NVGU vg, float x, float y, float width, float height,
@@ -223,8 +217,11 @@ public final class WsaTheme {
 
    public static void renderCompact(NVGU vg, float x, float y, float width, float height,
          float tl, float tr, float br, float bl, float alpha, int offset) {
-      vg.roundedRectangle(x, y, width, height, tl, tr, br, bl,
-            withAlpha(RAISED, Math.clamp((int) (74 * Math.clamp(alpha, 0f, 1f)) + offset, 0, 255)));
+      float opacity = Math.clamp(alpha, 0f, 1f);
+      if (opacity <= 0.001f)
+         return;
+      int a = Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
+      vg.roundedRectangle(x, y, width, height, tl, tr, br, bl, Theme.surfaceContainerHigh(a));
    }
 
    /** Connected glass for a stepped column of variable-width rows. */
@@ -238,7 +235,7 @@ public final class WsaTheme {
          vg.liquidGlassConnectedRoundedRectangles(CONNECTED_BOXES, CONNECTED_RADII, written, opacity, COMPACT_GLASS);
    }
 
-   /** Translucent connected body for a stepped column of variable-width rows. */
+   /** Tonal connected surface for a stepped column of variable-width rows. */
    public static void renderConnected(NVGU vg, List<? extends ConnectedGlassRect> entries,
          float radius, float alpha) {
       if (entries == null || entries.isEmpty())
@@ -264,7 +261,8 @@ public final class WsaTheme {
          written++;
       }
       if (written > 0)
-         vg.roundedRectangles(CONNECTED_GEOMETRY, written, withAlpha(RAISED, (int) (68 * opacity)));
+         vg.roundedRectangles(CONNECTED_GEOMETRY, written,
+               Theme.surfaceContainerHigh(effectsEnabled() ? Math.round(240f * opacity) : 255));
    }
 
    private static int packConnected(List<? extends ConnectedGlassRect> entries, float radius) {

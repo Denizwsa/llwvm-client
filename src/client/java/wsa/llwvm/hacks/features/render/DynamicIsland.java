@@ -243,28 +243,11 @@ public class DynamicIsland extends Module {
                     }
                 }
 
-                // Glass stays genuinely translucent (frosted backdrop shows through);
-                // the opaque fallback is used only when effects are disabled.
-                int bodyTop = glass ? 112 : 255;
-                int bodyBottom = glass ? 146 : 255;
-                Color top = mixOpaque(Theme.panel(), Theme.accent(), glass ? 0.08f : 0f);
-                Color bottom = Theme.input();
+                // Material 3 tonal pill: frosted and translucent when effects are on,
+                // fully opaque surface in Performance mode.
+                int bodyAlpha = glass ? 225 : 255;
                 vg.roundedRectangle(fx, fy, fw, fh, fr,
-                        vg.linearGradient(fx, fy, fw, fh, Math.max(1f, fh),
-                                withAlpha(top, bodyTop),
-                                withAlpha(bottom, bodyBottom),
-                                LinearGradientDirection.TOP_TO_BOTTOM));
-
-                if (glass) {
-                    vg.roundedRectangleBorder(fx, fy, fw, fh, fr, 1f,
-                            withAlpha(Theme.mix(Theme.line(), Theme.accent(), 0.4f), 225), Border.INSIDE);
-                    vg.line(fx + fr * 0.7f, fy + 0.5f, fx + fw - fr * 0.7f, fy + 0.5f, 1f,
-                            withAlpha(Color.WHITE, 135));
-                    vg.roundedRectangle(fx + 5f, fy + 1.4f, fw - 10f, Math.min(13f, fh * 0.36f), fr * 0.6f,
-                            withAlpha(Color.WHITE, 22));
-                } else {
-                    vg.roundedRectangleBorder(fx, fy, fw, fh, fr, 1f, Theme.line(255), Border.INSIDE);
-                }
+                        withAlpha(Theme.surfaceContainerHigh(), bodyAlpha));
 
                 if (targetActive && hurtFlash > 0.02f) {
                     vg.roundedRectangleBorder(fx, fy, fw, fh, fr, 1.4f,
@@ -389,10 +372,10 @@ public class DynamicIsland extends Module {
     }
 
     private static void drawFallbackHead(NVGU vg, LivingEntity target, float x, float y, float size, float s) {
-        vg.roundedRectangle(x, y, size, size, 9f * s, withAlpha(Theme.accent(), 95));
+        vg.roundedRectangle(x, y, size, size, 10f * s, Theme.primaryContainer());
         String name = target.getName().getString();
         String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
-        WsaTheme.text(vg, initial, x + size * 0.5f, y + size * 0.5f, Theme.onAccent(), 255,
+        WsaTheme.text(vg, initial, x + size * 0.5f, y + size * 0.5f, Theme.onPrimaryContainer(), 255,
                 size * 0.44f, true, Alignment.CENTER_MIDDLE);
     }
 
@@ -426,14 +409,12 @@ public class DynamicIsland extends Module {
             }
         }
         if (tex == null) {
-            vg.roundedRectangle(iconX, iconY, icon, icon, 5.5f * s, withAlpha(Theme.accent(), 55));
+            vg.roundedRectangle(iconX, iconY, icon, icon, 6f * s, Theme.primaryContainer());
             String nm = stack.isEmpty() ? "B" : stack.getHoverName().getString();
             String initial = nm.isEmpty() ? "B" : nm.substring(0, 1).toUpperCase(Locale.ROOT);
-            WsaTheme.text(vg, initial, iconX + icon * 0.5f, iconY + icon * 0.5f, Theme.accent(), 255,
-                    icon * 0.46f, true, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, initial, iconX + icon * 0.5f, iconY + icon * 0.5f,
+                    Theme.onPrimaryContainer(), 255, icon * 0.46f, true, Alignment.CENTER_MIDDLE);
         }
-        vg.roundedRectangleBorder(iconX, iconY, icon, icon, 5.5f * s, 1f,
-                withAlpha(Theme.line(), 185), Border.INSIDE);
 
         float textX = iconX + icon + 8f * s;
         WsaTheme.text(vg, countStr, textX, y + h * 0.5f, count > 0 ? Theme.text() : Theme.danger(), 255,

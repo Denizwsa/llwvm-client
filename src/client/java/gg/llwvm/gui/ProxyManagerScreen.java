@@ -71,6 +71,7 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private static final String[] TYPES = {ProxyEntry.SOCKS5, ProxyEntry.SOCKS4, ProxyEntry.HTTP};
+   private static final Color Colors_TRANSPARENT = new Color(0, 0, 0, 0);
    private static final int AUTO_DETECT_SAMPLE = 32;
    private static final ExecutorService DETECT_POOL = Executors.newFixedThreadPool(12, runnable -> {
       Thread thread = new Thread(runnable, "llwvm-proxy-detect");
@@ -189,8 +190,7 @@ public final class ProxyManagerScreen extends Screen {
       long nowMs = System.currentTimeMillis();
       float elapsed = nowMs - openedAt;
 
-      Theme.backdrop(vg, guiW, guiH, 14f, 110);
-      vg.rectangle(0f, 0f, guiW, guiH, new Color(0x10, 0x11, 0x12, 70));
+      Theme.backdrop(vg, guiW, guiH, 14f, 128);
 
       float pad = 24f;
       float headerT = WsaTheme.easeOutCubic(elapsed / 190f);
@@ -234,12 +234,13 @@ public final class ProxyManagerScreen extends Screen {
          for (View v : views) {
             boolean active = v == view;
             boolean hover = inRect(lastMouseX, lastMouseY, cx, y + (h - bh) / 2f, bw, bh);
-            Color bg = active ? a(ACCENT, 190f) : hover ? a(ROW_HOVER, 230f) : a(ROW, 170f);
-            Color fg = active ? a(DARK_TEXT, 255f) : hover ? TEXT : MUTED;
-            vg.roundedRectangle(cx, y + (h - bh) / 2f, bw, bh, bh / 2f, bg);
-            vg.roundedRectangleBorder(cx, y + (h - bh) / 2f, bw, bh, bh / 2f, 1f,
-                  active ? a(ACCENT_BRIGHT, 150f) : a(LINE, 190f), Border.INSIDE);
-            WsaTheme.text(vg, v.name(), cx + bw / 2f, y + h / 2f, fg, 240, 9f, true, Alignment.CENTER_MIDDLE);
+            Color bg = active ? Theme.secondaryContainer()
+                  : (hover ? Theme.onSurface(18) : Colors_TRANSPARENT);
+            if (bg.getAlpha() > 0)
+               vg.roundedRectangle(cx, y + (h - bh) / 2f, bw, bh, bh / 2f, bg);
+            Color fg = active ? Theme.onSecondaryContainer() : (hover ? TEXT : MUTED);
+            WsaTheme.text(vg, v.name(), cx + bw / 2f, y + h / 2f, fg, active ? 250 : 225, 9.5f, active,
+                  Alignment.CENTER_MIDDLE);
             targets.add(new ClickTarget(cx, y + (h - bh) / 2f, bw, bh, () -> {
                view = v;
                setFocusedField(null);
@@ -258,14 +259,12 @@ public final class ProxyManagerScreen extends Screen {
                String label = i == 0 ? "AUTO" : "FALLBACK";
                float px = right - pillW * (2 - i) - (i == 0 ? 6f : 0f);
                boolean hover = inRect(lastMouseX, lastMouseY, px, py, pillW, 24f);
-               vg.roundedRectangle(px, py, pillW, 24f, 12f, hover ? a(ROW_HOVER, 220f) : a(ROW, 160f));
-               vg.roundedRectangleBorder(px, py, pillW, 24f, 12f, 1f, a(LINE, 180f), Border.INSIDE);
-               WsaTheme.text(vg, label, px + 10f, py + 12f, auto ? ACCENT_BRIGHT : MUTED, 235, 8.5f, true,
+               vg.roundedRectangle(px, py, pillW, 26f, 13f,
+                     hover ? Theme.surfaceContainerHighest() : Theme.surfaceContainerHigh());
+               WsaTheme.text(vg, label, px + 12f, py + 13f, auto ? TEXT : MUTED, 235, 8.5f, true,
                      Alignment.LEFT_MIDDLE);
-               float tx = px + pillW - 8f - toggleW;
-               vg.roundedRectangle(tx, py + 3f, toggleW, 18f, 9f, auto ? a(ACCENT, 225f) : a(new Color(0x30, 0x31, 0x33), 235f));
-               vg.roundedRectangleBorder(tx, py + 3f, toggleW, 18f, 9f, 1f, auto ? ACCENT_BRIGHT : LINE, Border.INSIDE);
-               vg.circle(tx + (auto ? 27f : 9f), py + 12f, 6.2f, auto ? a(DARK_TEXT, 255f) : MUTED);
+               float tx = px + pillW - 10f - toggleW;
+               GuiKit.pillTrack(vg, tx, py + 4f, toggleW, 18f, auto ? 1f : 0f, 255);
                boolean isAuto = i == 0;
                targets.add(new ClickTarget(px, py, pillW, 24f, () -> {
                   if (isAuto) LlwvmProxies.setAutoSelect(!LlwvmProxies.isAutoSelect());
@@ -724,7 +723,7 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private void renderFileBrowser(NVGU vg) {
-      vg.rectangle(0f, 0f, guiW, guiH, new Color(8, 9, 10, 155));
+      Theme.backdrop(vg, guiW, guiH, 12f, 170);
       float mw = Math.min(guiW - 40f, 720f);
       float mh = Math.min(guiH - 48f, 520f);
       float mx = (guiW - mw) * 0.5f;
@@ -949,16 +948,16 @@ public final class ProxyManagerScreen extends Screen {
       vg.globalAlpha(alpha, () -> {
          panelBox(vg, x, y, w, h, 200);
          float cy = y + h / 2f;
-         LlwvmLogo.wordmark(vg, x + 16f, cy, 14f, LlwvmLogo.TEXT);
+         LlwvmLogo.wordmark(vg, x + 16f, cy, 14f, Theme.text());
          float titleX = x + 16f + LlwvmLogo.wordmarkWidth(vg, 14f) + 10f;
          WsaTheme.text(vg, "/  PROXY MANAGER", titleX, cy, MUTED, 225, 11f, false, Alignment.LEFT_MIDDLE);
          float titleEnd = titleX + vg.textWidth("/  PROXY MANAGER", NVGFonts.INTER.getIdentifier(), 11f);
 
-         float closeSize = 28f;
-         float closeX = x + w - 12f - closeSize;
+         float closeSize = 38f;
+         float closeX = x + w - 10f - closeSize;
          float closeY = y + (h - closeSize) / 2f;
-         iconButton(vg, "hdr:close", closeX, closeY, closeSize, closeSize, 9f, MaterialIcon.CLOSE,
-               MUTED, TEXT, true, this::closeScreen);
+         iconButton(vg, "hdr:close", closeX, closeY, closeSize, closeSize, closeSize / 2f,
+               MaterialIcon.CLOSE, MUTED, TEXT, true, this::closeScreen);
 
          float rightEdge = closeX - 10f;
          ProxyEntry selected = LlwvmProxies.selected();
@@ -980,19 +979,19 @@ public final class ProxyManagerScreen extends Screen {
             float pillH = 26f;
             float pillX = rightEdge - pillW;
             float pillY = y + (h - pillH) / 2f;
-            vg.roundedRectangle(pillX, pillY, pillW, pillH, 13f, a(ROW, 170f));
-            vg.roundedRectangleBorder(pillX, pillY, pillW, pillH, 13f, 1f,
-                  active ? a(ACCENT, 120f) : a(LINE, 185f), Border.INSIDE);
-            float dotX = pillX + 13f;
+            vg.roundedRectangle(pillX, pillY, pillW, pillH, 13f,
+                  active ? Theme.primaryContainer() : Theme.surfaceContainerHighest());
+            float dotX = pillX + 14f;
             float dotY = pillY + pillH / 2f;
             if (active) {
                float pulse = (nowMs % 1400L) / 1400f;
                vg.circleBorder(dotX, dotY, 3.4f + pulse * 5f, 1f, a(OK, (1f - pulse) * 95f));
-               vg.circle(dotX, dotY, 3.2f, OK);
+               vg.circle(dotX, dotY, 3.4f, OK);
             } else {
-               vg.circle(dotX, dotY, 3.2f, DIM);
+               vg.circle(dotX, dotY, 3.4f, DIM);
             }
-            WsaTheme.text(vg, pillText, pillX + 22f, dotY, active ? TEXT : MUTED, 235, pillFont, true,
+            WsaTheme.text(vg, pillText, pillX + 24f, dotY,
+                  active ? Theme.onPrimaryContainer() : MUTED, 240, pillFont, true,
                   Alignment.LEFT_MIDDLE);
          }
       });
@@ -1009,15 +1008,14 @@ public final class ProxyManagerScreen extends Screen {
          panelBox(vg, x, y, w, h, 190);
          WsaTheme.label(vg, "PROXIES (" + entries.size() + ")", x + 16f, y + 12f, ACCENT, 230);
 
-         float sw = 36f;
-         float sh = 18f;
+         float sw = 40f;
+         float sh = 22f;
          float sx = x + w - 16f - sw;
-         float sy = y + 11f;
+         float sy = y + 9f;
          String stateLabel = enabled ? "PROXY ON" : "PROXY OFF";
-         Color stateColor = enabled ? ACCENT_BRIGHT : MUTED;
+         Color stateColor = enabled ? ACCENT : MUTED;
          WsaTheme.text(vg, stateLabel, sx - 10f, sy + sh / 2f, stateColor, 225, 9f, true, Alignment.RIGHT_MIDDLE);
          toggleSwitch(vg, "master", sx, sy, enabled, !entries.isEmpty(), () -> LlwvmProxies.setEnabled(!LlwvmProxies.isEnabled()));
-         vg.line(x + 1f, y + 38f, x + w - 1f, y + 38f, 1f, a(LINE, 185f));
 
          float footerH = 48f;
          float listTop = y + 46f;
@@ -1121,28 +1119,12 @@ public final class ProxyManagerScreen extends Screen {
 
       vg.save();
       vg.globalAlpha(appear, () -> {
-         Color base = mix(a(ROW, 175f), a(ROW_HOVER, 225f), hoverT);
-         if (activeT > 0.001f)
-            base = mix(base, a(new Color(0x36, 0x2F, 0x22), 230f), activeT * 0.75f);
+         Color base = mix(Theme.surfaceContainerHigh(), Theme.onSurface(24), hoverT);
          if (selectT > 0.001f)
-            base = mix(base, a(new Color(0x2A, 0x2A, 0x2C), 235f), selectT * 0.6f);
-
-         if (active && WsaTheme.effectsEnabled())
-            WsaTheme.glow(vg, rx, rowY, rw, rowH, 14f, ACCENT,
-                  (int) (26f + 8f * Math.sin(nowMs / 500.0)));
-
-         vg.roundedRectangle(rx, rowY, rw, rowH, 14f, base);
-         Color border = mix(a(LINE, 190f), a(new Color(0x4A, 0x4B, 0x4D), 230f), hoverT);
-         border = mix(border, a(ACCENT, 190f), activeT);
-         border = mix(border, a(TEXT, 110f), selectT * (1f - activeT));
-         vg.roundedRectangleBorder(rx, rowY, rw, rowH, 14f, 1f, border, Border.INSIDE);
-
-         float barAlpha = Math.max(activeT, selectT * 0.55f);
-         if (barAlpha > 0.02f) {
-            float bh = (rowH - 28f) * (0.5f + 0.5f * activeT);
-            vg.roundedRectangle(rx + 9f, rowY + (rowH - bh) / 2f, 3f, bh, 1.5f,
-                  a(mix(MUTED, ACCENT_BRIGHT, activeT), 220f * barAlpha));
-         }
+            base = mix(base, Theme.primaryContainer(), selectT * 0.85f);
+         if (activeT > 0.001f)
+            base = mix(base, Theme.secondaryContainer(), activeT);
+         vg.roundedRectangle(rx, rowY, rw, rowH, 20f, base);
 
          float leftX = rx + 20f;
          String typeLabel = p.type;
@@ -1151,10 +1133,9 @@ public final class ProxyManagerScreen extends Screen {
          float pillW = typeTW + 16f;
          float pillH = 16f;
          float pillY = rowY + 10f;
-         vg.roundedRectangle(leftX, pillY, pillW, pillH, 8f, a(ACCENT, 34f));
-         vg.roundedRectangleBorder(leftX, pillY, pillW, pillH, 8f, 1f, a(ACCENT, 125f), Border.INSIDE);
-         WsaTheme.text(vg, typeLabel, leftX + pillW / 2f, pillY + pillH / 2f, ACCENT_BRIGHT, 245, typeSize, true,
-               Alignment.CENTER_MIDDLE);
+         vg.roundedRectangle(leftX, pillY, pillW, pillH, pillH / 2f, Theme.primaryContainer());
+         WsaTheme.text(vg, typeLabel, leftX + pillW / 2f, pillY + pillH / 2f, Theme.onPrimaryContainer(), 245,
+               typeSize, true, Alignment.CENTER_MIDDLE);
          if (p.hasAuth()) {
             float lockX = leftX + pillW + 8f;
             icon(vg, MaterialIcon.LOCK, lockX, pillY + pillH / 2f, 10f, MUTED, Alignment.LEFT_MIDDLE);
@@ -1320,15 +1301,13 @@ public final class ProxyManagerScreen extends Screen {
 
       float segW = w / TYPES.length;
       float pos = animStable("seg:idx", targetIndex, 14f);
-      vg.roundedRectangle(x, y, w, h, h / 2f, a(INPUT, 190f));
-      vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, a(LINE, 185f), Border.INSIDE);
+      vg.roundedRectangle(x, y, w, h, h / 2f, Theme.surfaceContainerHighest());
 
       float inset = 3f;
       float hiW = segW - inset * 2f;
       float hiX = x + inset + segW * pos;
       float hiH = h - inset * 2f;
-      vg.roundedRectangle(hiX, y + inset, hiW, hiH, hiH / 2f, a(ACCENT, 52f));
-      vg.roundedRectangleBorder(hiX, y + inset, hiW, hiH, hiH / 2f, 1f, a(ACCENT, 160f), Border.INSIDE);
+      vg.roundedRectangle(hiX, y + inset, hiW, hiH, hiH / 2f, Theme.secondaryContainer());
 
       for (int i = 0; i < TYPES.length; i++) {
          float sx = x + i * segW;
@@ -1350,13 +1329,10 @@ public final class ProxyManagerScreen extends Screen {
       float hoverT = animStable("field:hover:" + field.name(), hovered ? 1f : 0f, 16f);
       float focusT = animStable("field:focus:" + field.name(), focused ? 1f : 0f, 15f);
 
-      Color bg = mix(a(INPUT, 180f), a(INPUT, 225f), hoverT);
-      vg.roundedRectangle(x, y, w, h, 10f, bg);
-      if (focusT > 0.02f && WsaTheme.effectsEnabled())
-         WsaTheme.glow(vg, x, y, w, h, 10f, ACCENT, (int) (18f * focusT));
-      Color border = mix(a(LINE, 190f), a(new Color(0x4A, 0x4B, 0x4D), 220f), hoverT);
-      border = mix(border, a(ACCENT, 210f), focusT);
-      vg.roundedRectangleBorder(x, y, w, h, 10f, 1f, border, Border.INSIDE);
+      vg.roundedRectangle(x, y, w, h, 12f, Theme.surfaceContainerHighest());
+      Color border = mix(a(Theme.outlineVariant(), 220f), Theme.outline(), hoverT);
+      border = mix(border, ACCENT, focusT);
+      vg.roundedRectangleBorder(x, y, w, h, 12f, 1f + focusT, border, Border.INSIDE);
 
       float cy = y + h / 2f;
       float iconX = x + 11f;
@@ -1388,8 +1364,7 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private void renderRouteInfo(NVGU vg, float x, float y, float w, float h, long nowMs) {
-      vg.roundedRectangle(x, y, w, h, 12f, a(INPUT, 170f));
-      vg.roundedRectangleBorder(x, y, w, h, 12f, 1f, a(LINE, 170f), Border.INSIDE);
+      vg.roundedRectangle(x, y, w, h, 16f, Theme.surfaceContainerHighest());
       WsaTheme.label(vg, "ACTIVE ROUTE", x + 12f, y + 10f, MUTED, 210);
 
       ProxyEntry selected = LlwvmProxies.selected();
@@ -1424,23 +1399,21 @@ public final class ProxyManagerScreen extends Screen {
                            boolean enabled, boolean interactive, Runnable action) {
       boolean hovered = enabled && interactive && inRect(lastMouseX, lastMouseY, x, y, w, h);
       float hv = animStable(key + ":h", hovered ? 1f : 0f, 16f);
-      if (primary && enabled && WsaTheme.effectsEnabled())
-         WsaTheme.glow(vg, x, y, w, h, h / 2f, ACCENT, (int) (16f + 26f * hv));
-
       Color bg;
       Color fg;
-      Color border;
       if (primary) {
-         bg = mix(a(ACCENT, enabled ? 190f : 65f), a(ACCENT_BRIGHT, 250f), hv);
-         fg = a(DARK_TEXT, enabled ? 255f : 140f);
-         border = a(ACCENT_BRIGHT, enabled ? 130f + 60f * hv : 60f);
+         bg = !enabled ? Theme.surfaceContainerHighest()
+               : mix(Theme.primary(), Theme.onPrimary(), 0.10f * hv);
+         fg = enabled ? Theme.onPrimary() : Theme.onSurfaceVariant();
+         vg.roundedRectangle(x, y, w, h, h / 2f, bg);
       } else {
-         bg = mix(a(ROW, enabled ? 165f : 90f), a(ROW_HOVER, 230f), hv);
-         fg = enabled ? mix(MUTED, TEXT, hv) : a(MUTED, 150f);
-         border = mix(a(LINE, 195f), a(new Color(0x4A, 0x4B, 0x4D), 235f), hv);
+         bg = mix(Theme.onSurface(0), Theme.primary(18), hv);
+         fg = enabled ? mix(Theme.primary(), TEXT, hv * 0.4f) : Theme.onSurfaceVariant();
+         if (bg.getAlpha() > 0)
+            vg.roundedRectangle(x, y, w, h, h / 2f, bg);
+         vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
+               enabled ? Theme.outline() : Theme.outlineVariant(150), Border.INSIDE);
       }
-      vg.roundedRectangle(x, y, w, h, h / 2f, bg);
-      vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, border, Border.INSIDE);
 
       float fontSize = h <= 22f ? 8.5f : (h <= 26f ? 9.5f : 10.5f);
       String font = NVGFonts.INTER_SEMIBOLD.getIdentifier();
@@ -1460,22 +1433,10 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private void toggleSwitch(NVGU vg, String key, float x, float y, boolean on, boolean interactive, Runnable action) {
-      float w = 36f;
-      float h = 18f;
-      boolean hovered = interactive && inRect(lastMouseX, lastMouseY, x - 2f, y - 2f, w + 4f, h + 4f);
-      float hv = animStable(key + ":h", hovered ? 1f : 0f, 16f);
+      float w = 40f;
+      float h = 22f;
       float t = animStable(key + ":t", on ? 1f : 0f, 16f);
-
-      Color track = mix(a(new Color(0x30, 0x31, 0x33), 235f), a(ACCENT, 225f), t);
-      track = mix(track, TEXT, 0.10f * hv);
-      vg.roundedRectangle(x, y, w, h, h / 2f, track);
-      vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, mix(a(LINE, 200f), a(ACCENT_BRIGHT, 185f), t),
-            Border.INSIDE);
-
-      float knobX = x + 9f + (w - 18f) * t;
-      float knobY = y + h / 2f;
-      vg.circle(knobX, knobY + 0.7f, 6.4f, a(new Color(0x0D, 0x0E, 0x0F), 85f));
-      vg.circle(knobX, knobY, 6.2f, mix(TEXT, DARK_TEXT, t));
+      GuiKit.pillTrack(vg, x, y, w, h, t, 255);
       if (interactive)
          targets.add(new ClickTarget(x - 3f, y - 3f, w + 6f, h + 6f, action));
    }
@@ -1484,9 +1445,8 @@ public final class ProxyManagerScreen extends Screen {
                            Color idleFg, Color hoverFg, boolean interactive, Runnable action) {
       boolean hovered = interactive && inRect(lastMouseX, lastMouseY, x, y, w, h);
       float hv = animStable(key + ":h", hovered ? 1f : 0f, 16f);
-      vg.roundedRectangle(x, y, w, h, radius, mix(a(ROW_HOVER, 0f), a(hoverFg, 45f), hv));
-      vg.roundedRectangleBorder(x, y, w, h, radius, 1f, mix(a(LINE, 140f), a(hoverFg, 145f), hv),
-            Border.INSIDE);
+      if (hv > 0.001f)
+         vg.roundedRectangle(x, y, w, h, radius, a(hoverFg, 28f * hv));
       icon(vg, glyph, x + w / 2f, y + h / 2f, Math.min(w, h) * 0.56f, mix(idleFg, hoverFg, hv),
             Alignment.CENTER_MIDDLE);
       if (interactive)
@@ -1506,8 +1466,14 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private void panelBox(NVGU vg, float x, float y, float w, float h, float alpha) {
-      vg.roundedRectangle(x, y, w, h, 14f, a(PANEL, alpha));
-      vg.roundedRectangleBorder(x, y, w, h, 14f, 1f, a(LINE, Math.min(255f, alpha + 30f)), Border.INSIDE);
+      if (WsaTheme.effectsEnabled()) {
+         vg.beginEffectBatch();
+         WsaTheme.renderPanelEffects(vg, x, y, w, h, 24f, 0.55f);
+         vg.flushEffectBatch();
+         vg.roundedRectangle(x, y, w, h, 24f, a(PANEL, Math.min(235f, alpha)));
+      } else {
+         vg.roundedRectangle(x, y, w, h, 24f, a(PANEL, 255f));
+      }
    }
 
    // ------------------------------------------------------------------ actions

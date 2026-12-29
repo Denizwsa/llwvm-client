@@ -70,11 +70,10 @@ public class TitleScreenMixin {
                                 String title, String subtitle, boolean hover) {
         surface(vg, x, y, w, h, hover);
         float tileR = 14f;
-        float tx = x + 8f + tileR;
+        float tx = x + 10f + tileR;
         float ty = y + h / 2f;
-        vg.circle(tx, ty, tileR, Theme.accent(hover ? 58 : 36));
-        vg.circleBorder(tx, ty, tileR, 1f, Theme.accent(hover ? 185 : 130));
-        vg.text(icon, tx, ty, Theme.accent(hover ? 255 : 235),
+        vg.circle(tx, ty, tileR, Theme.primaryContainer());
+        vg.text(icon, tx, ty, Theme.onPrimaryContainer(),
                 NVGFonts.ICON.getIdentifier(), 14f, Alignment.CENTER_MIDDLE);
         float textX = x + 8f + tileR * 2f + 9f;
         float maxW = Math.max(40f, x + w - 12f - textX);
@@ -91,10 +90,17 @@ public class TitleScreenMixin {
     }
 
     private static void surface(NVGU vg, float x, float y, float w, float h, boolean hover) {
-        vg.roundedRectangle(x, y, w, h, 12f,
-                hover ? Theme.rowHover(240) : Theme.panel(228));
-        vg.roundedRectangleBorder(x, y, w, h, 12f, 1f,
-                hover ? Theme.accent(150) : Theme.line(235), Border.INSIDE);
+        float radius = h / 2f;
+        if (WsaTheme.effectsEnabled()) {
+            vg.beginEffectBatch();
+            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 0.82f);
+            vg.flushEffectBatch();
+            vg.roundedRectangle(x, y, w, h, radius,
+                    hover ? Theme.surfaceContainerHighest(235) : Theme.surfaceContainerHigh(215));
+        } else {
+            vg.roundedRectangle(x, y, w, h, radius,
+                    hover ? Theme.surfaceContainerHighest() : Theme.surfaceContainerHigh());
+        }
     }
 
     private static String fit(NVGU vg, String text, String id, float size, float maxWidth) {

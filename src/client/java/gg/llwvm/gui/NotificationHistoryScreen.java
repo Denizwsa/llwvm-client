@@ -73,37 +73,26 @@ public final class NotificationHistoryScreen extends Screen {
         float width = guiW - pad * 2f;
         float headerY = 20f + offY;
         float headerH = 44f;
-        vg.roundedRectangle(x, headerY, width, headerH, 14f, Theme.panel(225));
-        vg.roundedRectangleBorder(x, headerY, width, headerH, 14f, 1f, Theme.line(235), Border.INSIDE);
+        vg.roundedRectangle(x, headerY, width, headerH, 24f,
+                Theme.surfaceContainerHigh(GuiKit.glass() ? 245 : 255));
         float cy = headerY + headerH / 2f;
         LlwvmLogo.wordmark(vg, x + 16f, cy, 14f, Theme.text());
         float tx = x + 16f + LlwvmLogo.wordmarkWidth(vg, 14f) + 10f;
         WsaTheme.text(vg, "/  NOTIFICATIONS", tx, cy, Theme.muted(), 225, 11f, false, Alignment.LEFT_MIDDLE);
 
-        float closeSize = 28f;
-        float closeX = x + width - 12f - closeSize;
+        float closeSize = 36f;
+        float closeX = x + width - 10f - closeSize;
         float closeY = headerY + (headerH - closeSize) / 2f;
         boolean closeHover = inRect(lastMouseX, lastMouseY, closeX, closeY, closeSize, closeSize);
-        vg.roundedRectangle(closeX, closeY, closeSize, closeSize, 9f,
-                closeHover ? Theme.rowHover() : Theme.row());
-        vg.roundedRectangleBorder(closeX, closeY, closeSize, closeSize, 9f, 1f,
-                Theme.line(closeHover ? 255 : 200), Border.INSIDE);
-        vg.text(MaterialIcon.CLOSE, closeX + closeSize / 2f, closeY + closeSize / 2f,
-                closeHover ? Theme.text() : Theme.muted(), NVGFonts.ICON.getIdentifier(), 11f,
-                Alignment.CENTER_MIDDLE);
+        GuiKit.iconButton(vg, closeX + closeSize / 2f, closeY + closeSize / 2f, closeSize,
+                MaterialIcon.CLOSE, false, closeHover, false);
 
-        float clearHoverT = WsaTheme.approach(clearHover ? 1f : 0f, clearHover ? 1f : 0f, 1f, 20f);
-        float clearW = 74f;
-        float clearH = 24f;
-        float clearX = closeX - 10f - clearW;
-        clearHover = inRect(lastMouseX, lastMouseY, clearX, headerY + (headerH - clearH) / 2f, clearW, clearH);
-        boolean clearHot = clearHover;
-        vg.roundedRectangle(clearX, headerY + (headerH - clearH) / 2f, clearW, clearH, 12f,
-                clearHot ? Theme.rowHover() : Theme.row());
-        vg.roundedRectangleBorder(clearX, headerY + (headerH - clearH) / 2f, clearW, clearH, 12f, 1f,
-                Theme.line(200), Border.INSIDE);
-        WsaTheme.text(vg, "CLEAR", clearX + clearW / 2f, headerY + headerH / 2f,
-                clearHot ? Theme.text() : Theme.muted(), 235, 9f, true, Alignment.CENTER_MIDDLE);
+        float clearW = 78f;
+        float clearH = 30f;
+        float clearX = closeX - 8f - clearW;
+        boolean clearHot = inRect(lastMouseX, lastMouseY, clearX, headerY + (headerH - clearH) / 2f, clearW, clearH);
+        GuiKit.tonalButton(vg, clearX, headerY + (headerH - clearH) / 2f, clearW, clearH,
+                "Clear all", clearHot, true);
 
         List<NotificationLog.Entry> entries = new ArrayList<>(NotificationLog.all());
         float panelY = headerY + headerH + 12f;
@@ -112,8 +101,8 @@ public final class NotificationHistoryScreen extends Screen {
         listY = panelY + 8f;
         listW = width;
         listH = panelH - 16f;
-        vg.roundedRectangle(x, panelY, width, panelH, 14f, Theme.panel(200));
-        vg.roundedRectangleBorder(x, panelY, width, panelH, 14f, 1f, Theme.line(220), Border.INSIDE);
+        vg.roundedRectangle(x, panelY, width, panelH, 24f,
+                Theme.surfaceContainerHigh(GuiKit.glass() ? 235 : 255));
 
         float contentH = Math.max(0f, entries.size() * ROW_H - 4f);
         maxScroll = Math.max(0f, contentH - listH);
@@ -132,7 +121,7 @@ public final class NotificationHistoryScreen extends Screen {
                 if (ry + ROW_H > listY && ry < listY + listH) {
                     boolean hover = inRect(lastMouseX, lastMouseY, listX + 8f, ry, listW - 16f, ROW_H - 4f);
                     if (hover) {
-                        vg.roundedRectangle(listX + 8f, ry, listW - 16f, ROW_H - 4f, 9f, Theme.row());
+                        vg.roundedRectangle(listX + 8f, ry, listW - 16f, ROW_H - 4f, 18f, Theme.onSurface(16));
                     }
                     Color dot = entry.ok() ? Theme.ok() : Theme.danger();
                     vg.circle(listX + 24f, ry + 16f, 3.2f, dot);
@@ -157,8 +146,8 @@ public final class NotificationHistoryScreen extends Screen {
             float trackH = listH - 4f;
             float thumbH = Math.max(24f, trackH * (listH / Math.max(listH, contentH)));
             float thumbY = trackY + (scroll / maxScroll) * (trackH - thumbH);
-            vg.roundedRectangle(trackX, trackY, 3f, trackH, 1.5f, Theme.line(160));
-            vg.roundedRectangle(trackX, thumbY, 3f, thumbH, 1.5f, Theme.accent(200));
+            vg.roundedRectangle(trackX, trackY, 4f, trackH, 2f, Theme.outlineVariant(90));
+            vg.roundedRectangle(trackX, thumbY, 4f, thumbH, 2f, Theme.muted(185));
         }
     }
 

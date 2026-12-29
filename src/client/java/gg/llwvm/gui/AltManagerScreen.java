@@ -184,38 +184,35 @@ public final class AltManagerScreen extends Screen {
             winX = Math.max(0f, (guiW - winW) / 2f);
         }
         int panelAlpha = (int) (248 * openAlpha);
-        GuiKit.panel(vg, winX, winY, winW, winH, 16f, panelAlpha);
+        GuiKit.panel(vg, winX, winY, winW, winH, 24f, panelAlpha);
 
         // Header
         LlwvmLogo.wordmark(vg, winX + 20f, winY + 26f, 14f, TEXT);
         WsaTheme.text(vg, "/  ALT MANAGER", winX + 20f + LlwvmLogo.wordmarkWidth(vg, 14f) + 8f, winY + 26f,
                 MUTED, 215, 10.5f, false, Alignment.LEFT_MIDDLE);
         String current = MinecraftName.of();
-        float closeX = winX + winW - 40f;
-        float closeY = winY + 14f;
-        boolean closeHover = contains(closeX, closeY, 26f, 26f, lastMouseX, lastMouseY);
-        vg.roundedRectangle(closeX, closeY, 26f, 26f, 9f,
-                closeHover ? Theme.rowHover(240) : Theme.input(170));
-        vg.roundedRectangleBorder(closeX, closeY, 26f, 26f, 9f, 1f,
-                closeHover ? Theme.line(230) : Theme.line(150), Border.INSIDE);
-        GuiKit.icon(vg, MaterialIcon.CLOSE, closeX + 13f, closeY + 13f, 14f,
-                closeHover ? TEXT : MUTED, 230, Alignment.CENTER_MIDDLE);
-        targets.add(new ClickTarget(closeX, closeY, 26f, 26f,
+        float closeS = 38f;
+        float closeX = winX + winW - 12f - closeS;
+        float closeY = winY + 12f;
+        boolean closeHover = contains(closeX, closeY, closeS, closeS, lastMouseX, lastMouseY);
+        GuiKit.iconButton(vg, closeX + closeS / 2f, closeY + closeS / 2f, closeS,
+                MaterialIcon.CLOSE, false, closeHover, false);
+        targets.add(new ClickTarget(closeX, closeY, closeS, closeS,
                 () -> LlwvmClient.clientGuiClose(this), null));
 
         float sigW = Math.min(210f, Math.max(110f, vg.textWidth(current,
                 NVGFonts.INTER_SEMIBOLD.getIdentifier(), 11f) + 62f));
-        float sigX = closeX - 10f - sigW;
-        vg.roundedRectangle(sigX, winY + 14f, sigW, 26f, 13f, Theme.input(150));
-        vg.roundedRectangleBorder(sigX, winY + 14f, sigW, 26f, 13f, 1f, Theme.line(150), Border.INSIDE);
-        GuiKit.avatar(vg, sigX + 16f, winY + 27f, 8f, current, false);
-        WsaTheme.text(vg, "SIGNED IN", sigX + 30f, winY + 27f, MUTED, 190, 8f, true,
+        float sigH = 32f;
+        float sigX = closeX - 8f - sigW;
+        float sigY = winY + 15f;
+        vg.roundedRectangle(sigX, sigY, sigW, sigH, 16f, Theme.surfaceContainerHighest());
+        GuiKit.avatar(vg, sigX + 18f, sigY + 16f, 9f, current, false);
+        WsaTheme.text(vg, "SIGNED IN", sigX + 33f, sigY + 16f, MUTED, 195, 8f, true,
                 Alignment.LEFT_MIDDLE);
         float signedLabelW = vg.textWidth("SIGNED IN", NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8f) + 8f;
         WsaTheme.text(vg, GuiKit.fit(vg, current, NVGFonts.INTER_MEDIUM.getIdentifier(), 10f,
-                        sigW - 36f - signedLabelW),
-                sigX + 30f + signedLabelW, winY + 27f, OK, 230, 10f, true, Alignment.LEFT_MIDDLE);
-        GuiKit.hairline(vg, winX + 16f, winX + winW - 16f, winY + 50f, 150);
+                        sigW - 40f - signedLabelW),
+                sigX + 33f + signedLabelW, sigY + 16f, OK, 235, 10f, true, Alignment.LEFT_MIDDLE);
 
         float cx = winX + 20f;
         float cy = winY + 62f;
@@ -236,7 +233,7 @@ public final class AltManagerScreen extends Screen {
         rightY = y;
         rightW = w;
         rightH = h;
-        GuiKit.card(vg, x, y, w, h, 14f, Theme.input(), 176, 185);
+        GuiKit.card(vg, x, y, w, h, 20f, Theme.input(), 176, 185);
         final float DETAIL_H = 202f;
         final float SESSION_H = 226f;
         float contentH = DETAIL_H + SESSION_H;
@@ -265,13 +262,13 @@ public final class AltManagerScreen extends Screen {
             float trackH = Math.max(20f, h - 16f);
             float thumbH = Math.max(24f, trackH * h / contentH);
             float thumbY = trackY + (trackH - thumbH) * (detailScroll / detailMaxScroll);
-            vg.roundedRectangle(x + w - 7f, trackY, 3f, trackH, 1.5f, Theme.line(140));
+            vg.roundedRectangle(x + w - 7f, trackY, 4f, trackH, 2f, Theme.outlineVariant(80));
             vg.roundedRectangle(x + w - 7f, thumbY, 3f, thumbH, 1.5f, Theme.muted(160));
         }
     }
 
     private void renderAccountsCard(NVGU vg, float x, float y, float w, float h) {
-        GuiKit.card(vg, x, y, w, h, 14f, Theme.input(), 185, 185);
+        GuiKit.card(vg, x, y, w, h, 20f, Theme.input(), 185, 185);
         List<LlwvmAccounts.Account> accounts = sortedAccounts();
         int total = LlwvmAccounts.all().size();
         String count = accounts.size() == total ? String.valueOf(total) : accounts.size() + "/" + total;
@@ -287,9 +284,7 @@ public final class AltManagerScreen extends Screen {
         float sortY = y + 9f;
         boolean sortHover = contains(sortX, sortY, sortW, sortH, lastMouseX, lastMouseY);
         vg.roundedRectangle(sortX, sortY, sortW, sortH, 12f,
-                sortHover ? Theme.rowHover(230) : Theme.input(170));
-        vg.roundedRectangleBorder(sortX, sortY, sortW, sortH, 12f, 1f,
-                sortHover ? Theme.line(220) : Theme.line(150), Border.INSIDE);
+                sortHover ? Theme.surfaceContainerHighest() : Theme.surfaceContainerHigh());
         GuiKit.icon(vg, MaterialIcon.RELOAD, sortX + 14f, sortY + 12f, 10f,
                 sortHover ? TEXT : MUTED, 200, Alignment.CENTER_MIDDLE);
         WsaTheme.text(vg, sortByName ? "A–Z" : "Recent", sortX + 25f, sortY + 12f,
@@ -302,14 +297,15 @@ public final class AltManagerScreen extends Screen {
         float fy = y + 44f;
         float fw = w - 28f;
         float fh = 32f;
-        vg.roundedRectangle(fx, fy, fw, fh, 10f, Theme.input(filterFocused ? 240 : 205));
-        vg.roundedRectangleBorder(fx, fy, fw, fh, 10f, 1f,
-                filterFocused ? ACCENT : Theme.line(175), Border.INSIDE);
-        GuiKit.icon(vg, MaterialIcon.SEARCH, fx + 15f, fy + fh / 2f, 13f,
-                filterFocused ? ACCENT : MUTED, 215, Alignment.CENTER_MIDDLE);
+        vg.roundedRectangle(fx, fy, fw, fh, fh / 2f, Theme.surfaceContainerHighest());
+        if (filterFocused) {
+            vg.roundedRectangleBorder(fx, fy, fw, fh, fh / 2f, 2f, ACCENT, Border.INSIDE);
+        }
+        GuiKit.icon(vg, MaterialIcon.SEARCH, fx + 17f, fy + fh / 2f, 13f,
+                filterFocused ? ACCENT : MUTED, 220, Alignment.CENTER_MIDDLE);
         String shownFilter = filter.isEmpty() ? "Search accounts" : filter + (filterFocused ? "_" : "");
-        WsaTheme.text(vg, GuiKit.fit(vg, shownFilter, NVGFonts.INTER.getIdentifier(), 10.8f, fw - 42f),
-                fx + 29f, fy + fh / 2f, filter.isEmpty() ? MUTED : TEXT, 225, 10.8f, false,
+        WsaTheme.text(vg, GuiKit.fit(vg, shownFilter, NVGFonts.INTER.getIdentifier(), 10.8f, fw - 46f),
+                fx + 34f, fy + fh / 2f, filter.isEmpty() ? MUTED : TEXT, 232, 10.8f, false,
                 Alignment.LEFT_MIDDLE);
         targets.add(new ClickTarget(fx, fy, fw, fh,
                 () -> { setInputFocused(false); setFilterFocused(true); }, null));
@@ -353,14 +349,11 @@ public final class AltManagerScreen extends Screen {
                     boolean hover = contains(rx, rowY, rw, ROW_H, lastMouseX, lastMouseY)
                             && contains(x + 2f, listTop, w - 4f, viewH, lastMouseX, lastMouseY);
                     if (selected) {
-                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.rowHover(242));
-                        vg.roundedRectangleBorder(rx, rowY, rw, ROW_H, 11f, 1f,
-                                Theme.accent(140), Border.INSIDE);
-                        vg.roundedRectangle(rx, rowY + 14f, 3f, ROW_H - 28f, 1.5f, ACCENT);
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 16f, Theme.secondaryContainer());
                     } else if (active) {
-                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.rowHover(196));
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 16f, Theme.primaryContainer(150));
                     } else if (hover) {
-                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.row(175));
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 16f, Theme.onSurface(16));
                     }
                     GuiKit.avatar(vg, rx + 24f, rowY + ROW_H / 2f, 15f, account.name, active);
 
@@ -379,22 +372,22 @@ public final class AltManagerScreen extends Screen {
                     } else {
                         chipLabel = proxyId == null ? "DIRECT" : "MISSING";
                     }
-                    vg.roundedRectangle(chipX, chipY, chipW, chipH, 10f,
-                            boundProxy != null ? Theme.accent(chipHover ? 62 : 34)
-                                    : Theme.input(chipHover ? 230 : 180));
-                    vg.roundedRectangleBorder(chipX, chipY, chipW, chipH, 10f, 1f,
-                            boundProxy != null ? Theme.accent(chipHover ? 200 : 140)
-                                    : Theme.line(chipHover ? 220 : 160), Border.INSIDE);
+                    vg.roundedRectangle(chipX, chipY, chipW, chipH, chipH / 2f,
+                            boundProxy != null ? (chipHover ? Theme.primaryContainer()
+                                    : Theme.primaryContainer(185))
+                                    : (chipHover ? Theme.surfaceContainerHighest() : Theme.surfaceContainerHigh()));
                     GuiKit.icon(vg, MaterialIcon.PUBLIC, chipX + 12f, chipY + chipH / 2f, 9f,
-                            boundProxy != null ? ACCENT : MUTED, 200, Alignment.CENTER_MIDDLE);
+                            boundProxy != null ? Theme.onPrimaryContainer() : (proxyId != null ? DANGER : MUTED),
+                            215, Alignment.CENTER_MIDDLE);
                     WsaTheme.text(vg, chipLabel, chipX + 21f, chipY + chipH / 2f,
-                            boundProxy != null ? ACCENT : (proxyId == null ? MUTED : DANGER),
-                            225, 8.2f, true, Alignment.LEFT_MIDDLE);
+                            boundProxy != null ? Theme.onPrimaryContainer()
+                                    : (proxyId == null ? MUTED : DANGER),
+                            235, 8.2f, true, Alignment.LEFT_MIDDLE);
 
                     String shownName = GuiKit.fit(vg, account.name, NVGFonts.INTER_SEMIBOLD.getIdentifier(),
                             11.3f, Math.max(36f, chipX - (rx + 46f) - 8f));
                     WsaTheme.text(vg, shownName, rx + 46f, rowY + 20f,
-                            active || selected ? TEXT : Theme.text(225), active || selected ? 242 : 220,
+                            selected ? Theme.onSecondaryContainer() : TEXT, selected ? 250 : 230,
                             11.3f, active || selected, Alignment.LEFT_MIDDLE);
                     String status;
                     Color statusColor;
@@ -439,8 +432,8 @@ public final class AltManagerScreen extends Screen {
                 float trackH = viewH - 4f;
                 float thumbH = Math.max(22f, trackH * viewH / (viewH + listMaxScroll));
                 float thumbY = trackY + (trackH - thumbH) * (listScroll / listMaxScroll);
-                vg.roundedRectangle(x + w - 7f, trackY, 3f, trackH, 1.5f, Theme.line(140));
-                vg.roundedRectangle(x + w - 7f, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
+                vg.roundedRectangle(x + w - 7f, trackY, 4f, trackH, 2f, Theme.outlineVariant(80));
+                vg.roundedRectangle(x + w - 7f, thumbY, 4f, thumbH, 2f, Theme.muted(185));
             }
         }
 
@@ -493,8 +486,7 @@ public final class AltManagerScreen extends Screen {
             float pillW = Math.max(58f, vg.textWidth(statusLabel, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8.5f) + 22f);
             float pillX = x + w - 14f - pillW;
             float pillY = top + 5f;
-            vg.roundedRectangle(pillX, pillY, pillW, 20f, 10f, GuiKit.a(statusColor, 34));
-            vg.roundedRectangleBorder(pillX, pillY, pillW, 20f, 10f, 1f, GuiKit.a(statusColor, 135), Border.INSIDE);
+            vg.roundedRectangle(pillX, pillY, pillW, 20f, 10f, GuiKit.a(statusColor, 36));
             WsaTheme.text(vg, statusLabel, pillX + pillW / 2f, pillY + 10f, statusColor, 235, 8.5f,
                     true, Alignment.CENTER_MIDDLE);
         }
@@ -536,20 +528,17 @@ public final class AltManagerScreen extends Screen {
         float proxX = x + 18f;
         float proxY = top + 94f;
         boolean proxHover = contains(proxX, proxY, proxW, proxH, lastMouseX, lastMouseY);
-        vg.roundedRectangle(proxX, proxY, proxW, proxH, 13.5f,
-                boundProxy != null ? Theme.accent(proxHover ? 48 : 26)
-                        : (boundProxy == null && proxyId != null ? GuiKit.a(DANGER, proxHover ? 42 : 22)
-                        : Theme.input(proxHover ? 235 : 185)));
-        vg.roundedRectangleBorder(proxX, proxY, proxW, proxH, 13.5f, 1f,
-                boundProxy != null ? Theme.accent(proxHover ? 190 : 130)
-                        : (proxyId != null ? GuiKit.a(DANGER, proxHover ? 190 : 125)
-                        : Theme.line(proxHover ? 220 : 165)), Border.INSIDE);
-        GuiKit.icon(vg, MaterialIcon.PUBLIC, proxX + 15f, proxY + proxH / 2f, 11f,
-                boundProxy != null ? ACCENT : (proxyId != null ? DANGER : MUTED), 220,
+        vg.roundedRectangle(proxX, proxY, proxW, proxH, proxH / 2f,
+                boundProxy != null ? (proxHover ? Theme.primaryContainer() : Theme.primaryContainer(185))
+                        : (proxyId != null ? GuiKit.a(DANGER, proxHover ? 42 : 24)
+                        : (proxHover ? Theme.surfaceContainerHighest() : Theme.surfaceContainerHigh())));
+        GuiKit.icon(vg, MaterialIcon.PUBLIC, proxX + 16f, proxY + proxH / 2f, 11f,
+                boundProxy != null ? Theme.onPrimaryContainer() : (proxyId != null ? DANGER : MUTED), 225,
                 Alignment.CENTER_MIDDLE);
         WsaTheme.text(vg, GuiKit.fit(vg, proxyText, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.6f, proxW - 44f),
-                proxX + 26f, proxY + proxH / 2f, boundProxy != null ? TEXT : (proxyId != null ? DANGER : MUTED),
-                225, 9.6f, boundProxy != null, Alignment.LEFT_MIDDLE);
+                proxX + 28f, proxY + proxH / 2f,
+                boundProxy != null ? Theme.onPrimaryContainer() : (proxyId != null ? DANGER : MUTED),
+                235, 9.6f, boundProxy != null, Alignment.LEFT_MIDDLE);
         GuiKit.icon(vg, MaterialIcon.RELOAD, proxX + proxW - 14f, proxY + proxH / 2f, 10f,
                 proxHover ? TEXT : MUTED, 185, Alignment.CENTER_MIDDLE);
         addContentTarget(proxX, proxY, proxW, proxH, () -> cycleAccountProxy(account), null);
@@ -615,10 +604,8 @@ public final class AltManagerScreen extends Screen {
             float cancelX = x + w - 14f - cancelW;
             float cancelY = top + 4f;
             boolean ch = contains(cancelX, cancelY, cancelW, cancelH, lastMouseX, lastMouseY);
-            vg.roundedRectangle(cancelX, cancelY, cancelW, cancelH, 11f,
-                    ch ? GuiKit.a(DANGER, 46) : Theme.row(190));
-            vg.roundedRectangleBorder(cancelX, cancelY, cancelW, cancelH, 11f, 1f,
-                    ch ? DANGER : Theme.line(175), Border.INSIDE);
+            vg.roundedRectangle(cancelX, cancelY, cancelW, cancelH, cancelH / 2f,
+                    ch ? GuiKit.a(DANGER, 46) : Theme.surfaceContainerHigh());
             WsaTheme.text(vg, "Cancel", cancelX + cancelW / 2f, cancelY + cancelH / 2f,
                     ch ? DANGER : TEXT, 225, 8.8f, true, Alignment.CENTER_MIDDLE);
             addContentTarget(cancelX, cancelY, cancelW, cancelH, LlwvmAccounts::cancel, null);
@@ -632,9 +619,9 @@ public final class AltManagerScreen extends Screen {
         float fieldY = top + 42f;
         float fieldW = w - 32f;
         float fieldH = 32f;
-        vg.roundedRectangle(fieldX, fieldY, fieldW, fieldH, 10f, Theme.input(inputFocused ? 240 : 205));
-        vg.roundedRectangleBorder(fieldX, fieldY, fieldW, fieldH, 10f, 1f,
-                inputFocused ? ACCENT : Theme.line(175), Border.INSIDE);
+        vg.roundedRectangle(fieldX, fieldY, fieldW, fieldH, 12f, Theme.surfaceContainerHighest());
+        vg.roundedRectangleBorder(fieldX, fieldY, fieldW, fieldH, 12f, inputFocused ? 2f : 1f,
+                inputFocused ? ACCENT : Theme.outline(), Border.INSIDE);
         GuiKit.icon(vg, MaterialIcon.KEY, fieldX + 16f, fieldY + fieldH / 2f, 12f,
                 inputFocused ? ACCENT : MUTED, 210, Alignment.CENTER_MIDDLE);
         String shown;
@@ -662,10 +649,13 @@ public final class AltManagerScreen extends Screen {
         float cancelY = top + 129f;
         float cancelH = 26f;
         boolean cancelHover = contains(fieldX, cancelY, fieldW, cancelH, lastMouseX, lastMouseY);
-        vg.roundedRectangle(fieldX, cancelY, fieldW, cancelH, 13f,
-                hasPending ? (cancelHover ? Theme.rowHover(235) : Theme.row(190)) : Theme.input(125));
-        vg.roundedRectangleBorder(fieldX, cancelY, fieldW, cancelH, 13f, 1f,
-                hasPending ? (cancelHover ? DANGER : Theme.line(190)) : Theme.line(115), Border.INSIDE);
+        vg.roundedRectangle(fieldX, cancelY, fieldW, cancelH, cancelH / 2f,
+                hasPending ? (cancelHover ? GuiKit.a(DANGER, 46) : Theme.surfaceContainerHigh())
+                        : Theme.surfaceContainerHigh(140));
+        if (hasPending) {
+            vg.roundedRectangleBorder(fieldX, cancelY, fieldW, cancelH, cancelH / 2f, 1f,
+                    cancelHover ? DANGER : Theme.outline(), Border.INSIDE);
+        }
         WsaTheme.text(vg, "Cancel pending login", fieldX + fieldW / 2f, cancelY + cancelH / 2f,
                 hasPending ? (cancelHover ? DANGER : TEXT) : MUTED, hasPending ? 225 : 145,
                 9f, true, Alignment.CENTER_MIDDLE);
@@ -673,9 +663,8 @@ public final class AltManagerScreen extends Screen {
 
         float statusY = top + 161f;
         float statusH = 58f;
-        vg.roundedRectangle(fieldX, statusY, fieldW, statusH, 11f, Theme.row(155));
-        vg.roundedRectangleBorder(fieldX, statusY, fieldW, statusH, 11f, 1f,
-                hasPending ? Theme.accent(150) : Theme.line(150), Border.INSIDE);
+        vg.roundedRectangle(fieldX, statusY, fieldW, statusH, 16f,
+                hasPending ? Theme.primaryContainer(150) : Theme.surfaceContainerHigh());
         String statusLabel = hasPending
                 ? "IN PROGRESS" + " .".repeat(1 + (int) (System.currentTimeMillis() / 400) % 3)
                 : "STATUS";
@@ -777,22 +766,17 @@ public final class AltManagerScreen extends Screen {
                         Color dangerTone, Runnable secondary, Runnable action) {
         boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
         if (primary) {
-            vg.roundedRectangle(x, y, w, h, h / 2f, hover ? ACCENT : Theme.accent(210));
-            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, ACCENT, Border.INSIDE);
-        } else if (dangerTone != null) {
-            boolean dh = dangerTone == DANGER && hover;
             vg.roundedRectangle(x, y, w, h, h / 2f,
-                    dh ? GuiKit.a(DANGER, 46) : Theme.row(185));
-            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
-                    dh ? DANGER : GuiKit.a(DANGER, 110), Border.INSIDE);
+                    hover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f) : ACCENT);
+        } else if (dangerTone != null) {
+            if (hover) vg.roundedRectangle(x, y, w, h, h / 2f, GuiKit.a(DANGER, 36));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, GuiKit.a(DANGER, 170), Border.INSIDE);
         } else {
-            vg.roundedRectangle(x, y, w, h, h / 2f, hover ? Theme.rowHover(235) : Theme.row(190));
-            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
-                    hover ? Theme.line(230) : Theme.line(180), Border.INSIDE);
+            if (hover) vg.roundedRectangle(x, y, w, h, h / 2f, Theme.primary(20));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, Theme.outline(), Border.INSIDE);
         }
-        Color labelColor = primary ? Theme.onAccent()
-                : (dangerTone != null ? (hover ? DANGER : GuiKit.a(DANGER, 220))
-                : (hover ? TEXT : Theme.text(225)));
+        Color labelColor = primary ? Theme.onPrimary()
+                : (dangerTone != null ? DANGER : (hover ? Theme.primary() : Theme.primary()));
         WsaTheme.text(vg, GuiKit.fit(vg, label, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 9.8f, w - 16f),
                 x + w / 2f, y + h / 2f, labelColor, 240, 9.8f, true, Alignment.CENTER_MIDDLE);
         addContentTarget(x, y, w, h, action, secondary);

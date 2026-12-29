@@ -50,7 +50,8 @@ public final class LlwvmLogo {
         for (int k = 5; k >= 1; k--) points.add(inner[k]);
         points.add(radial(b, cx, cy, innerR / outerR));
         float[][] ring = points.toArray(new float[0][]);
-        java.awt.Color fill = new java.awt.Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 255);
+        java.awt.Color accent = Theme.accent();
+        java.awt.Color fill = new java.awt.Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 255);
         vg.polygon(ring, fill);
 
         float core = size * 0.1875f;

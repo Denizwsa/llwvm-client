@@ -5,8 +5,8 @@ import java.awt.Color;
 public final class RenderColors {
     public static final Color DEFAULT = Color.WHITE;
 
-    public static final Color LINE = WsaTheme.ACCENT;
-    public static final Color LINE_SECONDARY = WsaTheme.MUTED;
+    public static final Color LINE = WsaTheme.accent();
+    public static final Color LINE_SECONDARY = WsaTheme.muted();
 
     public static final Color KILL_AURA_PREDICTION = LINE_SECONDARY;
     public static final Color KILL_AURA_TELEPORT = LINE;

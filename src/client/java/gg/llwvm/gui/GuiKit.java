@@ -20,12 +20,13 @@ import net.minecraft.resources.Identifier;
 import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
 import org.nvgu.util.Border;
-import org.nvgu.util.LinearGradientDirection;
 import wsa.llwvm.util.account.AccountSkin;
+import wsa.llwvm.utils.nanovg.MaterialIcon;
+import wsa.llwvm.utils.nanovg.NVGFonts;
 import wsa.llwvm.utils.render.TexturePixels;
 import wsa.llwvm.utils.render.WsaTheme;
 
-/** Small shared drawing helpers for the NanoVG screens. */
+/** Shared Material 3 drawing primitives for the NanoVG screens. */
 final class GuiKit {
     private GuiKit() {}
 
@@ -35,11 +36,11 @@ final class GuiKit {
     }
 
     static void icon(NVGU vg, String glyph, float x, float y, float size, Color color, int alpha, Alignment align) {
-        vg.text(glyph, x, y, a(color, alpha), wsa.llwvm.utils.nanovg.NVGFonts.ICON.getIdentifier(), size, align);
+        vg.text(glyph, x, y, a(color, alpha), NVGFonts.ICON.getIdentifier(), size, align);
     }
 
     static void hairline(NVGU vg, float x1, float x2, float y, int alpha) {
-        vg.line(x1, y, x2, y, 1f, a(Theme.line(), alpha));
+        vg.line(x1, y, x2, y, 1f, a(Theme.outlineVariant(), alpha));
     }
 
     static boolean glass() {
@@ -47,62 +48,167 @@ final class GuiKit {
     }
 
     static void glow(NVGU vg, float x, float y, float w, float h, float radius, Color color, int alpha) {
-        if (!glass() || alpha <= 0) return;
-        vg.shadowRoundedRectangle(x, y, w, h, radius, 16f, 3f, 0f, 0f, a(color, alpha));
+        // Material 3 uses tonal elevation instead of colored glows.
     }
 
+    /** M3 filled card: flat tonal surfaceContainerHigh, rounded 16-24dp. */
     static void card(NVGU vg, float x, float y, float w, float h, float radius,
                      Color fill, int fillAlpha, int borderAlpha) {
         if (w <= 0f || h <= 0f) return;
-        Color base = Theme.mix(fill, Theme.panel(), 0.2f);
-        if (glass()) {
+        Color base = Theme.surfaceContainerHigh();
+        if (glass() && fillAlpha > 0) {
             vg.beginEffectBatch();
-            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 0.78f);
+            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 0.82f);
             vg.flushEffectBatch();
-            int top = Math.round(Math.min(fillAlpha, 155) * 0.86f);
-            int bottom = Math.max(top + 12, Math.min(fillAlpha, 182));
-            vg.roundedRectangle(x, y, w, h, radius,
-                    vg.linearGradient(x, y, w, h, Math.max(1f, h),
-                            a(base, top), a(base, bottom), LinearGradientDirection.TOP_TO_BOTTOM));
-            vg.roundedRectangleBorder(x, y, w, h, radius, 1f, a(Theme.line(), borderAlpha), Border.INSIDE);
-            vg.line(x + radius, y + 0.5f, x + w - radius, y + 0.5f, 1f, a(Theme.text(), 40));
+            int alpha = Math.clamp(fillAlpha + 58, 0, 246);
+            vg.roundedRectangle(x, y, w, h, radius, a(base, alpha));
         } else {
-            vg.roundedRectangle(x, y, w, h, radius, a(base, 255));
-            vg.roundedRectangleBorder(x, y, w, h, radius, 1f, a(Theme.line(), Math.max(borderAlpha, 210)), Border.INSIDE);
+            vg.roundedRectangle(x, y, w, h, radius, a(base, fillAlpha <= 0 ? 255 : 255));
         }
     }
 
     static void card(NVGU vg, float x, float y, float w, float h, float radius) {
-        card(vg, x, y, w, h, radius, Theme.input(), 135, 185);
+        card(vg, x, y, w, h, radius, Theme.input(), 255, 0);
     }
 
+    /** Material 3 switch: pill track, outline off-state, check icon in the on-thumb. */
     static void pillTrack(NVGU vg, float x, float y, float w, float h, float t, int alpha) {
-        pillTrack(vg, x, y, w, h, t, alpha, Theme.accent());
+        pillTrack(vg, x, y, w, h, t, alpha, Theme.primary());
     }
 
     static void pillTrack(NVGU vg, float x, float y, float w, float h, float t, int alpha, Color accent) {
         float k = Math.clamp(t, 0f, 1f);
-        Color off = Theme.track();
-        Color on = accent == null ? Theme.accent() : accent;
-        Color track = Theme.mix(off, on, k);
+        Color on = accent == null ? Theme.primary() : accent;
+        Color offTrack = Theme.surfaceContainerHighest();
+        Color offOutline = Theme.outline();
+        Color track = Theme.mix(offTrack, on, k);
         vg.roundedRectangle(x, y, w, h, h / 2f, a(track, alpha));
-        vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
-                k > 0.5f ? a(on, Math.min(255, alpha)) : a(Theme.line(), Math.min(255, alpha)),
-                org.nvgu.util.Border.INSIDE);
-        float knobR = h / 2f - 3f;
-        float minX = x + knobR + 3f;
-        float maxX = x + w - knobR - 3f;
-        float knobX = minX + (maxX - minX) * k;
-        Color knob = Theme.mix(Theme.muted(), Theme.onAccent(), k);
-        if (glass() && k > 0.05f) {
-            vg.shadowRoundedRectangle(knobX - knobR, y + h / 2f - knobR, knobR * 2f, knobR * 2f,
-                    knobR, 6f, 2f, 0f, 0f, a(on, Math.round(120 * k)));
+        if (k < 0.5f) {
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1.2f,
+                    a(offOutline, Math.round(alpha * (1f - k * 2f))), Border.INSIDE);
         }
-        vg.circle(knobX, y + h / 2f, knobR, a(knob, 255));
+        float offD = h * 0.72f;
+        float onD = h * 0.86f;
+        float knobD = offD + (onD - offD) * k;
+        float knobR = knobD / 2f;
+        float margin = h * 0.14f;
+        float minX = x + margin + knobR;
+        float maxX = x + w - margin - knobR;
+        float knobX = minX + (maxX - minX) * k;
+        float knobY = y + h / 2f;
+        Color knob = Theme.mix(offOutline, Theme.onPrimary(), k);
+        if (glass()) {
+            vg.circle(knobX, knobY + 0.8f, knobR, new Color(0, 0, 0, Math.round(35 * k)));
+        }
+        vg.circle(knobX, knobY, knobR, a(knob, alpha));
+        if (k > 0.55f && h >= 16f) {
+            icon(vg, MaterialIcon.CHECK, knobX, knobY, h * 0.52f, Theme.primary(),
+                    Math.round(Math.clamp((k - 0.55f) / 0.45f, 0f, 1f) * alpha), Alignment.CENTER_MIDDLE);
+        }
+    }
+
+    /** Material 3 slider: thick pill track + circular primary handle. */
+    static void slider(NVGU vg, float x, float y, float w, float h, float ratio,
+                       boolean hovered, boolean dragging) {
+        slider(vg, x, y, w, h, ratio, hovered, dragging, Theme.primary());
+    }
+
+    static void slider(NVGU vg, float x, float y, float w, float h, float ratio,
+                       boolean hovered, boolean dragging, Color accent) {
+        float k = Math.clamp(ratio, 0f, 1f);
+        float cy = y + h / 2f;
+        float trackH = Math.min(8f, Math.max(4f, h * 0.30f));
+        float ty = cy - trackH / 2f;
+        Color on = accent == null ? Theme.primary() : accent;
+        vg.roundedRectangle(x, ty, w, trackH, trackH / 2f, Theme.surfaceContainerHighest());
+        float activeW = Math.max(trackH, w * k);
+        if (k > 0.001f) {
+            vg.roundedRectangle(x, ty, Math.min(w, activeW), trackH, trackH / 2f, on);
+        }
+        float knobR = dragging ? 8.5f : (hovered ? 8f : 7f);
+        float kx = Math.clamp(x + w * k, x, x + w);
+        vg.circle(kx, cy, knobR, on);
+    }
+
+    // ---- Material 3 buttons -------------------------------------------------
+
+    static void filledButton(NVGU vg, float x, float y, float w, float h, String label,
+                             boolean hovered, boolean enabled) {
+        Color fill = enabled ? (hovered ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f) : Theme.primary())
+                : Theme.outlineVariant();
+        vg.roundedRectangle(x, y, w, h, h / 2f, fill);
+        Color fg = enabled ? Theme.onPrimary() : Theme.onSurfaceVariant();
+        WsaTheme.text(vg, fit(vg, label, 10.5f, w - 20f), x + w / 2f, y + h / 2f,
+                fg, enabled ? 255 : 180, 10.5f, true, Alignment.CENTER_MIDDLE);
+    }
+
+    static void tonalButton(NVGU vg, float x, float y, float w, float h, String label,
+                            boolean hovered, boolean enabled) {
+        Color fill = enabled ? (hovered ? Theme.mix(Theme.secondaryContainer(), Theme.onSecondaryContainer(), 0.10f)
+                : Theme.secondaryContainer()) : Theme.surfaceContainerHighest();
+        vg.roundedRectangle(x, y, w, h, h / 2f, fill);
+        WsaTheme.text(vg, fit(vg, label, 10.5f, w - 20f), x + w / 2f, y + h / 2f,
+                enabled ? Theme.onSecondaryContainer() : Theme.onSurfaceVariant(), enabled ? 245 : 170,
+                10.5f, true, Alignment.CENTER_MIDDLE);
+    }
+
+    static void outlinedButton(NVGU vg, float x, float y, float w, float h, String label,
+                               boolean hovered, boolean enabled) {
+        if (hovered && enabled) {
+            vg.roundedRectangle(x, y, w, h, h / 2f, Theme.primary(24));
+        }
+        vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
+                enabled ? Theme.outline() : Theme.outlineVariant(140), Border.INSIDE);
+        WsaTheme.text(vg, fit(vg, label, 10.5f, w - 20f), x + w / 2f, y + h / 2f,
+                enabled ? Theme.primary() : Theme.onSurfaceVariant(), enabled ? 245 : 140,
+                10.5f, true, Alignment.CENTER_MIDDLE);
+    }
+
+    static void textButton(NVGU vg, float x, float y, float w, float h, String label, boolean hovered) {
+        if (hovered) vg.roundedRectangle(x, y, w, h, h / 2f, Theme.primary(20));
+        WsaTheme.text(vg, fit(vg, label, 10.5f, w - 12f), x + w / 2f, y + h / 2f,
+                Theme.primary(), hovered ? 255 : 230, 10.5f, true, Alignment.CENTER_MIDDLE);
+    }
+
+    /** Material 3 filter chip. */
+    static void chip(NVGU vg, float x, float y, float w, float h, String label,
+                     boolean selected, boolean hovered) {
+        if (selected) {
+            vg.roundedRectangle(x, y, w, h, h / 2f,
+                    hovered ? Theme.mix(Theme.secondaryContainer(), Theme.onSecondaryContainer(), 0.08f)
+                            : Theme.secondaryContainer());
+            WsaTheme.text(vg, fit(vg, label, 9.8f, w - 20f), x + w / 2f, y + h / 2f,
+                    Theme.onSecondaryContainer(), 255, 9.8f, true, Alignment.CENTER_MIDDLE);
+        } else {
+            if (hovered) vg.roundedRectangle(x, y, w, h, h / 2f, Theme.onSurface(20));
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, Theme.outline(), Border.INSIDE);
+            WsaTheme.text(vg, fit(vg, label, 9.8f, w - 20f), x + w / 2f, y + h / 2f,
+                    hovered ? Theme.onSurface() : Theme.onSurfaceVariant(), 235, 9.8f, false, Alignment.CENTER_MIDDLE);
+        }
+    }
+
+    static void iconButton(NVGU vg, float cx, float cy, float size, String glyph,
+                           boolean tonal, boolean hovered, boolean selected) {
+        float r = size / 2f;
+        if (selected) {
+            vg.circle(cx, cy, r, Theme.secondaryContainer());
+        } else if (tonal) {
+            vg.circle(cx, cy, r, hovered ? Theme.mix(Theme.surfaceContainerHighest(), Theme.onSurface(), 0.08f)
+                    : Theme.surfaceContainerHighest());
+        } else if (hovered) {
+            vg.circle(cx, cy, r, Theme.onSurface(24));
+        }
+        Color fg = selected ? Theme.onSecondaryContainer()
+                : (tonal ? Theme.onSurfaceVariant() : (hovered ? Theme.onSurface() : Theme.onSurfaceVariant()));
+        icon(vg, glyph, cx, cy, size * 0.52f, fg, 235, Alignment.CENTER_MIDDLE);
+    }
+
+    static void divider(NVGU vg, float x1, float x2, float y, int alpha) {
+        vg.line(x1, y, x2, y, 1f, Theme.outlineVariant(Math.min(255, alpha)));
     }
 
     static String fit(NVGU vg, String text, float size, float maxWidth) {
-        return fit(vg, text, wsa.llwvm.utils.nanovg.NVGFonts.INTER.getIdentifier(), size, maxWidth);
+        return fit(vg, text, NVGFonts.INTER.getIdentifier(), size, maxWidth);
     }
 
     static String fit(NVGU vg, String text, String font, float size, float maxWidth) {
@@ -115,6 +221,7 @@ final class GuiKit {
         return value + "…";
     }
 
+    /** Material 3 dialog / bottom-sheet surface. */
     static void panel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
         if (w <= 0f || h <= 0f) return;
         if (glass()) {
@@ -122,29 +229,18 @@ final class GuiKit {
             vg.beginEffectBatch();
             WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, Math.clamp(0.55f + op * 0.4f, 0f, 0.95f));
             vg.flushEffectBatch();
-            vg.roundedRectangle(x, y, w, h, radius,
-                    vg.linearGradient(x, y, w, h, Math.max(1f, h),
-                            a(Theme.panel(), Math.round(op * 168)),
-                            a(Theme.input(), Math.round(op * 204)),
-                            LinearGradientDirection.TOP_TO_BOTTOM));
-            vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
-                    Theme.line(Math.clamp(alpha + 12, 0, 235)), Border.INSIDE);
-            vg.line(x + radius, y + 0.5f, x + w - radius, y + 0.5f, 1f, a(Theme.text(), 48));
+            vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(Math.clamp(alpha, 0, 248)));
         } else {
             int solid = alpha >= 205 ? 255 : Math.clamp(alpha, 0, 255);
-            vg.roundedRectangle(x, y, w, h, radius, Theme.panel(solid));
-            vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
-                    Theme.line(Math.max(225, Math.clamp(alpha + 12, 0, 255))), Border.INSIDE);
+            vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(solid));
         }
     }
 
-    /** Accent / category tinted wash for card headers and selected controls. */
+    /** Tonal wash used for selected controls; flat in Material 3. */
     static void wash(NVGU vg, float x, float y, float w, float h, float tl, float tr, float br, float bl,
                      Color color, int fromAlpha, int toAlpha) {
         if (w <= 0f || h <= 0f) return;
-        vg.roundedRectangle(x, y, w, h, tl, tr, br, bl,
-                vg.linearGradient(x, y, w, h, Math.max(1f, h),
-                        a(color, fromAlpha), a(color, toAlpha), LinearGradientDirection.TOP_TO_BOTTOM));
+        vg.roundedRectangle(x, y, w, h, tl, tr, br, bl, a(color, fromAlpha));
     }
 
     static java.util.List<String> wrap(NVGU vg, String text, String font, float size,
@@ -182,19 +278,11 @@ final class GuiKit {
         return name.substring(0, 1).toUpperCase(Locale.ROOT);
     }
 
-    private static final Color[] AVATAR_COLORS = {
-            new Color(0xA9, 0x8A, 0x56),
-            new Color(0x7E, 0x9B, 0x76),
-            new Color(0xB5, 0x6A, 0x5E),
-            new Color(0x8E, 0x84, 0x74),
-            new Color(0x77, 0x8E, 0x9B)
-    };
-
     static Color avatarColor(String key) {
-        if (key == null) return AVATAR_COLORS[0];
+        if (key == null) return Theme.categorical(0);
         int hash = 0;
         for (int i = 0; i < key.length(); i++) hash = hash * 31 + key.charAt(i);
-        return AVATAR_COLORS[(hash & 0x7fffffff) % AVATAR_COLORS.length];
+        return Theme.categorical(hash & 0x7fffffff);
     }
 
     private static final Map<String, byte[]> FACE_PNG = new HashMap<>();
@@ -208,20 +296,20 @@ final class GuiKit {
         if (skin) {
             float size = radius * 2f;
             vg.texturedRoundedRectangle(cx - radius, cy - radius, size, size, radius, id);
-            vg.circleBorder(cx, cy, radius, 1f, active ? a(Theme.ok(), 210) : a(Theme.line(), 190));
+            vg.circleBorder(cx, cy, radius, 1f, active ? a(Theme.success(), 210) : a(Theme.outlineVariant(), 190));
         } else {
             Color tint = avatarColor(name);
-            vg.circle(cx, cy, radius, a(tint, 52));
-            vg.circleBorder(cx, cy, radius, 1f, a(tint, 170));
-            vg.text(initial(name), cx, cy, a(Theme.text(), 240),
-                    wsa.llwvm.utils.nanovg.NVGFonts.INTER_SEMIBOLD.getIdentifier(),
+            vg.circle(cx, cy, radius, a(Theme.primaryContainer(), 255));
+            vg.circleBorder(cx, cy, radius, 1f, a(Theme.primary(), 170));
+            vg.text(initial(name), cx, cy, a(Theme.onPrimaryContainer(), 255),
+                    NVGFonts.INTER_MEDIUM.getIdentifier(),
                     radius * 0.92f, Alignment.CENTER_MIDDLE);
         }
         if (active) {
             float dx = cx + radius * 0.72f;
             float dy = cy + radius * 0.72f;
-            vg.circle(dx, dy, radius * 0.34f + 2.2f, a(Theme.panel(), 255));
-            vg.circle(dx, dy, radius * 0.34f, a(Theme.ok(), 255));
+            vg.circle(dx, dy, radius * 0.34f + 2.2f, a(Theme.surface(), 255));
+            vg.circle(dx, dy, radius * 0.34f, a(Theme.success(), 255));
         }
     }
 

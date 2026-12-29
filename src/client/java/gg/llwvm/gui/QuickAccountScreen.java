@@ -110,23 +110,22 @@ public final class QuickAccountScreen extends Screen {
         Color danger = Theme.danger();
         Theme.backdrop(vg, guiW, guiH, 12f, 124);
 
-        GuiKit.panel(vg, panelX, panelY, panelW, panelH, 16f, 246);
+        GuiKit.panel(vg, panelX, panelY, panelW, panelH, 28f, 248);
 
         // Header
-        GuiKit.icon(vg, MaterialIcon.PERSON, panelX + 28f, panelY + 29f, 17f, accent, 235,
-                Alignment.CENTER_MIDDLE);
-        WsaTheme.text(vg, "Quick Accounts", panelX + 46f, panelY + 22f, text, 242, 13.5f, true,
+        vg.circle(panelX + 32f, panelY + 29f, 16f, Theme.primaryContainer());
+        GuiKit.icon(vg, MaterialIcon.PERSON, panelX + 32f, panelY + 29f, 16f,
+                Theme.onPrimaryContainer(), 245, Alignment.CENTER_MIDDLE);
+        WsaTheme.text(vg, "Quick Accounts", panelX + 56f, panelY + 21f, text, 250, 14f, true,
                 Alignment.LEFT_TOP);
-        WsaTheme.text(vg, "Switch profile instantly", panelX + 46f, panelY + 37f, muted, 185, 9.2f,
+        WsaTheme.text(vg, "Switch profile instantly", panelX + 56f, panelY + 38f, muted, 200, 9.5f,
                 false, Alignment.LEFT_TOP);
         String countLabel = accounts.size() + (accounts.size() == 1 ? " account" : " accounts");
         float countW = Math.max(62f, vg.textWidth(countLabel, NVGFonts.INTER_MEDIUM.getIdentifier(), 8.8f) + 20f);
         float countX = panelX + panelW - 14f - countW;
-        vg.roundedRectangle(countX, panelY + 19f, countW, 20f, 10f, Theme.input(170));
-        vg.roundedRectangleBorder(countX, panelY + 19f, countW, 20f, 10f, 1f, Theme.line(160), Border.INSIDE);
-        WsaTheme.text(vg, countLabel, countX + countW / 2f, panelY + 29f, muted, 215, 8.8f, true,
+        vg.roundedRectangle(countX, panelY + 19f, countW, 22f, 11f, Theme.surfaceContainerHighest());
+        WsaTheme.text(vg, countLabel, countX + countW / 2f, panelY + 30f, muted, 225, 8.8f, true,
                 Alignment.CENTER_MIDDLE);
-        GuiKit.hairline(vg, panelX + 12f, panelX + panelW - 12f, panelY + HEADER_H - 4f, 145);
 
         if (accounts.isEmpty()) {
             GuiKit.icon(vg, MaterialIcon.PERSON, panelX + panelW / 2f, listTop + 24f, 22f, muted, 85,
@@ -148,19 +147,16 @@ public final class QuickAccountScreen extends Screen {
                     float rx = panelX + 8f;
                     float rw = panelW - 16f - (scrollable ? 4f : 0f);
                     if (isSelected) {
-                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.rowHover(242));
-                        vg.roundedRectangleBorder(rx, rowY, rw, ROW_H, 11f, 1f, Theme.accent(145),
-                                Border.INSIDE);
-                        vg.roundedRectangle(rx, rowY + 13f, 3f, ROW_H - 26f, 1.5f, accent);
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 18f, Theme.secondaryContainer());
                     } else if (active) {
-                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 11f, Theme.rowHover(190));
+                        vg.roundedRectangle(rx, rowY, rw, ROW_H, 18f, Theme.primaryContainer(150));
                     }
                     GuiKit.avatar(vg, rx + 26f, rowY + ROW_H / 2f, 14f, account.name, active);
                     String shownName = GuiKit.fit(vg, account.name,
                             NVGFonts.INTER_SEMIBOLD.getIdentifier(), 11.8f, rw - 164f);
-                    WsaTheme.text(vg, shownName, rx + 48f, rowY + 18f,
-                            active || isSelected ? text : Theme.text(228),
-                            active || isSelected ? 242 : 218, 11.8f, active || isSelected,
+                    WsaTheme.text(vg, shownName, rx + 50f, rowY + 18f,
+                            isSelected ? Theme.onSecondaryContainer() : text,
+                            isSelected ? 250 : 230, 11.8f, active || isSelected,
                             Alignment.LEFT_MIDDLE);
 
                     String proxyId = LlwvmAccounts.proxyIdOf(account);
@@ -204,9 +200,8 @@ public final class QuickAccountScreen extends Screen {
                     float tagW = Math.max(52f, vg.textWidth(tag, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8.2f) + 18f);
                     float tagX = rx + rw - 10f - tagW;
                     float tagY = rowY + (ROW_H - 20f) / 2f;
-                    vg.roundedRectangle(tagX, tagY, tagW, 20f, 10f, GuiKit.a(tagColor, 30));
-                    vg.roundedRectangleBorder(tagX, tagY, tagW, 20f, 10f, 1f, GuiKit.a(tagColor, 125), Border.INSIDE);
-                    WsaTheme.text(vg, tag, tagX + tagW / 2f, tagY + 10f, tagColor, 230, 8.2f, true,
+                    vg.roundedRectangle(tagX, tagY, tagW, 20f, 10f, GuiKit.a(tagColor, 32));
+                    WsaTheme.text(vg, tag, tagX + tagW / 2f, tagY + 10f, tagColor, 240, 8.2f, true,
                             Alignment.CENTER_MIDDLE);
                 }
             });
@@ -216,8 +211,8 @@ public final class QuickAccountScreen extends Screen {
                 float thumbH = Math.max(22f, trackH * MAX_ROWS / accounts.size());
                 float maxFirst = Math.max(1, accounts.size() - (int) MAX_ROWS);
                 float thumbY = trackY + (trackH - thumbH) * (firstVisible / (float) maxFirst);
-                vg.roundedRectangle(panelX + panelW - 9f, trackY, trackW, trackH, 1.5f, Theme.line(150));
-                vg.roundedRectangle(panelX + panelW - 9f, thumbY, trackW, thumbH, 1.5f, Theme.muted(165));
+                vg.roundedRectangle(panelX + panelW - 9f, trackY, 4f, trackH, 2f, Theme.outlineVariant(90));
+                vg.roundedRectangle(panelX + panelW - 9f, thumbY, 4f, thumbH, 2f, Theme.muted(185));
             }
         }
 

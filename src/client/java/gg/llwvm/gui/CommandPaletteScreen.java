@@ -197,26 +197,27 @@ public final class CommandPaletteScreen extends Screen {
         panelX = (int) ((guiW - panelW) / 2f);
         panelY = (int) Math.max(24f, guiH * 0.22f - panelH / 2f + (1f - appear) * 10f);
 
-        vg.roundedRectangle(panelX, panelY, panelW, panelH, 14f, Theme.panel(245));
-        vg.roundedRectangleBorder(panelX, panelY, panelW, panelH, 14f, 1f, Theme.line(240), Border.INSIDE);
+        vg.roundedRectangle(panelX, panelY, panelW, panelH, 28f,
+                Theme.panel(GuiKit.glass() ? 248 : 255));
+        vg.roundedRectangleBorder(panelX, panelY, panelW, panelH, 28f, 1f,
+                Theme.outlineVariant(120), Border.INSIDE);
 
-        float searchH = 44f;
-        float sx = panelX + 12f;
+        float searchH = 56f;
+        float sx = panelX + 10f;
         float sy = panelY + 10f;
-        float sw = panelW - 24f;
-        vg.roundedRectangle(sx, sy, sw, searchH - 8f, 11f, Theme.input(230));
-        vg.roundedRectangleBorder(sx, sy, sw, searchH - 8f, 11f, 1f, Theme.accent(150), Border.INSIDE);
-        vg.text(MaterialIcon.SEARCH, sx + 14f, sy + (searchH - 8f) / 2f, Theme.muted(),
-                NVGFonts.ICON.getIdentifier(), 13f, Alignment.LEFT_MIDDLE);
+        float sw = panelW - 20f;
+        float fieldH = searchH - 10f;
+        vg.roundedRectangle(sx, sy, sw, fieldH, fieldH / 2f, Theme.surfaceContainerHighest());
+        vg.roundedRectangleBorder(sx, sy, sw, fieldH, fieldH / 2f, 2f, Theme.primary(120), Border.INSIDE);
+        vg.text(MaterialIcon.SEARCH, sx + 18f, sy + fieldH / 2f, Theme.onSurfaceVariant(),
+                NVGFonts.ICON.getIdentifier(), 15f, Alignment.LEFT_MIDDLE);
         String shown = query.isEmpty() ? "Search modules, configs, accounts, proxies..." : query;
-        WsaTheme.text(vg, shown, sx + 34f, sy + (searchH - 8f) / 2f,
-                query.isEmpty() ? Theme.muted() : Theme.text(), 235, 12f, false, Alignment.LEFT_MIDDLE);
-        WsaTheme.text(vg, filtered.size() + " results", sx + sw - 12f, sy + (searchH - 8f) / 2f,
-                Theme.dim(), 190, 9f, false, Alignment.RIGHT_MIDDLE);
-        vg.line(panelX + 1f, panelY + searchH + 8f, panelX + panelW - 1f, panelY + searchH + 8f, 1f,
-                Theme.line(170));
+        WsaTheme.text(vg, shown, sx + 40f, sy + fieldH / 2f,
+                query.isEmpty() ? Theme.muted() : Theme.text(), 240, 12f, false, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, filtered.size() + " results", sx + sw - 16f, sy + fieldH / 2f,
+                Theme.muted(), 190, 9.5f, false, Alignment.RIGHT_MIDDLE);
 
-        float listTop = panelY + searchH + 14f;
+        float listTop = panelY + searchH + 10f;
         float listH = panelH - searchH - 44f;
         float rowH = 42f;
         if (filtered.isEmpty()) {
@@ -239,22 +240,23 @@ public final class CommandPaletteScreen extends Screen {
                         Item item = filtered.get(i);
                         boolean hot = i == selected;
                         boolean hover = inRect(lastMouseX, lastMouseY, panelX + 8f, ry, panelW - 16f, rowH - 3f);
-                        if (hot || hover) {
-                            vg.roundedRectangle(panelX + 8f, ry, panelW - 16f, rowH - 3f, 9f,
-                                    hot ? Theme.rowHover() : Theme.row());
-                            if (hot) {
-                                vg.roundedRectangleBorder(panelX + 8f, ry, panelW - 16f, rowH - 3f, 9f, 1f,
-                                        Theme.accent(130), Border.INSIDE);
-                                vg.roundedRectangle(panelX + 12f, ry + 9f, 3f, rowH - 21f, 1.5f, Theme.accent());
-                            }
+                        if (hot) {
+                            vg.roundedRectangle(panelX + 8f, ry, panelW - 16f, rowH - 3f, 20f,
+                                    Theme.secondaryContainer());
+                        } else if (hover) {
+                            vg.roundedRectangle(panelX + 8f, ry, panelW - 16f, rowH - 3f, 20f,
+                                    Theme.onSurface(18));
                         }
                         WsaTheme.text(vg, item.label(), panelX + 26f, ry + 13f,
-                                hot ? Theme.text() : Theme.text(225), 230, 11.5f, hot, Alignment.LEFT_MIDDLE);
-                        WsaTheme.text(vg, item.hint(), panelX + 26f, ry + 27f, Theme.muted(), 190, 9.5f,
+                                hot ? Theme.onSecondaryContainer() : Theme.text(235), 245, 11.5f, hot,
+                                Alignment.LEFT_MIDDLE);
+                        WsaTheme.text(vg, item.hint(), panelX + 26f, ry + 27f,
+                                hot ? Theme.onSecondaryContainer(190) : Theme.muted(), 190, 9.5f,
                                 false, Alignment.LEFT_MIDDLE);
                         String cat = item.category().toUpperCase(Locale.ROOT);
                         WsaTheme.text(vg, cat, panelX + panelW - 22f, ry + 19f,
-                                hot ? Theme.accent() : Theme.dim(), 215, 8.5f, true, Alignment.RIGHT_MIDDLE);
+                                hot ? Theme.onSecondaryContainer() : Theme.dim(), 215, 8.5f, true,
+                                Alignment.RIGHT_MIDDLE);
                     }
                     ry += rowH;
                 }
@@ -265,8 +267,8 @@ public final class CommandPaletteScreen extends Screen {
                 float trackH = listH - 4f;
                 float thumbH = Math.max(24f, trackH * (listH / Math.max(listH, contentH)));
                 float thumbY = trackY + (scroll / maxScroll) * (trackH - thumbH);
-                vg.roundedRectangle(trackX, trackY, 3f, trackH, 1.5f, Theme.line(150));
-                vg.roundedRectangle(trackX, thumbY, 3f, thumbH, 1.5f, Theme.accent(200));
+                vg.roundedRectangle(trackX, trackY, 4f, trackH, 2f, Theme.outlineVariant(90));
+                vg.roundedRectangle(trackX, thumbY, 4f, thumbH, 2f, Theme.muted(185));
             }
         }
 

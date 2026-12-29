@@ -844,7 +844,7 @@ public class WsaClickGuiScreen extends Screen {
                 && scaledMouseY >= r.y && scaledMouseY <= r.y + r.height;
         WsaTheme.panel(vg, r.x, r.y, r.width, r.height, WsaTheme.R_SMALL, 235, hover ? 42 : 14);
         NVGFonts.INTER_SEMIBOLD.drawText("HUD EDITOR", r.x + u(10f), r.y + u(6f), font(10),
-                hover ? WsaTheme.CYAN : WsaTheme.TEXT, Alignment.LEFT_TOP, true);
+                hover ? WsaTheme.accentWarm() : WsaTheme.text(), Alignment.LEFT_TOP, true);
     }
 
     private void renderZoomed(NVGU vg, float screenWidth, float screenHeight, float zoom, float alpha, Runnable renderer) {
@@ -1034,9 +1034,9 @@ public class WsaClickGuiScreen extends Screen {
         vg.globalAlpha(progress, () -> {
             WsaTheme.renderPanel(vg, rect.x, rect.y, rect.width, rect.height, WsaTheme.RADIUS_HUD, 1f);
             NVGFonts.ICON.drawText(MaterialIcon.SEARCH, rect.x + u(8f), rect.centerY(), font(12f),
-                    focused ? WsaTheme.TEXT : WsaTheme.iconIdle(220), Alignment.LEFT_MIDDLE, true);
+                    focused ? WsaTheme.text() : WsaTheme.iconIdle(220), Alignment.LEFT_MIDDLE, true);
             String text = inputText(searchQuery, focused, "Search");
-            Color color = searchQuery.isEmpty() ? WsaTheme.muted(200) : WsaTheme.TEXT;
+            Color color = searchQuery.isEmpty() ? WsaTheme.muted(200) : WsaTheme.text();
             float textY = rect.centerY() - fontSize / 2f;
             renderInputText(vg, TextFocus.SEARCH, null, focused, text, fontSize, rect.x + u(25f), textY, textY, rect.width - u(34f), rect, color);
         });
@@ -1147,7 +1147,7 @@ public class WsaClickGuiScreen extends Screen {
         float rowHeight = columnRowHeight();
         float headerHeight = columnHeaderHeight();
         float headerTextY = column.y + (headerHeight - NVGFonts.INTER.getHeight(COLUMN_HEADER_FONT)) / 2f;
-        NVGFonts.INTER_SEMIBOLD.drawText(column.title, column.x + column.width / 2f, headerTextY, COLUMN_HEADER_FONT, WsaTheme.TEXT, Alignment.CENTER_TOP, true);
+        NVGFonts.INTER_SEMIBOLD.drawText(column.title, column.x + column.width / 2f, headerTextY, COLUMN_HEADER_FONT, WsaTheme.text(), Alignment.CENTER_TOP, true);
         renderColumnRows(vg, column, rowHeight);
     }
 
@@ -1180,7 +1180,7 @@ public class WsaClickGuiScreen extends Screen {
                 vg.roundedRectangle(strip.x + u(1f), strip.y + u(4.5f), u(2f), Math.max(u(4f), strip.height - u(9f)), u(1f), alpha(255, 255, 255, (int) (230 * mark)));
 
             float enabled = animateIdentity(enabledAnimations, enabledAnimationFrames, module, module.tempEnabled, 0.12f);
-            Color color = mix(WsaTheme.MUTED, WsaTheme.TEXT, enabled);
+            Color color = mix(WsaTheme.muted(), WsaTheme.text(), enabled);
             NVGFonts.INTER_MEDIUM.drawText(row.label(), textX, textY, COLUMN_FONT, color, Alignment.LEFT_TOP, true);
             if (module.isLocked()) {
                 NVGFonts.ICON.drawText(MaterialIcon.LOCK, strip.x + strip.width - u(4f), strip.y + strip.height / 2f, COLUMN_FONT, WsaTheme.muted(200), Alignment.RIGHT_MIDDLE, true);
@@ -1286,7 +1286,7 @@ public class WsaClickGuiScreen extends Screen {
             addControl(ControlType.CONFIG_NAME, row, null, null, 0);
             boolean active = textFocus == TextFocus.CONFIG_NAME;
             String text = inputText(newConfigName, active, "New config");
-            Color color = newConfigName.isEmpty() && !active ? WsaTheme.muted(170) : WsaTheme.TEXT;
+            Color color = newConfigName.isEmpty() && !active ? WsaTheme.muted(170) : WsaTheme.text();
             NVGFonts.ICON.drawText(MaterialIcon.ADD, row.x + u(6f), row.centerY(), COLUMN_FONT, WsaTheme.muted(active ? 255 : 190), Alignment.LEFT_MIDDLE, true);
             float textX = row.x + u(6f) + NVGFonts.ICON.getWidth(MaterialIcon.ADD, COLUMN_FONT) + u(4f);
             float textY = row.y + textOffset;
@@ -1302,7 +1302,7 @@ public class WsaClickGuiScreen extends Screen {
             Rect hit = new Rect(tabX - tabGap / 2f, tabsY, labelWidth + tabGap, rowHeight);
             addControl(ControlType.CONFIG_TAB, hit, tab, null, 0);
             float selected = animate("config-tab:" + tab.name(), selectedConfigTab == tab, 0.2f);
-            NVGFonts.INTER_MEDIUM.drawText(label, tabX, tabsY + textOffset, tabFont, mix(WsaTheme.MUTED, WsaTheme.TEXT, selected), Alignment.LEFT_TOP, true);
+            NVGFonts.INTER_MEDIUM.drawText(label, tabX, tabsY + textOffset, tabFont, mix(WsaTheme.muted(), WsaTheme.text(), selected), Alignment.LEFT_TOP, true);
             tabX += labelWidth + tabGap;
         }
     }
@@ -1314,7 +1314,7 @@ public class WsaClickGuiScreen extends Screen {
         if (renaming) {
             addControl(ControlType.CONFIG_RENAME, row, config, null, 0);
             String text = inputText(renameConfigName, true, "");
-            renderInputText(vg, TextFocus.CONFIG_RENAME, config, true, text, COLUMN_FONT, textX, textY, textY, row.width - u(12f), row, WsaTheme.TEXT);
+            renderInputText(vg, TextFocus.CONFIG_RENAME, config, true, text, COLUMN_FONT, textX, textY, textY, row.width - u(12f), row, WsaTheme.text());
             return;
         }
 
@@ -1344,9 +1344,9 @@ public class WsaClickGuiScreen extends Screen {
             int fillAlpha = ready ? (deleteHovered ? 235 : 190) : 110;
             vg.globalAlpha(armedFade, () -> {
                 vg.roundedRectangle(delete.x, delete.y, delete.width, delete.height, delete.height / 2f,
-                        alpha(WsaTheme.DANGER.getRed(), WsaTheme.DANGER.getGreen(), WsaTheme.DANGER.getBlue(), fillAlpha));
+                        alpha(WsaTheme.danger().getRed(), WsaTheme.danger().getGreen(), WsaTheme.danger().getBlue(), fillAlpha));
                 NVGFonts.INTER_MEDIUM.drawText(CONFIG_DELETE_CONFIRM_LABEL, delete.centerX(), delete.centerY(), CONFIG_MANAGER_DATE_FONT,
-                        WsaTheme.TEXT, Alignment.CENTER_MIDDLE, true);
+                        WsaTheme.text(), Alignment.CENTER_MIDDLE, true);
             });
         }
         if (iconFade > 0.01f) {
@@ -1356,14 +1356,14 @@ public class WsaClickGuiScreen extends Screen {
             boolean deleteHovered = showDelete && delete.contains(scaledMouseX, scaledMouseY);
             float deleteHover = animate("config-delete-hover:" + deleteKey, deleteHovered, 0.25f);
             vg.globalAlpha(iconFade, () -> NVGFonts.ICON.drawText(MaterialIcon.DELETE, delete.centerX(), delete.centerY(), COLUMN_FONT,
-                    mix(WsaTheme.muted(200), WsaTheme.DANGER, deleteHover), Alignment.CENTER_MIDDLE, true));
+                    mix(WsaTheme.muted(200), WsaTheme.danger(), deleteHover), Alignment.CENTER_MIDDLE, true));
         }
         addControl(ControlType.CONFIG_LOAD, row, config, null, 0);
 
         String currentKey = "config-current:" + config.type().name() + ":" + config.name();
         animations.putIfAbsent(currentKey, config.current() ? 1f : 0f);
         float current = animate(currentKey, config.current(), 0.12f);
-        NVGFonts.INTER_MEDIUM.drawText(config.name(), textX, textY, COLUMN_FONT, mix(WsaTheme.MUTED, WsaTheme.TEXT, current), Alignment.LEFT_TOP, true);
+        NVGFonts.INTER_MEDIUM.drawText(config.name(), textX, textY, COLUMN_FONT, mix(WsaTheme.muted(), WsaTheme.text(), current), Alignment.LEFT_TOP, true);
 
         if (!updated.isBlank())
             NVGFonts.INTER.drawText(updated, row.x + row.width - u(6f), row.centerY(), CONFIG_MANAGER_DATE_FONT,
@@ -1512,7 +1512,7 @@ public class WsaClickGuiScreen extends Screen {
             deferControlChrome = true;
             try {
                 drawWrappedText(NVGFonts.INTER_SEMIBOLD, module.moduleName, panel.x + padding, panel.y + u(6f), titleFont,
-                        titleWidth, u(15f), WsaTheme.TEXT, Alignment.LEFT_TOP);
+                        titleWidth, u(15f), WsaTheme.text(), Alignment.LEFT_TOP);
                 Rect enableRect = new Rect(panel.x + panel.width - padding - SET_SWITCH_WIDTH, panel.y + u(7f), SET_SWITCH_WIDTH, SET_SWITCH_HEIGHT);
                 if (!module.isLocked()) {
                     if (settingsPanelModule != null)
@@ -1816,7 +1816,7 @@ public class WsaClickGuiScreen extends Screen {
         float inputFont = font(9.5f);
         float suffixWidth = shownSuffix.isEmpty() ? 0f : NVGFonts.INTER.getWidth(shownSuffix, inputFont) + u(6f);
         String text = inputText(numberInput, true, "");
-        Color numberColor = valid ? WsaTheme.TEXT : alpha(255, 175, 175, 240);
+        Color numberColor = valid ? WsaTheme.text() : alpha(255, 175, 175, 240);
         float textY = input.centerY() - NVGFonts.INTER.getHeight(inputFont) / 2f;
         renderInputText(vg, TextFocus.NUMBER, value, true, text, inputFont, input.x + u(4f), textY, textY, input.width - suffixWidth - u(8f), input, numberColor);
         if (!shownSuffix.isEmpty())
@@ -1828,7 +1828,7 @@ public class WsaClickGuiScreen extends Screen {
         vg.roundedRectangle(cancel.x, cancel.y, cancel.width, cancel.height, u(4f), alpha(0, 0, 0, cancelHovered ? 120 : 90));
         vg.roundedRectangleBorder(cancel.x, cancel.y, cancel.width, cancel.height, u(4f), u(1f), alpha(255, 255, 255, cancelHovered ? 90 : 34), Border.INSIDE);
         float cross = cancelSize * 0.22f;
-        Color crossColor = cancelHovered ? WsaTheme.TEXT : WsaTheme.muted(200);
+        Color crossColor = cancelHovered ? WsaTheme.text() : WsaTheme.muted(200);
         vg.line(cancel.centerX() - cross, cancel.centerY() - cross, cancel.centerX() + cross, cancel.centerY() + cross, u(1.2f), crossColor);
         vg.line(cancel.centerX() - cross, cancel.centerY() + cross, cancel.centerX() + cross, cancel.centerY() - cross, u(1.2f), crossColor);
 
@@ -1869,7 +1869,7 @@ public class WsaClickGuiScreen extends Screen {
         emitControlGlass(vg, knob.x, knob.y, knob.width, knob.height, Math.min(knob.width, knob.height) / 2f);
         Color fill = new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 220);
         emitControlForeground(vg, () -> {
-            vg.roundedRectangle(track.x, track.y, track.width, track.height, radius, WsaTheme.CONTROL_TRACK);
+            vg.roundedRectangle(track.x, track.y, track.width, track.height, radius, WsaTheme.controlTrack());
             float filled = track.width * component / 255f;
             if (filled > 0.5f)
                 vg.roundedRectangle(track.x, track.y, filled, track.height, radius, fill);
@@ -1887,7 +1887,7 @@ public class WsaClickGuiScreen extends Screen {
         vg.roundedRectangleBorder(input.x, input.y, input.width, input.height, u(4f), u(1f), active ? WsaTheme.inputFocus(130) : alpha(255, 255, 255, 34), Border.INSIDE);
         String text = inputText(value.get(), active, "");
         float inputFont = font(9.5f);
-        Color textColor = value.get().isEmpty() && !active ? WsaTheme.muted(200) : WsaTheme.TEXT;
+        Color textColor = value.get().isEmpty() && !active ? WsaTheme.muted(200) : WsaTheme.text();
         float textY = input.centerY() - NVGFonts.INTER.getHeight(inputFont) / 2f;
         renderInputText(vg, TextFocus.SETTING, value, active, text, inputFont, input.x + u(5f), textY, textY, input.width - u(10f), input, textColor);
     }
@@ -2217,8 +2217,8 @@ public class WsaClickGuiScreen extends Screen {
         emitControlGlass(vg, x, y, width, height, height / 2f, false, 0.04f * knobProgress);
         emitControlGlass(vg, knob.x, knob.y, knob.width, knob.height, Math.min(knob.width, knob.height) / 2f);
         emitControlForeground(vg, () -> {
-            vg.roundedRectangle(x, y, width, height, height / 2f, mix(WsaTheme.CONTROL_TRACK, WsaTheme.switchOn(240), knobProgress));
-            vg.roundedRectangle(knob.x, knob.y, knob.width, knob.height, Math.min(knob.width, knob.height) / 2f, mix(WsaTheme.KNOB_FILL, WsaTheme.KNOB_ON_FILL, knobProgress));
+            vg.roundedRectangle(x, y, width, height, height / 2f, mix(WsaTheme.controlTrack(), WsaTheme.switchOn(240), knobProgress));
+            vg.roundedRectangle(knob.x, knob.y, knob.width, knob.height, Math.min(knob.width, knob.height) / 2f, mix(WsaTheme.knobFill(), WsaTheme.knobOnFill(), knobProgress));
         });
     }
 
@@ -2230,7 +2230,7 @@ public class WsaClickGuiScreen extends Screen {
         emitControlGlass(vg, track.x, track.y, track.width, track.height, radius);
         emitControlGlass(vg, knob.x, knob.y, knob.width, knob.height, Math.min(knob.width, knob.height) / 2f);
         emitControlForeground(vg, () -> {
-            vg.roundedRectangle(track.x, track.y, track.width, track.height, radius, WsaTheme.CONTROL_TRACK);
+            vg.roundedRectangle(track.x, track.y, track.width, track.height, radius, WsaTheme.controlTrack());
             if (fill > 0.001f)
                 vg.roundedRectangle(track.x, track.y, track.width * fill, track.height, radius, WsaTheme.sliderFill(190));
             drawKnobFill(vg, knob);
@@ -2238,7 +2238,7 @@ public class WsaClickGuiScreen extends Screen {
     }
 
     private static void drawKnobFill(NVGU vg, Rect knob) {
-        vg.roundedRectangle(knob.x, knob.y, knob.width, knob.height, Math.min(knob.width, knob.height) / 2f, WsaTheme.KNOB_FILL);
+        vg.roundedRectangle(knob.x, knob.y, knob.width, knob.height, Math.min(knob.width, knob.height) / 2f, WsaTheme.knobFill());
     }
 
     private static Rect switchKnob(float x, float y, float width, float height, float progress, float grab) {
@@ -2397,7 +2397,7 @@ public class WsaClickGuiScreen extends Screen {
         WsaTheme.renderPanel(vg, rect.x, rect.y, rect.width, rect.height, WsaTheme.RADIUS_PANEL, 1f, COLUMN_PANEL_ALPHA_OFFSET);
         float nameRight = rect.x + rect.width - COLUMN_PADDING_X;
         float nameWidth = NVGFonts.INTER_MEDIUM.getWidth(name, COLUMN_FONT);
-        NVGFonts.INTER_MEDIUM.drawText(name, nameRight, rect.y + textOffset, COLUMN_FONT, WsaTheme.TEXT, Alignment.RIGHT_TOP, true);
+        NVGFonts.INTER_MEDIUM.drawText(name, nameRight, rect.y + textOffset, COLUMN_FONT, WsaTheme.text(), Alignment.RIGHT_TOP, true);
         NVGFonts.INTER_MEDIUM.drawText(label, nameRight - nameWidth - u(5f), rect.centerY(), labelFont,
                 WsaTheme.muted(220), Alignment.RIGHT_MIDDLE, true);
     }
@@ -2889,7 +2889,7 @@ public class WsaClickGuiScreen extends Screen {
             vg.flushEffectBatch();
             WsaTheme.renderPanel(vg, drawX, drawY, width, height, u(WsaTheme.RADIUS_HUD), 1f);
             for (int i = 0; i < lines.size(); i++)
-                NVGFonts.INTER.drawText(lines.get(i), drawX + paddingX, drawY + u(6f) + i * lineHeight, tooltipFont, WsaTheme.TEXT, Alignment.LEFT_TOP, true);
+                NVGFonts.INTER.drawText(lines.get(i), drawX + paddingX, drawY + u(6f) + i * lineHeight, tooltipFont, WsaTheme.text(), Alignment.LEFT_TOP, true);
         });
     }
 
@@ -3552,7 +3552,7 @@ public class WsaClickGuiScreen extends Screen {
 
     private void drawWrappedListOption(String option, float x, float y, float maxWidth, boolean selected) {
         NVGFont optionFont = selected ? NVGFonts.INTER_MEDIUM : NVGFonts.INTER;
-        Color color = selected ? WsaTheme.TEXT : WsaTheme.muted(240);
+        Color color = selected ? WsaTheme.text() : WsaTheme.muted(240);
         List<String> lines = wrapListOption(option, maxWidth);
         for (int i = 0; i < lines.size(); i++)
             optionFont.drawText(lines.get(i), x, y + i * SET_LINE, SET_FONT, color, Alignment.RIGHT_TOP, true);
@@ -3573,7 +3573,7 @@ public class WsaClickGuiScreen extends Screen {
     private void drawWrappedSettingLabel(String label, float x, float y, float maxWidth) {
         List<String> lines = wrapSettingLabel(label, maxWidth);
         for (int i = 0; i < lines.size(); i++)
-            NVGFonts.INTER.drawText(lines.get(i), x, y + i * SET_LINE, SET_FONT, WsaTheme.TEXT, Alignment.LEFT_TOP, true);
+            NVGFonts.INTER.drawText(lines.get(i), x, y + i * SET_LINE, SET_FONT, WsaTheme.text(), Alignment.LEFT_TOP, true);
     }
 
 

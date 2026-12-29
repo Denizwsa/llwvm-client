@@ -62,13 +62,13 @@ public final class CoordinateDisplay {
                 float dividerX = cursor + DIVIDER_GAP / 2f;
                 NVGU.INSTANCE.line(dividerX, dividerTop, dividerX, dividerBottom, 1f, WsaTheme.accent(60));
             } else {
-                NVGFonts.INTER.drawText(SEPARATORS[i], cursor, y, fontSize, WsaTheme.ACCENT, Alignment.LEFT_TOP, true);
+                NVGFonts.INTER.drawText(SEPARATORS[i], cursor, y, fontSize, WsaTheme.accent(), Alignment.LEFT_TOP, true);
             }
             cursor += separatorWidths[i];
         }
-        NVGFonts.INTER.drawText(direction, cursor, y, fontSize, WsaTheme.ACCENT, Alignment.LEFT_TOP, true);
+        NVGFonts.INTER.drawText(direction, cursor, y, fontSize, WsaTheme.accent(), Alignment.LEFT_TOP, true);
         cursor += NVGFonts.INTER.getWidth(direction, fontSize);
-        NVGFonts.INTER.drawText(")", cursor, y, fontSize, WsaTheme.ACCENT, Alignment.LEFT_TOP, true);
+        NVGFonts.INTER.drawText(")", cursor, y, fontSize, WsaTheme.accent(), Alignment.LEFT_TOP, true);
     }
 
     private static void measure(float size) {
@@ -93,7 +93,7 @@ public final class CoordinateDisplay {
     private static void drawCell(char c, float cellX, float y, float alpha) {
         if (alpha <= 0.004f)
             return;
-        Color color = alpha >= 1f ? WsaTheme.ACCENT : WsaTheme.accent(Math.round(255f * alpha));
+        Color color = alpha >= 1f ? WsaTheme.accent() : WsaTheme.accent(Math.round(255f * alpha));
         NVGFonts.INTER.drawText(String.valueOf(c), cellX + cellWidth / 2f, y, fontSize, color, Alignment.CENTER_TOP, true);
     }
 
@@ -140,7 +140,7 @@ public final class CoordinateDisplay {
                 drawCell(integer.charAt(integer.length() - 1 - i), integerRight - (i + 1) * cellWidth, y, alpha);
             }
 
-            NVGFonts.INTER.drawText(".", integerRight, y, fontSize, WsaTheme.ACCENT, Alignment.LEFT_TOP, true);
+            NVGFonts.INTER.drawText(".", integerRight, y, fontSize, WsaTheme.accent(), Alignment.LEFT_TOP, true);
             float cursor = integerRight + dotWidth;
             drawCell(decimal, cursor, y, 1f);
             return cursor + cellWidth;

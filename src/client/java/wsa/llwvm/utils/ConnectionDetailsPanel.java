@@ -143,8 +143,8 @@ public final class ConnectionDetailsPanel {
         WsaTheme.renderPanel(vg, panelX, panelY, layout.width, layout.height, WsaTheme.RADIUS_HUD, 1f);
 
         float textX = panelX + PAD;
-        drawLines(vg, layout.titleLines, textX, panelY + 6f, WsaTheme.TEXT, NVGFonts.INTER_MEDIUM);
-        drawLines(vg, layout.statusLines, textX, panelY + 6f + layout.titleLines.size() * LINE_HEIGHT + TITLE_STATUS_GAP, WsaTheme.MUTED, NVGFonts.INTER);
+        drawLines(vg, layout.titleLines, textX, panelY + 6f, WsaTheme.text(), NVGFonts.INTER_MEDIUM);
+        drawLines(vg, layout.statusLines, textX, panelY + 6f + layout.titleLines.size() * LINE_HEIGHT + TITLE_STATUS_GAP, WsaTheme.muted(), NVGFonts.INTER);
 
         float elapsedSeconds = current.elapsedMs() / 1000f;
         float progressWidth = layout.width - PAD * 2f;
@@ -155,19 +155,20 @@ public final class ConnectionDetailsPanel {
         float markerX = animatedProgress ? progressX + ((elapsedSeconds * 56f) % (progressWidth + markerWidth)) - markerWidth : progressX;
         float drawMarkerWidth = animatedProgress ? markerWidth : progressWidth;
         if (progressWidth > 0f && trackHeight > 0f) {
-            vg.roundedRectangle(progressX, progressY, progressWidth, trackHeight, 2f, WsaTheme.base(90));
+            vg.roundedRectangle(progressX, progressY, progressWidth, trackHeight, 2f,
+                    WsaTheme.withAlpha(WsaTheme.muted(), 70));
             vg.pushScissor(progressX, progressY - 2f, progressWidth, trackHeight + 4f);
             if (drawMarkerWidth > 0f)
-                vg.roundedRectangle(markerX, progressY, drawMarkerWidth, trackHeight, 2f, PROGRESS_FILL);
+                vg.roundedRectangle(markerX, progressY, drawMarkerWidth, trackHeight, 2f, WsaTheme.accent());
             vg.popScissor();
         }
 
         for (PlacedRow row : layout.rows) {
             float x = textX + row.column * (layout.columnWidth + layout.columnGap);
             float y = panelY + row.y;
-            NVGFonts.INTER.drawText(row.label, x, y + 3f, FONT_SIZE, WsaTheme.MUTED, Alignment.LEFT_TOP, false);
+            NVGFonts.INTER.drawText(row.label, x, y + 3f, FONT_SIZE, WsaTheme.muted(), Alignment.LEFT_TOP, false);
             float valueY = row.stacked ? y + 3f + LINE_HEIGHT : y + 3f;
-            drawLines(vg, row.valueLines, x + row.valueX, valueY, WsaTheme.TEXT, NVGFonts.INTER);
+            drawLines(vg, row.valueLines, x + row.valueX, valueY, WsaTheme.text(), NVGFonts.INTER);
         }
     }
 

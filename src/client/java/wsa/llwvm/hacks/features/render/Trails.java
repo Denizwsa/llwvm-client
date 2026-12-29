@@ -40,8 +40,8 @@ public class Trails extends Module {
     private static final int MAX_SAMPLES = LENGTH * SUBDIVISIONS + BRIDGE_STEPS + 4;
 
     private static final float WIDTH = 2.5f;
-    private static final Color HEAD_COLOUR = WsaTheme.ACCENT;
-    private static final Color TAIL_COLOUR = WsaTheme.MUTED;
+    private static final Color HEAD_COLOUR = WsaTheme.accent();
+    private static final Color TAIL_COLOUR = WsaTheme.muted();
 
     private final double[] xs = new double[CAPACITY];
     private final double[] ys = new double[CAPACITY];

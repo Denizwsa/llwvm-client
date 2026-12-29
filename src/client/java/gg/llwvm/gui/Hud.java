@@ -319,13 +319,13 @@ public final class Hud {
         }
         if (editor) {
             drawEditorGuides(vg, w, h);
-            glassPanel(vg, w / 2f - 96f, 10f, 192f, 26f, 5f, 215);
+            glassPanel(vg, w / 2f - 96f, 10f, 192f, 26f, 13f, 240);
             WsaTheme.text(vg, "HUD EDITOR  ·  DRAG / RESIZE", w / 2f, 23f,
                     TEXT, 230, 10f, true, Alignment.CENTER_MIDDLE);
             float hintW = 244f;
             float hx = w / 2f - hintW / 2f;
             float hy = h - 34f;
-            glassPanel(vg, hx, hy, hintW, 24f, 4f, 205);
+            glassPanel(vg, hx, hy, hintW, 24f, 12f, 235);
             WsaTheme.text(vg, "SNAP TO CENTER / EDGES  ·  ARRAYS SNAP NEARBY",
                     w / 2f, hy + 12f, MUTED, 215, 8.5f, true, Alignment.CENTER_MIDDLE);
         }
@@ -359,7 +359,7 @@ public final class Hud {
         float bh = running ? 30f : 26f;
         float x = 12f;
         float y = screenH - 34f - bh;
-        glassPanel(vg, x, y, bw, bh, 5f, 200);
+        glassPanel(vg, x, y, bw, bh, 12f, 235);
         vg.circle(x + 13f, y + 13f, 3f, dot);
         WsaTheme.text(vg, fitted, x + 22f, y + 13f, TEXT, 230, font, false, Alignment.LEFT_MIDDLE);
         if (running) {
@@ -387,7 +387,7 @@ public final class Hud {
         }
     }
 
-    /** One liquid-glass panel; flat translucent fallback while the Performance module is on. */
+    /** Material 3 tonal HUD surface; blur and translucency are disabled in Performance mode. */
     private static void glassPanel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
         if (w <= 0f || h <= 0f || alpha <= 0) return;
         if (effectsEnabled()) {
@@ -398,23 +398,12 @@ public final class Hud {
             } catch (Exception ignored) {
             }
         }
-        int fillAlpha = (int) (alpha * 0.68f);
-        vg.roundedRectangle(x, y, w, h, radius,
-                vg.linearGradient(x, y, w, h, Math.max(1f, h),
-                        Theme.panel(Math.min(255, fillAlpha + 14)),
-                        Theme.panel(Math.max(0, fillAlpha - 12)),
-                        org.nvgu.util.LinearGradientDirection.TOP_TO_BOTTOM));
-        WsaTheme.topHighlight(vg, x + 1f, y + 0.5f, w - 2f, ACCENT, (int) (alpha * 0.22f));
-        vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
-                Theme.line(Math.min(255, alpha + 15)),
-                org.nvgu.util.Border.INSIDE);
+        int fill = effectsEnabled() ? Math.clamp(alpha, 0, 255) : 255;
+        vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(fill));
     }
 
     private static void flatPanel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
-        vg.roundedRectangle(x, y, w, h, radius, Theme.panel(alpha));
-        vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
-                Theme.line(Math.min(255, alpha + 15)),
-                org.nvgu.util.Border.INSIDE);
+        vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(alpha));
     }
 
     private void pollModuleToggles() {
@@ -466,9 +455,9 @@ public final class Hud {
             float x = screenW - bw - 12f + slide;
             float ty = y - bh;
             int alpha = (int) (215 * fade);
-            glassPanel(vg, x, ty, bw, bh, 6f, alpha);
+            glassPanel(vg, x, ty, bw, bh, 12f, alpha);
             vg.roundedRectangle(x + 10f, ty + bh / 2f - 3f, 6f, 6f, 3f,
-                    t.ok() ? new Color(0x7E, 0x9B, 0x76, alpha) : new Color(0xB5, 0x6A, 0x5E, alpha));
+                    t.ok() ? Theme.ok(alpha) : Theme.danger(alpha));
             WsaTheme.text(vg, t.title(), x + 22f, ty + bh / 2f, TEXT, alpha, 11f, true, Alignment.LEFT_MIDDLE);
             if (!sub.isEmpty()) WsaTheme.text(vg, sub, x + 22f + titleW + 6f, ty + bh / 2f,
                     MUTED, alpha, 11f, false, Alignment.LEFT_MIDDLE);
@@ -516,11 +505,11 @@ public final class Hud {
         float[] infoRect = RECTS.get("info");
         float x = screenW - INFO_X.getFloat() - panelW;
         float y = INFO_Y.getFloat() + (infoRect != null ? infoRect[3] + 8f : 8f);
-        glassPanel(vg, x, y, panelW, panelH, 5f, 185);
+        glassPanel(vg, x, y, panelW, panelH, 14f, 230);
         float line1Y = y + 8f * scale;
         float line2Y = line1Y + graphH + 10f * scale;
         drawSparkline(vg, x + 10f * scale, line1Y, graphW, graphH, FPS_HISTORY, historySize, ACCENT);
-        drawSparkline(vg, x + 10f * scale, line2Y, graphW, graphH, PING_HISTORY, historySize, new Color(0x7E, 0x9B, 0x76));
+        drawSparkline(vg, x + 10f * scale, line2Y, graphW, graphH, PING_HISTORY, historySize, Theme.success());
         WsaTheme.text(vg, "FPS " + mc.getFps(), x + panelW - 10f * scale, line1Y + graphH / 2f,
                 TEXT, 220, 10f * scale, true, Alignment.RIGHT_MIDDLE);
         WsaTheme.text(vg, "PING " + currentPing(mc), x + panelW - 10f * scale, line2Y + graphH / 2f,
@@ -531,7 +520,7 @@ public final class Hud {
     private void drawWatermark(NVGU vg) {
         float x = 12f;
         float y = 12f;
-        glassPanel(vg, x, y, 92f, 24f, 5f, 190);
+        glassPanel(vg, x, y, 92f, 24f, 12f, 230);
         LlwvmLogo.wordmark(vg, x + 10f, y + 12f, 11f, TEXT);
     }
 
@@ -581,8 +570,6 @@ public final class Hud {
             Row r = rows.get(i);
             ArrayRow e = entries.get(i);
             float centerY = r.y() + r.height() / 2f;
-            vg.roundedRectangle(r.x() + r.width() - 3.5f * scale, r.y() + 3.5f * scale, 2f,
-                    r.height() - 7f * scale, 1f, ACCENT);
             float nameX = right - 10f * scale - e.nameW() - e.tagW();
             WsaTheme.text(vg, e.module().moduleName, nameX, centerY,
                     TEXT, 240, font, false, Alignment.LEFT_MIDDLE);
@@ -625,7 +612,7 @@ public final class Hud {
         float x = screenW - INFO_X.getFloat() - width;
         float y = INFO_Y.getFloat();
         float h = lines.size() * rowH + 10f * scale;
-        glassPanel(vg, x, y, width, h, 5f, 185);
+        glassPanel(vg, x, y, width, h, 14f, 230);
         for (int i = 0; i < lines.size(); i++) {
             WsaTheme.text(vg, lines.get(i), x + width - 10f * scale, y + 5f * scale + i * rowH + font / 2f,
                     TEXT, 235, font, false, Alignment.RIGHT_MIDDLE);
@@ -861,7 +848,7 @@ public final class Hud {
         String name = player.getName().getString();
         String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
         WsaTheme.text(vg, initial, x + size / 2f, y + size / 2f,
-                new Color(0x12, 0x14, 0x1C), 255, 17f * scale, true, Alignment.CENTER_MIDDLE);
+                Theme.onPrimary(), 255, 17f * scale, true, Alignment.CENTER_MIDDLE);
     }
 
     /** Uploads the target's 8x8 face (+hat overlay) via the skin manager pipeline, once per player. */

@@ -548,7 +548,7 @@ public final class VanillaHudStyle implements IMinecraft {
                 vg.roundedRectangle(selectionStart, centerY - 9f, selectionEnd - selectionStart, 18f, 3f, INPUT_SELECTION);
             drawTexts(texts);
             if (showCursor)
-                vg.roundedRectangle(caretX, centerY - 8f, 1.5f, 16f, 0.75f, WsaTheme.TEXT);
+                vg.roundedRectangle(caretX, centerY - 8f, 1.5f, 16f, 0.75f, WsaTheme.text());
         });
         return cursorX / scale;
     }
@@ -624,7 +624,7 @@ public final class VanillaHudStyle implements IMinecraft {
             if (selected)
                 selectedY = rowTop;
             Line line = layout(FormattedCharSequence.forward(rows.get(i), Style.EMPTY), TEXT_SIZE,
-                    selected ? 0xFFFFFF : WsaTheme.MUTED.getRGB() & 0xFFFFFF, false);
+                    selected ? 0xFFFFFF : WsaTheme.muted().getRGB() & 0xFFFFFF, false);
             emit(graphics, line, left + 3f, rowTop + rowHeight / 2f, TEXT_SIZE, 1f, texts, clip);
         }
         if (Float.isNaN(selectedY) && current >= 0) {
@@ -735,7 +735,7 @@ public final class VanillaHudStyle implements IMinecraft {
         if (selected)
             suggestionSelectedY = centerY;
         Line line = layout(FormattedCharSequence.forward(text, Style.EMPTY), TEXT_SIZE,
-                selected ? 0xFFFFFF : WsaTheme.MUTED.getRGB() & 0xFFFFFF, false);
+                selected ? 0xFFFFFF : WsaTheme.muted().getRGB() & 0xFFFFFF, false);
         emit(graphics, line, x * scale + 3f, centerY, TEXT_SIZE, 1f, suggestionTexts);
     }
 
@@ -1367,7 +1367,7 @@ public final class VanillaHudStyle implements IMinecraft {
             case GREEN -> new Color(0x5B, 0xD9, 0x7B);
             case YELLOW -> new Color(0xE8, 0xB0, 0x4A);
             case PURPLE -> new Color(0xA8, 0x6B, 0xF0);
-            case WHITE -> WsaTheme.ACCENT;
+            case WHITE -> WsaTheme.accent();
         };
     }
 

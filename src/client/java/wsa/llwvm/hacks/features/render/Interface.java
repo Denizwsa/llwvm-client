@@ -1,5 +1,6 @@
 package wsa.llwvm.hacks.features.render;
 
+import gg.llwvm.gui.Theme;
 import wsa.llwvm.Client;
 import wsa.llwvm.events.features.KeyboardEvent;
 import wsa.llwvm.events.features.Render3DEvent;
@@ -137,7 +138,7 @@ public class Interface extends Module {
     private static void drawHudGlow(NVGU vg, float x, float y, float width, float height, float radius, int alpha) {
         int a = Math.clamp(alpha, 0, 255);
         if (a > 0 && width > 0f && height > 0f)
-            WsaTheme.glow(vg, x, y, width, height, radius, WsaTheme.VIOLET, a);
+            WsaTheme.glow(vg, x, y, width, height, radius, WsaTheme.accent(), a);
     }
 
     private static void drawHudPanel(NVGU vg, float x, float y, float width, float height, float alpha) {
@@ -146,8 +147,7 @@ public class Interface extends Module {
     }
 
     private static void drawHudAccentBar(NVGU vg, float x, float y, float height, Color color, int alpha) {
-        if (height > 8f && alpha > 0)
-            vg.roundedRectangle(x, y + 4f, 2f, height - 8f, 1f, WsaTheme.withAlpha(color, alpha));
+        // Material 3 uses tonal surfaces instead of leading accent bars.
     }
 
     private static int minimapTerrainTextureRangeBlocks() {
@@ -714,8 +714,13 @@ public class Interface extends Module {
 
     private static int computeFadedRgb(float progress) {
         progress = 0.5f - 0.5f * (float) Math.cos(progress * 2 * Math.PI);
-        float saturation = 0.58f + 0.1f * progress - 0.23f * (float) Math.sin(progress * Math.PI);
-        return Color.HSBtoRGB((236f + 133f * progress) / 360f, saturation, 1f) & 0xFFFFFF;
+        Color primary = wsa.llwvm.utils.render.WsaTheme.accent();
+        Color secondary = wsa.llwvm.utils.render.WsaTheme.accentWarm();
+        float t = 0.5f - 0.5f * (float) Math.cos(progress * Math.PI);
+        int r = Math.round(primary.getRed() + (secondary.getRed() - primary.getRed()) * t);
+        int g = Math.round(primary.getGreen() + (secondary.getGreen() - primary.getGreen()) * t);
+        int b = Math.round(primary.getBlue() + (secondary.getBlue() - primary.getBlue()) * t);
+        return (r << 16) | (g << 8) | b;
     }
 
     private static String getCachedTimeText() {
@@ -908,7 +913,7 @@ public class Interface extends Module {
                     HUD_FONT_SIZE
             ));
             float rowHeight = Math.max(22f, 6f + nameLines.size() * 16f);
-            Color nameColor = WsaTheme.TEXT;
+            Color nameColor = WsaTheme.text();
             playerListRowBuffer.add(new PlayerListRow(
                     pingText,
                     pingColor,
@@ -1113,7 +1118,7 @@ public class Interface extends Module {
     private static void renderConnectedInfoHudChipBodies(NVGU vg, List<InfoHudEntry> entries, float alpha) {
         for (InfoHudEntry entry : entries) {
             drawHudPanel(vg, entry.x, entry.y, entry.width, entry.height, alpha);
-            WsaTheme.topHighlight(vg, entry.x + 2f, entry.y, entry.width - 4f, WsaTheme.VIOLET, (int) (55 * alpha));
+            WsaTheme.topHighlight(vg, entry.x + 2f, entry.y, entry.width - 4f, WsaTheme.accent(), (int) (55 * alpha));
         }
 
         for (InfoHudEntry entry : entries) {
@@ -1126,7 +1131,7 @@ public class Interface extends Module {
             drawHudPanel(vg, entry.x(), entry.y(), entry.width(), entry.height(), 1f);
         for (int i = 0, n = potionEntries.size(); i < n; i++) {
             PotionHudEntry entry = potionEntries.get(i);
-            NVGFonts.INTER.drawText(entry.text, entry.textX, entry.textY, HUD_FONT_SIZE, WsaTheme.TEXT, Alignment.RIGHT_TOP, true);
+            NVGFonts.INTER.drawText(entry.text, entry.textX, entry.textY, HUD_FONT_SIZE, WsaTheme.text(), Alignment.RIGHT_TOP, true);
         }
     }
 
@@ -1144,19 +1149,19 @@ public class Interface extends Module {
 
     private static void renderInfoHudChipText(InfoHudEntry entry) {
         if (entry.icon != null)
-            NVGFonts.ICON.drawText(entry.icon, entry.x + 8f, entry.y + 3f, HUD_FONT_SIZE, WsaTheme.VIOLET, Alignment.LEFT_TOP, true);
+            NVGFonts.ICON.drawText(entry.icon, entry.x + 8f, entry.y + 3f, HUD_FONT_SIZE, WsaTheme.accent(), Alignment.LEFT_TOP, true);
         if (entry.coordinates) {
             CoordinateDisplay.render(entry.x + 8f + entry.iconWidth, entry.y + 4f, entry.y + 6f, entry.y + entry.height - 6f);
             return;
         }
-        NVGFonts.INTER.drawText(entry.text, entry.x + 8f + entry.iconWidth, entry.y + 4f, HUD_FONT_SIZE, WsaTheme.TEXT, Alignment.LEFT_TOP, true);
+        NVGFonts.INTER.drawText(entry.text, entry.x + 8f + entry.iconWidth, entry.y + 4f, HUD_FONT_SIZE, WsaTheme.text(), Alignment.LEFT_TOP, true);
         if (entry.secondaryIcon != null) {
             float secondaryX = entry.x + 8f + entry.iconWidth + entry.secondaryOffset;
             float dividerX = secondaryX - INFO_HUD_SECONDARY_GAP / 2f;
             NVGU.INSTANCE.line(dividerX, entry.y + 6f, dividerX, entry.y + entry.height - 6f, 1f, WsaTheme.line(170));
-            NVGFonts.ICON.drawText(entry.secondaryIcon, secondaryX, entry.y + 3f, HUD_FONT_SIZE, WsaTheme.CYAN, Alignment.LEFT_TOP, true);
+            NVGFonts.ICON.drawText(entry.secondaryIcon, secondaryX, entry.y + 3f, HUD_FONT_SIZE, WsaTheme.accentWarm(), Alignment.LEFT_TOP, true);
             float secondaryTextX = secondaryX + NVGFonts.ICON.getWidth(entry.secondaryIcon, HUD_FONT_SIZE) + INFO_HUD_ICON_GAP;
-            NVGFonts.INTER.drawText(entry.secondaryText, secondaryTextX, entry.y + 4f, HUD_FONT_SIZE, WsaTheme.MUTED, Alignment.LEFT_TOP, true);
+            NVGFonts.INTER.drawText(entry.secondaryText, secondaryTextX, entry.y + 4f, HUD_FONT_SIZE, WsaTheme.muted(), Alignment.LEFT_TOP, true);
         }
     }
 
@@ -1591,8 +1596,8 @@ public class Interface extends Module {
         WsaTheme.panel(vg, entry.hudX, entry.hudY, entry.hudWidth, TARGET_HUD_HEIGHT, WsaTheme.R_PANEL,
                 Math.clamp((int) (255 * state.targetHudAlpha), 0, 255), 0);
         WsaTheme.topHighlight(vg, entry.hudX + 6f, entry.hudY + 1f, Math.max(0f, entry.hudWidth - 12f),
-                WsaTheme.VIOLET, (int) (70 * state.targetHudAlpha));
-        drawHudAccentBar(vg, entry.hudX + 3f, entry.hudY, TARGET_HUD_HEIGHT, WsaTheme.VIOLET,
+                WsaTheme.accent(), (int) (70 * state.targetHudAlpha));
+        drawHudAccentBar(vg, entry.hudX + 3f, entry.hudY, TARGET_HUD_HEIGHT, WsaTheme.accent(),
                 (int) (200 * state.targetHudAlpha));
 
         if (entry.targetEntity instanceof Player) {
@@ -1623,25 +1628,26 @@ public class Interface extends Module {
             }
         }
 
-        NVGFonts.INTER_SEMIBOLD.drawText(entry.entityName, entry.hudX + 10f + entry.iconFix, entry.hudY + 10f, 16f, WsaTheme.withAlpha(WsaTheme.TEXT, entry.alphaValue), Alignment.LEFT_TOP, true);
+        NVGFonts.INTER_SEMIBOLD.drawText(entry.entityName, entry.hudX + 10f + entry.iconFix, entry.hudY + 10f, 16f, WsaTheme.withAlpha(WsaTheme.text(), entry.alphaValue), Alignment.LEFT_TOP, true);
         if (mc.player != null && entry.targetEntity != null) {
             String distanceText = formatOneDecimal(ONE_DECIMAL_FORMAT.get(), mc.player.distanceTo(entry.targetEntity)) + "m";
-            NVGFonts.INTER.drawText(distanceText, entry.hudX + entry.hudWidth - 10f, entry.hudY + 11f, 11f, WsaTheme.withAlpha(WsaTheme.MUTED, entry.alphaValue), Alignment.RIGHT_TOP, true);
+            NVGFonts.INTER.drawText(distanceText, entry.hudX + entry.hudWidth - 10f, entry.hudY + 11f, 11f, WsaTheme.withAlpha(WsaTheme.muted(), entry.alphaValue), Alignment.RIGHT_TOP, true);
         }
 
         Color healthColor = state.previousHealthRatio < 0.25f
-                ? WsaTheme.withAlpha(WsaTheme.DANGER, entry.barAlpha)
-                : WsaTheme.withAlpha(WsaTheme.VIOLET, entry.barAlpha);
-        Color regenColor = WsaTheme.withAlpha(WsaTheme.CYAN, entry.barAlpha);
-        vg.roundedRectangle(entry.healthBarX + entry.iconFix, entry.healthBarY, state.previousTargetWidth, entry.barHeight, 2f, WsaTheme.withAlpha(WsaTheme.RAISED, entry.alphaValue));
+                ? WsaTheme.withAlpha(WsaTheme.danger(), entry.barAlpha)
+                : WsaTheme.withAlpha(WsaTheme.accent(), entry.barAlpha);
+        Color regenColor = WsaTheme.withAlpha(WsaTheme.accentWarm(), entry.barAlpha);
+        float barRadius = Math.max(2f, entry.barHeight / 2f);
+        vg.roundedRectangle(entry.healthBarX + entry.iconFix, entry.healthBarY, state.previousTargetWidth, entry.barHeight, barRadius, WsaTheme.withAlpha(Theme.surfaceContainerHighest(), entry.alphaValue));
         if (state.previousHealthRatio >= 0.01f)
-            vg.roundedRectangle(entry.healthBarX + entry.iconFix, entry.healthBarY, state.previousTargetWidth * state.previousHealthRatio, entry.barHeight, 2f, healthColor);
+            vg.roundedRectangle(entry.healthBarX + entry.iconFix, entry.healthBarY, state.previousTargetWidth * state.previousHealthRatio, entry.barHeight, barRadius, healthColor);
         NVGFonts.ICON.drawText(MaterialIcon.HEART, entry.textX - 0.5f + entry.iconFix, entry.healthBarY - 3f, 14f, healthColor, Alignment.LEFT_TOP, true);
         NVGFonts.INTER.drawText(entry.healthPctStr, entry.textX + 2f + NVGFonts.ICON.getWidth(MaterialIcon.HEART, 14f) + entry.iconFix, entry.healthBarY - 2f, 14f, healthColor, Alignment.LEFT_TOP, true);
 
-        vg.roundedRectangle(entry.healthBarX + entry.iconFix, entry.regenBarY, state.previousTargetWidth, entry.barHeight, 2f, WsaTheme.withAlpha(WsaTheme.RAISED, entry.alphaValue));
+        vg.roundedRectangle(entry.healthBarX + entry.iconFix, entry.regenBarY, state.previousTargetWidth, entry.barHeight, barRadius, WsaTheme.withAlpha(Theme.surfaceContainerHighest(), entry.alphaValue));
         if (state.previousRegenRatio >= 0.01f)
-            vg.roundedRectangle(entry.healthBarX + entry.iconFix, entry.regenBarY, state.previousTargetWidth * state.previousRegenRatio, entry.barHeight, 2f, regenColor);
+            vg.roundedRectangle(entry.healthBarX + entry.iconFix, entry.regenBarY, state.previousTargetWidth * state.previousRegenRatio, entry.barHeight, barRadius, regenColor);
         NVGFonts.ICON.drawText(MaterialIcon.BROKEN_HEART, entry.textX - 0.5f + entry.iconFix, entry.regenBarY - 3f, 14f, regenColor, Alignment.LEFT_TOP, true);
         NVGFonts.INTER.drawText(entry.regenPctStr, entry.textX + 2f + entry.iconFix + NVGFonts.ICON.getWidth(MaterialIcon.BROKEN_HEART, 14f), entry.regenBarY - 2f, 14f, regenColor, Alignment.LEFT_TOP, true);
     }
@@ -1883,27 +1889,27 @@ public class Interface extends Module {
         float centerY = mapY + halfSize;
 
         WsaTheme.panel(vg, mapX, mapY, 150f, 150f, WsaTheme.R_SMALL, 235, 0);
-        WsaTheme.topHighlight(vg, mapX + 6f, mapY + 1f, 150f - 12f, WsaTheme.VIOLET, 70);
+        WsaTheme.topHighlight(vg, mapX + 6f, mapY + 1f, 150f - 12f, WsaTheme.accent(), 70);
         float blockScale = (150f - 12f) / (MINIMAP_VISIBLE_RADIUS_BLOCKS * 2f);
         renderMinimapTerrain(vg, mapX, mapY, centerX, centerY, blockScale, viewX, viewZ);
         vg.line(centerX, mapY + 7f, centerX, mapY + 150f - 7f, 1f, WsaTheme.line(70));
         vg.line(mapX + 7f, centerY, mapX + 150f - 7f, centerY, 1f, WsaTheme.line(70));
-        WsaTheme.label(vg, "N", centerX - 3f, mapY + 8f, WsaTheme.MUTED, 190);
-        WsaTheme.label(vg, "S", centerX - 3f, mapY + 150f - 18f, WsaTheme.MUTED, 160);
-        WsaTheme.label(vg, "W", mapX + 8f, centerY - 5f, WsaTheme.MUTED, 160);
-        WsaTheme.label(vg, "E", mapX + 150f - 16f, centerY - 5f, WsaTheme.MUTED, 160);
+        WsaTheme.label(vg, "N", centerX - 3f, mapY + 8f, WsaTheme.muted(), 190);
+        WsaTheme.label(vg, "S", centerX - 3f, mapY + 150f - 18f, WsaTheme.muted(), 160);
+        WsaTheme.label(vg, "W", mapX + 8f, centerY - 5f, WsaTheme.muted(), 160);
+        WsaTheme.label(vg, "E", mapX + 150f - 16f, centerY - 5f, WsaTheme.muted(), 160);
 
         renderMinimapPlayerDots(vg, centerX, centerY, blockScale, viewX, viewZ, deltaTime);
 
         float yawRadians = (float) Math.toRadians(mc.player.getYRot() - 180f);
         float dirX = (float) Math.sin(yawRadians);
         float dirZ = (float) -Math.cos(yawRadians);
-        vg.line(centerX, centerY, centerX + dirX * 12f, centerY + dirZ * 12f, 1.5f, WsaTheme.withAlpha(WsaTheme.CYAN, 230));
+        vg.line(centerX, centerY, centerX + dirX * 12f, centerY + dirZ * 12f, 1.5f, WsaTheme.withAlpha(WsaTheme.accentWarm(), 230));
 
         float selfX = centerX - 4f / 2f;
         float selfY = centerY - 4f / 2f;
-        vg.roundedRectangle(selfX, selfY, 4f, 4f, 2f, WsaTheme.withAlpha(WsaTheme.VIOLET, 245));
-        vg.roundedRectangle(selfX + 1.25f, selfY + 1.25f, 1.5f, 1.5f, 0.75f, WsaTheme.withAlpha(WsaTheme.TEXT, 240));
+        vg.roundedRectangle(selfX, selfY, 4f, 4f, 2f, WsaTheme.withAlpha(WsaTheme.accent(), 245));
+        vg.roundedRectangle(selfX + 1.25f, selfY + 1.25f, 1.5f, 1.5f, 0.75f, WsaTheme.withAlpha(WsaTheme.text(), 240));
 
     }
 
@@ -1974,7 +1980,7 @@ public class Interface extends Module {
 
             float drawX = centerX + (float) dx * blockScale - 3f / 2f;
             float drawY = centerY + (float) dz * blockScale - 3f / 2f;
-            vg.roundedRectangle(drawX, drawY, 3f, 3f, 1f, WsaTheme.withAlpha(WsaTheme.OK, 230));
+            vg.roundedRectangle(drawX, drawY, 3f, 3f, 1f, WsaTheme.withAlpha(WsaTheme.ok(), 230));
         }
 
         minimapPlayerDots.keySet().removeIf(uuid -> !minimapPlayerUuidBuffer.contains(uuid));
@@ -2408,7 +2414,7 @@ public class Interface extends Module {
         Color textColor = WsaTheme.text((int) (255 * alpha));
 
         drawHudPanel(vg, x - textWidth / 2f, y, textWidth, textHeight, alpha);
-        WsaTheme.topHighlight(vg, x - textWidth / 2f + 4f, y, textWidth - 8f, WsaTheme.VIOLET, (int) (60 * alpha));
+        WsaTheme.topHighlight(vg, x - textWidth / 2f + 4f, y, textWidth - 8f, WsaTheme.accent(), (int) (60 * alpha));
         NVGFonts.INTER.drawText(text, x, y + 4f, HUD_FONT_SIZE, textColor, Alignment.CENTER_TOP, true);
     }
 
@@ -2548,19 +2554,17 @@ public class Interface extends Module {
         float expandProgress = easeTabGuiProgress(tabGuiExpandProgress);
 
         drawHudPanel(vg, x, y, categoryWidth, categoryHeight, 1f);
-        WsaTheme.topHighlight(vg, x + 4f, y, categoryWidth - 8f, WsaTheme.VIOLET, 55);
+        WsaTheme.topHighlight(vg, x + 4f, y, categoryWidth - 8f, WsaTheme.accent(), 55);
 
         for (int i = 0, n = categories.size(); i < n; i++) {
             ModuleCategory category = categories.get(i);
             float rowY = y + 6f + i * 22f;
             boolean selected = i == tabGuiCategoryIndex;
-            if (i > 0)
-                vg.line(x + 10f, rowY - 3f, x + categoryWidth - 10f, rowY - 3f, 1f, WsaTheme.line(110));
             if (selected) {
-                vg.roundedRectangle(x + 8f, rowY + 1f, categoryWidth - 12f, 20f, 3f, WsaTheme.withAlpha(WsaTheme.RAISED, 170));
-                vg.roundedRectangle(x + 3f, rowY + 4f, 2f, 14f, 1f, WsaTheme.VIOLET);
+                vg.roundedRectangle(x + 6f, rowY - 1f, categoryWidth - 12f, 22f, 11f,
+                        Theme.secondaryContainer());
             }
-            Color categoryColor = selected ? WsaTheme.TEXT : WsaTheme.MUTED;
+            Color categoryColor = selected ? Theme.onSecondaryContainer() : WsaTheme.muted();
             NVGFont categoryFont = selected ? NVGFonts.INTER_SEMIBOLD : NVGFonts.INTER;
             categoryFont.drawText(category.name(), x + 12f, rowY + 3f, HUD_FONT_SIZE, categoryColor, Alignment.LEFT_TOP, true);
         }
@@ -2581,7 +2585,7 @@ public class Interface extends Module {
         vg.pushScissor(x, y, visibleWidth, height);
         vg.globalAlpha(expandProgress, () -> {
             drawHudPanel(vg, x, y, width, height, 1f);
-            WsaTheme.topHighlight(vg, x + 4f, y, width - 8f, WsaTheme.VIOLET, (int) (55 * expandProgress));
+            WsaTheme.topHighlight(vg, x + 4f, y, width - 8f, WsaTheme.accent(), (int) (55 * expandProgress));
 
             int lastModule = Math.min(modules.size(), firstModule + visibleRows);
             if (!Float.isNaN(tabGuiModuleSelectionY)) {
@@ -2592,9 +2596,9 @@ public class Interface extends Module {
                 Module module = modules.get(i);
                 float rowY = y + 6f + (i - firstModule) * 22f;
                 NVGFont moduleFont = module.tempEnabled ? NVGFonts.INTER_MEDIUM : NVGFonts.INTER;
-                moduleFont.drawText(module.moduleName, x + 12f, rowY + 3f, HUD_FONT_SIZE, module.tempEnabled ? WsaTheme.TEXT : WsaTheme.MUTED, Alignment.LEFT_TOP, true);
+                moduleFont.drawText(module.moduleName, x + 12f, rowY + 3f, HUD_FONT_SIZE, module.tempEnabled ? WsaTheme.text() : WsaTheme.muted(), Alignment.LEFT_TOP, true);
                 if (module.tempEnabled)
-                    vg.roundedRectangle(x + width - 12f, rowY + 8f, 5f, 5f, 2.5f, WsaTheme.CYAN);
+                    vg.circle(x + width - 10f, rowY + 11f, 2.5f, Theme.primary());
             }
 
             if (modules.size() > visibleRows) {
@@ -2602,16 +2606,14 @@ public class Interface extends Module {
                 float trackHeight = height - 16f;
                 float thumbHeight = Math.max(12f, trackHeight * visibleRows / modules.size());
                 float thumbY = trackY + (trackHeight - thumbHeight) * firstModule / (modules.size() - visibleRows);
-                vg.roundedRectangle(x + width - 4f, thumbY, 2f, thumbHeight, 1f, WsaTheme.scrollbarThumb(150));
+                vg.roundedRectangle(x + width - 5f, thumbY, 3f, thumbHeight, 1.5f, WsaTheme.scrollbarThumb(160));
             }
         });
         vg.popScissor();
     }
 
     private static void renderTabGuiSelectionMark(NVGU vg, float x, float y, float width) {
-        vg.roundedRectangle(x + 8f, y + 3f, width - 12f, 16f, 3f, WsaTheme.withAlpha(WsaTheme.RAISED, 170));
-        vg.roundedRectangle(x + 3f, y + 4f, 2f, 14f, 1f, WsaTheme.VIOLET);
-        drawHudGlow(vg, x + 3f, y + 3f, 2f, 16f, 1f, 60);
+        vg.roundedRectangle(x + 6f, y - 1f, width - 12f, 22f, 11f, Theme.secondaryContainer());
     }
 
     private float getTabGuiCategoryPanelWidth(List<ModuleCategory> categories) {
@@ -2852,9 +2854,9 @@ public class Interface extends Module {
             float phase = (originX - glyphCenterX) / MODULE_LIST_HORIZONTAL_GRADIENT_SPAN;
             float blend = 0.5f + 0.5f * (float) Math.sin(timeMillis / 900.0 + index * 0.7 + phase * 6.2831853f);
             return new Color(
-                    Math.round(WsaTheme.lerp(WsaTheme.VIOLET.getRed(), WsaTheme.CYAN.getRed(), blend)),
-                    Math.round(WsaTheme.lerp(WsaTheme.VIOLET.getGreen(), WsaTheme.CYAN.getGreen(), blend)),
-                    Math.round(WsaTheme.lerp(WsaTheme.VIOLET.getBlue(), WsaTheme.CYAN.getBlue(), blend)),
+                    Math.round(WsaTheme.lerp(WsaTheme.accent().getRed(), WsaTheme.accentWarm().getRed(), blend)),
+                    Math.round(WsaTheme.lerp(WsaTheme.accent().getGreen(), WsaTheme.accentWarm().getGreen(), blend)),
+                    Math.round(WsaTheme.lerp(WsaTheme.accent().getBlue(), WsaTheme.accentWarm().getBlue(), blend)),
                     Math.clamp(alpha, 0, 255));
         }
     }
@@ -2920,12 +2922,12 @@ public class Interface extends Module {
         }
         WsaTheme.renderConnected(vg, renderEntries, WsaTheme.R_HUD_SAFE, maxAlpha / 255f);
         for (ModuleListRenderEntry entry : renderEntries) {
-            Color accent = (entry.colorIndex % 2 == 0) ? WsaTheme.VIOLET : WsaTheme.CYAN;
+            Color accent = (entry.colorIndex % 2 == 0) ? WsaTheme.accent() : WsaTheme.accentWarm();
             drawHudAccentBar(vg, entry.right() - 3f, entry.y, entry.height, accent, (int) (entry.alpha * 0.85f));
         }
         String countText = activeCount + " ACTIVE";
         NVGFonts.INTER_SEMIBOLD.drawText(countText, maxRight - 8f, maxBottom + 5f, 10f,
-                WsaTheme.withAlpha(WsaTheme.MUTED, (int) (maxAlpha * 0.8f)), Alignment.RIGHT_TOP, true);
+                WsaTheme.withAlpha(WsaTheme.muted(), (int) (maxAlpha * 0.8f)), Alignment.RIGHT_TOP, true);
         if (renderModuleListGlyphBatch(vg, renderEntries))
             return;
 
@@ -2948,7 +2950,7 @@ public class Interface extends Module {
                             drawX + upperWidth,
                             entry.textY,
                             MODULE_LIST_FONT_SIZE,
-                            WsaTheme.withAlpha(WsaTheme.MUTED, entry.alpha),
+                            WsaTheme.withAlpha(WsaTheme.muted(), entry.alpha),
                             Alignment.LEFT_TOP,
                             true
                     );
@@ -2983,7 +2985,7 @@ public class Interface extends Module {
                     clipX, clipY, clipWidth, clipHeight);
             if (added && entry.entry.tagText != null) {
                 added = vg.addGlyphRun(entry.entry.tagText, batchDrawX + upperWidth, entry.textY, tagFont, MODULE_LIST_FONT_SIZE,
-                        null, WsaTheme.withAlpha(WsaTheme.MUTED, entry.alpha),
+                        null, WsaTheme.withAlpha(WsaTheme.muted(), entry.alpha),
                         true, NVGFont.SHADOW_OFFSET, NVGFont.SHADOW_OFFSET, clipX, clipY, clipWidth, clipHeight);
             }
             if (!added) {
@@ -3039,12 +3041,12 @@ public class Interface extends Module {
                 float boxWidth = simpleTextWidth + 21f;
                 float boxHeight = NVGFonts.INTER.getHeight(20f) + 13f;
                 drawHudPanel(vg, 16f, 16f, boxWidth, boxHeight, 1f);
-                WsaTheme.topHighlight(vg, 20f, 16f, boxWidth - 8f, WsaTheme.VIOLET, 60);
-                drawHudAccentBar(vg, 19f, 16f, boxHeight, WsaTheme.VIOLET, 240);
-                NVGFonts.INTER_SEMIBOLD.drawText(waterText, 26f, 22f, 20f, WsaTheme.TEXT, Alignment.LEFT_TOP, true);
+                WsaTheme.topHighlight(vg, 20f, 16f, boxWidth - 8f, WsaTheme.accent(), 60);
+                drawHudAccentBar(vg, 19f, 16f, boxHeight, WsaTheme.accent(), 240);
+                NVGFonts.INTER_SEMIBOLD.drawText(waterText, 26f, 22f, 20f, WsaTheme.text(), Alignment.LEFT_TOP, true);
                 float dividerX = 26f + simpleTitleWidth + WATERMARK_DIVIDER_GAP / 2f;
                 vg.line(dividerX, 16f + 8f, dividerX, 16f + boxHeight - 8f, 1f, WsaTheme.line(140));
-                NVGFonts.INTER.drawText(simpleFpsText, 26f + simpleTitleWidth + WATERMARK_DIVIDER_GAP, 22f, 20f, WsaTheme.MUTED, Alignment.LEFT_TOP, true);
+                NVGFonts.INTER.drawText(simpleFpsText, 26f + simpleTitleWidth + WATERMARK_DIVIDER_GAP, 22f, 20f, WsaTheme.muted(), Alignment.LEFT_TOP, true);
                 break;
 
             case "bullshit":
@@ -3058,10 +3060,10 @@ public class Interface extends Module {
                 float width = Math.max(titleWidth, fpsWidth) + padding * 2;
                 float height = NVGFonts.INTER.getHeight(20f) + NVGFonts.INTER.getHeight(18f) + padding * 3;
                 drawHudPanel(vg, x, y, width, height - 6f, 1f);
-                WsaTheme.topHighlight(vg, x + 4f, y, width - 8f, WsaTheme.VIOLET, 60);
-                drawHudAccentBar(vg, x + 3f, y, height - 6f, WsaTheme.VIOLET, 240);
-                NVGFonts.INTER_SEMIBOLD.drawText(waterText, x + padding, y + padding, 20f, WsaTheme.TEXT, Alignment.LEFT_TOP, true);
-                NVGFonts.INTER.drawText(fpsText, x + padding, y + padding + NVGFonts.INTER.getHeight(20f) + 6f, 18f, WsaTheme.MUTED, Alignment.LEFT_TOP, true);
+                WsaTheme.topHighlight(vg, x + 4f, y, width - 8f, WsaTheme.accent(), 60);
+                drawHudAccentBar(vg, x + 3f, y, height - 6f, WsaTheme.accent(), 240);
+                NVGFonts.INTER_SEMIBOLD.drawText(waterText, x + padding, y + padding, 20f, WsaTheme.text(), Alignment.LEFT_TOP, true);
+                NVGFonts.INTER.drawText(fpsText, x + padding, y + padding + NVGFonts.INTER.getHeight(20f) + 6f, 18f, WsaTheme.muted(), Alignment.LEFT_TOP, true);
                 break;
         }
     

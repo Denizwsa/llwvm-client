@@ -168,7 +168,7 @@ public class NameTags extends Module {
             }
 
             if (backgroundCount > 0) {
-                vg.roundedRectangles(backgroundGeometry, backgroundCount, WsaTheme.COMPACT_BACKGROUND);
+                vg.roundedRectangles(backgroundGeometry, backgroundCount, WsaTheme.compactBackground());
                 for (NameTagRenderEntry entry : visibleEntries) {
                     if (entry.fullyVisible)
                         drawNameTagText(entry);

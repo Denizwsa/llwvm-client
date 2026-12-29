@@ -168,7 +168,7 @@ public final class AltManager extends Screen {
       float ph = H * this.panelScale;
       float pr = WsaTheme.R_PANEL * Math.max(this.panelScale, 0.4F);
       vg.beginEffectBatch();
-      WsaTheme.glow(vg, this.panelX, this.panelY, pw, ph, pr, WsaTheme.VIOLET, Math.round(30.0F * entrance));
+      WsaTheme.glow(vg, this.panelX, this.panelY, pw, ph, pr, WsaTheme.accent(), Math.round(30.0F * entrance));
       vg.flushEffectBatch();
       WsaTheme.panel(vg, this.panelX, this.panelY, pw, ph, pr, 255, 0);
 
@@ -198,18 +198,18 @@ public final class AltManager extends Screen {
       }
 
       // Header
-      WsaTheme.text(vg, "Accounts", PAD, 13.0F, WsaTheme.TEXT, 255, 19.0F, true, Alignment.LEFT_TOP);
+      WsaTheme.text(vg, "Accounts", PAD, 13.0F, WsaTheme.text(), 255, 19.0F, true, Alignment.LEFT_TOP);
       String subtitle = count + " saved account" + (count == 1 ? "" : "s") + "  ·  " + microsoft + " Microsoft  ·  "
             + (count - microsoft) + " offline" + (activeName != null ? "  ·  Active: " + activeName : "");
       subtitle = this.truncate(vg, subtitle, NVGFonts.INTER.getIdentifier(), 12.0F, W - PAD * 2.0F - 120.0F);
-      WsaTheme.text(vg, subtitle, PAD, 39.0F, WsaTheme.MUTED, 220, 12.0F, false, Alignment.LEFT_TOP);
+      WsaTheme.text(vg, subtitle, PAD, 39.0F, WsaTheme.muted(), 220, 12.0F, false, Alignment.LEFT_TOP);
 
       String badge = count + " SAVED";
       float badgeW = NVGFonts.INTER_SEMIBOLD.getWidth(badge, 10.0F) + 16.0F;
       float badgeX = W - PAD - 26.0F - 8.0F - badgeW;
       vg.roundedRectangle(badgeX, 16.0F, badgeW, 18.0F, 4.0F, WsaTheme.raised(190));
       vg.roundedRectangleBorder(badgeX, 16.0F, badgeW, 18.0F, 4.0F, 1.0F, WsaTheme.line(230), Border.INSIDE);
-      WsaTheme.text(vg, badge, badgeX + badgeW / 2.0F, 25.5F, WsaTheme.CYAN, 235, 10.0F, true, Alignment.CENTER_MIDDLE);
+      WsaTheme.text(vg, badge, badgeX + badgeW / 2.0F, 25.5F, WsaTheme.accentWarm(), 235, 10.0F, true, Alignment.CENTER_MIDDLE);
 
       this.hitDy = 0.0F;
       this.hitDx = 0.0F;
@@ -264,9 +264,9 @@ public final class AltManager extends Screen {
 
       if (accounts.isEmpty()) {
          float midY = listY + listH / 2.0F;
-         WsaTheme.text(vg, "NO ACCOUNTS", W / 2.0F, midY - 16.0F, WsaTheme.MUTED, 230, 11.0F, true, Alignment.CENTER_TOP);
+         WsaTheme.text(vg, "NO ACCOUNTS", W / 2.0F, midY - 16.0F, WsaTheme.muted(), 230, 11.0F, true, Alignment.CENTER_TOP);
          WsaTheme.text(vg, "Add an offline name or sign in with Microsoft below.", W / 2.0F, midY + 4.0F,
-               WsaTheme.MUTED, 190, 12.5F, false, Alignment.CENTER_TOP);
+               WsaTheme.muted(), 190, 12.5F, false, Alignment.CENTER_TOP);
       }
 
       if (total > listH) {
@@ -297,10 +297,10 @@ public final class AltManager extends Screen {
       try {
          vg.globalAlpha(ease, () -> {
             // Footer surface
-            vg.roundedRectangle(12.0F, top + 6.0F, W - 24.0F, FOOT - 18.0F, 4.0F, WsaTheme.withAlpha(WsaTheme.BG, 150));
+            vg.roundedRectangle(12.0F, top + 6.0F, W - 24.0F, FOOT - 18.0F, 4.0F, WsaTheme.withAlpha(WsaTheme.bg(), 150));
             vg.roundedRectangleBorder(12.0F, top + 6.0F, W - 24.0F, FOOT - 18.0F, 4.0F, 1.0F, WsaTheme.line(170), Border.INSIDE);
 
-            WsaTheme.label(vg, "Add account", PAD, top + 16.0F, WsaTheme.MUTED, 235);
+            WsaTheme.label(vg, "Add account", PAD, top + 16.0F, WsaTheme.muted(), 235);
 
             this.hitDy = this.footerOffset;
             this.hitDx = 0.0F;
@@ -318,7 +318,7 @@ public final class AltManager extends Screen {
             if (!canAdd) {
                // Dim the label of the primary button while there is nothing to add.
                WsaTheme.text(vg, "Add", FIELD_X + FIELD_W + 8.0F + 35.0F, fieldY + FIELD_H / 2.0F,
-                     WsaTheme.TEXT, 150, 12.5F, true, Alignment.CENTER_MIDDLE);
+                     WsaTheme.text(), 150, 12.5F, true, Alignment.CENTER_MIDDLE);
             }
 
             float by = fieldY + FIELD_H + 10.0F;
@@ -341,12 +341,12 @@ public final class AltManager extends Screen {
             if (pending != null) {
                float pulse = 0.6F + 0.4F * (float) Math.sin(System.nanoTime() / 220_000_000.0);
                vg.roundedRectangle(PAD, hintY + 2.0F, 5.0F, 5.0F, 2.5F,
-                     WsaTheme.withAlpha(WsaTheme.CYAN, Math.round(160.0F + 80.0F * pulse)));
+                     WsaTheme.withAlpha(WsaTheme.accentWarm(), Math.round(160.0F + 80.0F * pulse)));
                String shown = this.truncate(vg, pending, NVGFonts.INTER.getIdentifier(), 11.5F, W - PAD * 2.0F - 14.0F);
-               WsaTheme.text(vg, shown, PAD + 11.0F, hintY, WsaTheme.CYAN, 235, 11.5F, false, Alignment.LEFT_TOP);
+               WsaTheme.text(vg, shown, PAD + 11.0F, hintY, WsaTheme.accentWarm(), 235, 11.5F, false, Alignment.LEFT_TOP);
             } else {
                WsaTheme.text(vg, "ENTER add  ·  CTRL+V paste  ·  ESC close", PAD, hintY,
-                     WsaTheme.MUTED, 170, 10.5F, false, Alignment.LEFT_TOP);
+                     WsaTheme.muted(), 170, 10.5F, false, Alignment.LEFT_TOP);
             }
          });
       } finally {
@@ -382,17 +382,17 @@ public final class AltManager extends Screen {
          for (int i = 2; i >= 1; i--) {
             float grow = i * 2.0F;
             vg.roundedRectangleBorder(x - grow, y - grow, w + grow * 2.0F, h + grow * 2.0F, 4.0F + grow, 1.0F,
-                  WsaTheme.withAlpha(WsaTheme.VIOLET, Math.round((26.0F - i * 8.0F) * (0.55F + 0.45F * pulse))), Border.INSIDE);
+                  WsaTheme.withAlpha(WsaTheme.accent(), Math.round((26.0F - i * 8.0F) * (0.55F + 0.45F * pulse))), Border.INSIDE);
          }
       }
 
       Color fill = active
-            ? new Color(WsaTheme.VIOLET.getRed(), WsaTheme.VIOLET.getGreen(), WsaTheme.VIOLET.getBlue(),
+            ? new Color(WsaTheme.accent().getRed(), WsaTheme.accent().getGreen(), WsaTheme.accent().getBlue(),
                   Math.round(20.0F + 12.0F * pulse + 10.0F * hover))
             : WsaTheme.raised(Math.round(120.0F + 70.0F * hover));
       vg.roundedRectangle(x, y, w, h, 4.0F, fill);
       Color border = active
-            ? WsaTheme.withAlpha(WsaTheme.VIOLET, Math.round(130.0F + 80.0F * pulse))
+            ? WsaTheme.withAlpha(WsaTheme.accent(), Math.round(130.0F + 80.0F * pulse))
             : WsaTheme.line(Math.round(90.0F + 90.0F * hover));
       vg.roundedRectangleBorder(x, y, w, h, 4.0F, 1.0F, border, Border.INSIDE);
 
@@ -423,25 +423,25 @@ public final class AltManager extends Screen {
       float textX = faceX + faceSize + 10.0F;
       float textMaxW = Math.max(40.0F, buttonsLeft - textX - 12.0F);
       String name = this.truncate(vg, account.name, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 15.0F, textMaxW);
-      WsaTheme.text(vg, name, textX, y + 9.0F, WsaTheme.TEXT, 255, 15.0F, true, Alignment.LEFT_TOP);
+      WsaTheme.text(vg, name, textX, y + 9.0F, WsaTheme.text(), 255, 15.0F, true, Alignment.LEFT_TOP);
 
       String status;
       Color statusColor;
       if (active) {
          status = "Active";
-         statusColor = WsaTheme.OK;
+         statusColor = WsaTheme.ok();
       } else if (!account.microsoft) {
          status = "Offline";
-         statusColor = WsaTheme.MUTED;
+         statusColor = WsaTheme.muted();
       } else if (!account.expired()) {
          status = "Microsoft";
-         statusColor = WsaTheme.CYAN;
+         statusColor = WsaTheme.accentWarm();
       } else if (account.renewable()) {
          status = "Microsoft - renews on use";
-         statusColor = WsaTheme.WARNING;
+         statusColor = WsaTheme.warn();
       } else {
          status = "Microsoft - expired";
-         statusColor = WsaTheme.DANGER;
+         statusColor = WsaTheme.danger();
       }
       String expiry = this.expiryLabel(account);
       String statusLine = expiry.isEmpty() ? status : status + "  ·  " + expiry;
@@ -451,9 +451,9 @@ public final class AltManager extends Screen {
 
       if (active) {
          float pillX = rightEdge - 58.0F;
-         vg.roundedRectangle(pillX, by, 58.0F, 20.0F, 4.0F, WsaTheme.withAlpha(WsaTheme.OK, 30));
-         vg.roundedRectangleBorder(pillX, by, 58.0F, 20.0F, 4.0F, 1.0F, WsaTheme.withAlpha(WsaTheme.OK, 110), Border.INSIDE);
-         WsaTheme.text(vg, "ACTIVE", pillX + 29.0F, by + 10.5F, WsaTheme.OK, 245, 10.0F, true, Alignment.CENTER_MIDDLE);
+         vg.roundedRectangle(pillX, by, 58.0F, 20.0F, 4.0F, WsaTheme.withAlpha(WsaTheme.ok(), 30));
+         vg.roundedRectangleBorder(pillX, by, 58.0F, 20.0F, 4.0F, 1.0F, WsaTheme.withAlpha(WsaTheme.ok(), 110), Border.INSIDE);
+         WsaTheme.text(vg, "ACTIVE", pillX + 29.0F, by + 10.5F, WsaTheme.ok(), 245, 10.0F, true, Alignment.CENTER_MIDDLE);
       } else {
          float bx = rightEdge;
          bx -= 64.0F;
@@ -496,7 +496,7 @@ public final class AltManager extends Screen {
       vg.roundedRectangle(x, y, size, size, 4.0F, WsaTheme.raised(220));
       vg.roundedRectangleBorder(x, y, size, size, 4.0F, 1.0F, WsaTheme.line(200), Border.INSIDE);
       String initial = account.name.isEmpty() ? "?" : account.name.substring(0, 1).toUpperCase(Locale.ROOT);
-      WsaTheme.text(vg, initial, x + size / 2.0F, y + size / 2.0F + 0.5F, WsaTheme.CYAN, 230, 15.0F, true, Alignment.CENTER_MIDDLE);
+      WsaTheme.text(vg, initial, x + size / 2.0F, y + size / 2.0F + 0.5F, WsaTheme.accentWarm(), 230, 15.0F, true, Alignment.CENTER_MIDDLE);
    }
 
    private void ensureFaceTexture(NVGU vg, wsamiawAccounts.Account account, String id) {
@@ -590,11 +590,11 @@ public final class AltManager extends Screen {
       this.focusGlow = WsaTheme.approach(this.focusGlow, this.focused ? 1.0F : 0.0F, this.deltaSeconds, 10.0F);
       if (this.focusGlow > 0.04F) {
          vg.roundedRectangleBorder(x - 1.5F, y - 1.5F, w + 3.0F, h + 3.0F, 5.5F, 1.0F,
-               WsaTheme.withAlpha(WsaTheme.CYAN, Math.round(70.0F * this.focusGlow)), Border.INSIDE);
+               WsaTheme.withAlpha(WsaTheme.accentWarm(), Math.round(70.0F * this.focusGlow)), Border.INSIDE);
       }
       vg.roundedRectangle(x, y, w, h, WsaTheme.R_SMALL,
             WsaTheme.raised(Math.round(150.0F + 50.0F * this.focusGlow)));
-      Color border = mix(WsaTheme.LINE, WsaTheme.CYAN, this.focusGlow);
+      Color border = mix(WsaTheme.line(), WsaTheme.accentWarm(), this.focusGlow);
       vg.roundedRectangleBorder(x, y, w, h, WsaTheme.R_SMALL, 1.0F,
             WsaTheme.withAlpha(border, Math.round(170.0F + 80.0F * this.focusGlow)), Border.INSIDE);
 
@@ -609,7 +609,7 @@ public final class AltManager extends Screen {
       String font = NVGFonts.INTER.getIdentifier();
       if (this.text.isEmpty()) {
          vg.text("Offline name or session", textX, y + h / 2.0F,
-               WsaTheme.withAlpha(WsaTheme.MUTED, 200), font, FIELD_FLOAT, Alignment.LEFT_MIDDLE);
+               WsaTheme.withAlpha(WsaTheme.muted(), 200), font, FIELD_FLOAT, Alignment.LEFT_MIDDLE);
          return;
       }
       if (this.anchor >= 0 && this.anchor != this.caret) {
@@ -619,13 +619,13 @@ public final class AltManager extends Screen {
             int from = Math.max(a, start);
             float sx = textX + NVGFonts.INTER.getWidth(shown.substring(start, from), FIELD_FLOAT);
             float sw = NVGFonts.INTER.getWidth(shown.substring(from, b), FIELD_FLOAT);
-            vg.rectangle(sx, y + 3.0F, sw, h - 6.0F, WsaTheme.withAlpha(WsaTheme.VIOLET, 70));
+            vg.rectangle(sx, y + 3.0F, sw, h - 6.0F, WsaTheme.withAlpha(WsaTheme.accent(), 70));
          }
       }
-      vg.text(visible, textX, y + h / 2.0F, WsaTheme.TEXT, font, FIELD_FLOAT, Alignment.LEFT_MIDDLE);
+      vg.text(visible, textX, y + h / 2.0F, WsaTheme.text(), font, FIELD_FLOAT, Alignment.LEFT_MIDDLE);
       if (this.focused && System.currentTimeMillis() % 1060L < 530L) {
          float cx = textX + NVGFonts.INTER.getWidth(shown.substring(start, Math.min(this.caret, shown.length())), FIELD_FLOAT);
-         vg.rectangle(cx, y + 5.0F, 1.5F, h - 10.0F, WsaTheme.CYAN);
+         vg.rectangle(cx, y + 5.0F, 1.5F, h - 10.0F, WsaTheme.accentWarm());
       }
    }
 
@@ -647,24 +647,24 @@ public final class AltManager extends Screen {
       if (style == STYLE_PRIMARY) {
          if (hover > 0.03F) {
             vg.roundedRectangleBorder(x - 1.5F, y - 1.5F, w + 3.0F, h + 3.0F, 5.5F, 1.0F,
-                  WsaTheme.withAlpha(WsaTheme.CYAN, Math.round(90.0F * hover)), Border.INSIDE);
+                  WsaTheme.withAlpha(WsaTheme.accentWarm(), Math.round(90.0F * hover)), Border.INSIDE);
          }
          vg.roundedRectangle(x, y, w, h, WsaTheme.R_SMALL, WsaTheme.violet(Math.round(205.0F + 45.0F * hover)));
-         WsaTheme.text(vg, label, x + w / 2.0F, y + h / 2.0F + 0.5F, WsaTheme.TEXT, 255, 12.5F, true, Alignment.CENTER_MIDDLE);
+         WsaTheme.text(vg, label, x + w / 2.0F, y + h / 2.0F + 0.5F, WsaTheme.text(), 255, 12.5F, true, Alignment.CENTER_MIDDLE);
       } else if (style == STYLE_DANGER) {
          if (hover > 0.03F) {
             vg.roundedRectangle(x, y, w, h, WsaTheme.R_SMALL,
-                  WsaTheme.withAlpha(WsaTheme.DANGER, Math.round(34.0F * hover)));
+                  WsaTheme.withAlpha(WsaTheme.danger(), Math.round(34.0F * hover)));
          }
          vg.roundedRectangleBorder(x, y, w, h, WsaTheme.R_SMALL, 1.0F,
                WsaTheme.line(Math.round(110.0F + 90.0F * hover)), Border.INSIDE);
-         WsaTheme.text(vg, label, x + w / 2.0F, y + h / 2.0F + 0.5F, WsaTheme.DANGER,
+         WsaTheme.text(vg, label, x + w / 2.0F, y + h / 2.0F + 0.5F, WsaTheme.danger(),
                Math.round(165.0F + 85.0F * hover), 12.5F, true, Alignment.CENTER_MIDDLE);
       } else {
          vg.roundedRectangle(x, y, w, h, WsaTheme.R_SMALL, WsaTheme.raised(Math.round(110.0F + 80.0F * hover)));
          vg.roundedRectangleBorder(x, y, w, h, WsaTheme.R_SMALL, 1.0F,
                WsaTheme.line(Math.round(110.0F + 100.0F * hover)), Border.INSIDE);
-         WsaTheme.text(vg, label, x + w / 2.0F, y + h / 2.0F + 0.5F, WsaTheme.TEXT,
+         WsaTheme.text(vg, label, x + w / 2.0F, y + h / 2.0F + 0.5F, WsaTheme.text(),
                Math.round(185.0F + 65.0F * hover), 12.5F, true, Alignment.CENTER_MIDDLE);
       }
       this.hits.add(new Hit(x + this.hitDx, y + this.hitDy, w, h, action));
