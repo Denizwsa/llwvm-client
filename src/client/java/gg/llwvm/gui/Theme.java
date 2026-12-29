@@ -484,7 +484,8 @@ public final class Theme {
         boolean fx = WsaTheme.effectsEnabled();
         if (fx) {
             vg.beginEffectBatch();
-            vg.blurRoundedRectangle(0f, 0f, w, h, 0f, blur, 0.65f);
+            vg.blurRoundedRectangle(0f, 0f, w, h, 0f,
+                    Math.clamp(Math.max(blur * 1.5f, blur + 5f), 0f, 24f), 0.9f);
             vg.flushEffectBatch();
         }
         if (fx) {

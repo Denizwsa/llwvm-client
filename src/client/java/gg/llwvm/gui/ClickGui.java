@@ -499,9 +499,9 @@ public final class ClickGui extends Screen {
                 ? Theme.mix(Theme.surfaceContainerLow(), Theme.primaryContainer(), 0.07f)
                 : Theme.surfaceContainerLow();
         vg.roundedRectangle(winX, winY, winW, winH, radius,
-                GuiKit.surface(shellColor, 128));
+                GuiKit.surface(shellColor, 172));
         vg.roundedRectangleBorder(winX, winY, winW, winH, radius, 1f,
-                Theme.outlineVariant(GuiKit.glass() ? 78 : 130), Border.INSIDE);
+                Theme.outlineVariant(GuiKit.glass() ? 112 : 130), Border.INSIDE);
 
         // Brand
         LlwvmLogo.wordmark(vg, winX + 20f, winY + 26f, 13f, TEXT);
