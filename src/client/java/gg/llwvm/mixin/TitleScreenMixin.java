@@ -1,9 +1,12 @@
 package gg.llwvm.mixin;
 
+import com.mojang.blaze3d.Blaze3D;
+import gg.llwvm.feature.update.GitHubUpdateChecker;
 import gg.llwvm.gui.AltManagerScreen;
 import gg.llwvm.gui.NotificationHistoryScreen;
 import gg.llwvm.gui.ProxyManagerScreen;
 import gg.llwvm.gui.Theme;
+import java.net.URI;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -33,6 +36,8 @@ public class TitleScreenMixin {
     private static final float PW = 186f;
     private static final float HX = PX + PW + 8f;
     private static final float HW = 42f;
+    private static final float UX = HX + HW + 8f;
+    private static final float UW = 190f;
     private static long shownAt;
     private static long lastAnimNanos;
     private static final java.util.Map<String, Float> HOVER_ANIM = new java.util.HashMap<>();
@@ -41,6 +46,7 @@ public class TitleScreenMixin {
     private void llwvm$onTitleInit(CallbackInfo ci) {
         shownAt = System.currentTimeMillis();
         HOVER_ANIM.clear();
+        GitHubUpdateChecker.checkAsync();
     }
 
     private static float animHover(String key, boolean hover, float dt) {
@@ -94,6 +100,11 @@ public class TitleScreenMixin {
             capsule(vg, PX, BY + offY, PW, BH, MaterialIcon.PUBLIC, "Proxy Manager",
                     "SOCKS5 · SOCKS4 · HTTP", h2);
             iconCapsule(vg, HX, BY + offY, HW, BH, MaterialIcon.CLOCK, h3);
+            if (GitHubUpdateChecker.hasUpdate()) {
+                float h4 = animHover("update", hover(mouse, UX, BY, UW, BH), dt);
+                capsule(vg, UX, BY + offY, UW, BH, MaterialIcon.AUTO_RENEW, "Update Available",
+                        "v" + GitHubUpdateChecker.latestVersion() + " · GitHub Releases", h4);
+            }
         });
     }
 
@@ -128,10 +139,10 @@ public class TitleScreenMixin {
         float radius = h / 2f;
         if (WsaTheme.effectsEnabled()) {
             vg.beginEffectBatch();
-            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 0.82f);
+            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 1f);
             vg.flushEffectBatch();
             vg.roundedRectangle(x, y, w, h, radius,
-                    Theme.mix(Theme.surfaceContainerHigh(215), Theme.surfaceContainerHighest(235), hoverT));
+                    Theme.mix(Theme.surfaceContainerHigh(104), Theme.surfaceContainerHighest(122), hoverT));
         } else {
             vg.roundedRectangle(x, y, w, h, radius,
                     Theme.mix(Theme.surfaceContainerHigh(), Theme.surfaceContainerHighest(), hoverT));
@@ -161,6 +172,14 @@ public class TitleScreenMixin {
                 cir.setReturnValue(true);
             } else if (mx >= HX && mx <= HX + HW) {
                 Minecraft.getInstance().gui.setScreen(new NotificationHistoryScreen());
+                cir.setReturnValue(true);
+            } else if (GitHubUpdateChecker.hasUpdate()
+                    && mx >= UX && mx <= UX + UW) {
+                try {
+                    String url = GitHubUpdateChecker.releaseUrl();
+                    if (!url.isEmpty()) Blaze3D.openUri(new URI(url));
+                } catch (Exception ignored) {
+                }
                 cir.setReturnValue(true);
             }
         }

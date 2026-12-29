@@ -82,6 +82,46 @@ final class GuiKit {
     static void card(NVGU vg, float x, float y, float w, float h, float radius) {
         card(vg, x, y, w, h, radius, Theme.input(), 255, 0);
     }
+    /** Strong frosted-glass panel for screens outside the ClickGui. */
+    static void glassPanel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
+        if (w <= 0f || h <= 0f) return;
+        if (glass()) {
+            vg.beginEffectBatch();
+            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 1f);
+            vg.flushEffectBatch();
+            Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
+            int fill = Math.clamp(Math.round(alpha * 0.40f), 40, 112);
+            vg.roundedRectangle(x, y, w, h, radius, a(base, fill));
+            vg.roundedRectangleBorder(x, y, w, h, radius, 1f, Theme.outlineVariant(96), Border.INSIDE);
+        } else {
+            int solid = alpha >= 205 ? 255 : Math.clamp(alpha, 0, 255);
+            vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(solid));
+        }
+    }
+    /** Strong frosted-glass card for screens outside the ClickGui. */
+    static void glassCard(NVGU vg, float x, float y, float w, float h, float radius,
+                          Color fill, int fillAlpha, int borderAlpha) {
+        if (w <= 0f || h <= 0f) return;
+        if (glass()) {
+            vg.beginEffectBatch();
+            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 1f);
+            vg.flushEffectBatch();
+            Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
+            int alpha = Math.clamp(Math.round(48f + fillAlpha * 0.22f), 80, 106);
+            vg.roundedRectangle(x, y, w, h, radius, a(base, alpha));
+            if (borderAlpha > 0) {
+                vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
+                        a(Theme.outlineVariant(), Math.clamp(Math.round(borderAlpha * 0.6f), 0, 150)),
+                        Border.INSIDE);
+            }
+        } else {
+            vg.roundedRectangle(x, y, w, h, radius, a(Theme.surfaceContainerHigh(), 255));
+            if (borderAlpha > 0) {
+                vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
+                        a(Theme.outlineVariant(), 145), Border.INSIDE);
+            }
+        }
+    }
 
     /** Material 3 switch: pill track, outline off-state, check icon in the on-thumb. */
     static void pillTrack(NVGU vg, float x, float y, float w, float h, float t, int alpha) {

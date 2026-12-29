@@ -10,6 +10,7 @@ import wsa.llwvm.hacks.Module;
 import wsa.llwvm.feature.hud.HudLayout;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.hacks.ModuleManager;
+import wsa.llwvm.utils.rotation.AimHistory;
 import net.minecraft.core.Direction;
 import wsa.llwvm.utils.math.TimerUtil;
 import wsa.llwvm.hacks.features.player.Freecam;
@@ -358,7 +359,8 @@ public class Interface extends Module {
     private static final int INFO_BREAKING = 2;
     private static final int INFO_SCAFFOLD_BLOCKS = 3;
     private static final int INFO_MURDERER_COUNT = 4;
-    private static final float[] moduleInformationFadeProgress = new float[5];
+    private static final int INFO_CALCULATING_ROTATIONS = 5;
+    private static final float[] moduleInformationFadeProgress = new float[6];
     private static long hudFrameCounter;
     private static long playerListCacheFrame = -1L;
     private static long playerListNextRefreshNanos;
@@ -1696,6 +1698,12 @@ public class Interface extends Module {
             entries.add(new StyledTextRenderEntry("Amount: " + scaffoldBlocks, centerX, startY, progress));
         }
         if (scaffoldActive) startY -= 40f;
+
+        boolean calculatingRotations = mc.player != null && !Client.rotationManager.aimHistory.isReady();
+        progress = advanceModuleInformationFade(INFO_CALCULATING_ROTATIONS, calculatingRotations, deltaSpeed);
+        if (progress > 0f)
+            entries.add(new StyledTextRenderEntry("Calculating Rotations... (" + Client.rotationManager.aimHistory.recordedFlicks() + "/" + AimHistory.REQUIRED_FLICKS + ")", centerX, startY, progress));
+        if (calculatingRotations) startY -= 40f;
 
         List<Player> murdererList = MurdererDetector.murderers;
         if (!murdererList.isEmpty()) {

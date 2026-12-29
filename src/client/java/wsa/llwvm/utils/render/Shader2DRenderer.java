@@ -3016,6 +3016,40 @@ public final class Shader2DRenderer {
             return request;
         }
 
+        /** Strong frosted-glass surface for non-ClickGui panels: visible blur, tint and rim light. */
+        public static GlassRequest surface() {
+            GlassRequest request = new GlassRequest();
+            request.refraction = 1.24f;
+            request.chromAberration = 0.03f;
+            request.edgeHighlight = 0.6f;
+            request.specular = 0.55f;
+            request.fresnel = 0.9f;
+            request.blurAmount = 0.95f;
+            request.brightness = -0.04f;
+            request.saturation = 0.2f;
+            request.tintStrength = 0.14f;
+            request.shadowOpacity = 0.3f;
+            request.shadowSpread = 16f;
+            request.shadowOffsetY = 5f;
+            return request;
+        }
+        /** Strong frosted glass for compact HUD elements (name tags, module list rows). */
+        public static GlassRequest surfaceCompact() {
+            GlassRequest request = new GlassRequest();
+            request.refraction = 1.14f;
+            request.chromAberration = 0.025f;
+            request.edgeHighlight = 0.55f;
+            request.specular = 0.45f;
+            request.fresnel = 0.75f;
+            request.blurAmount = 0.85f;
+            request.brightness = -0.03f;
+            request.saturation = 0.16f;
+            request.tintStrength = 0.12f;
+            request.shadowOpacity = 0.24f;
+            request.shadowSpread = 10f;
+            request.shadowOffsetY = 3f;
+            return request;
+        }
         public static GlassRequest control() {
             GlassRequest request = new GlassRequest();
             request.refraction = 1.24f;

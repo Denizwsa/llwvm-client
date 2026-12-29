@@ -31,8 +31,8 @@ public final class WsaTheme {
    public static final float RADIUS_MENU = 24f;
    public static final float RADIUS_CONTROL = 16f;
 
-   private static final Shader2DRenderer.GlassRequest PANEL_GLASS = Shader2DRenderer.GlassRequest.panel();
-   private static final Shader2DRenderer.GlassRequest COMPACT_GLASS = Shader2DRenderer.GlassRequest.compact();
+   private static final Shader2DRenderer.GlassRequest PANEL_GLASS = Shader2DRenderer.GlassRequest.surface();
+   private static final Shader2DRenderer.GlassRequest COMPACT_GLASS = Shader2DRenderer.GlassRequest.surfaceCompact();
    private static final float[] CONNECTED_BOXES = new float[512];
    private static final float[] CONNECTED_RADII = new float[512];
    private static final float[] CONNECTED_GEOMETRY = new float[1024];
@@ -90,7 +90,16 @@ public final class WsaTheme {
 
    /** Blur + Material scrim behind full-screen menus; opaque surface in performance mode. */
    public static void backdrop(NVGU vg, float width, float height, float blur, int veilAlpha) {
-      Theme.backdrop(vg, width, height, blur, veilAlpha);
+      if (!effectsEnabled() || width <= 0f || height <= 0f) {
+         Theme.backdrop(vg, width, height, blur, veilAlpha);
+         return;
+      }
+      vg.beginEffectBatch();
+      vg.blurRoundedRectangle(0f, 0f, width, height, 0f,
+            Math.clamp(Math.max(blur * 1.55f, blur + 6f), 0f, 24f), 0.92f);
+      vg.flushEffectBatch();
+      int scrim = Math.round(Math.clamp(veilAlpha, 0, 200) * 0.26f);
+      vg.rectangle(0f, 0f, width, height, new Color(0, 0, 0, scrim));
    }
 
    /** Material surfaces use tonal elevation instead of colored glows. */
@@ -107,8 +116,8 @@ public final class WsaTheme {
       float opacity = Math.clamp(alpha / 255f, 0f, 1f);
       boolean glass = effectsEnabled();
       if (glass)
-         vg.liquidGlassRoundedRectangle(x, y, width, height, radius, Math.clamp(opacity * 0.94f, 0f, 1f), PANEL_GLASS);
-      int fillAlpha = glass ? Math.round(Math.min(255f, 240f * opacity)) : Math.round(255f * opacity);
+         vg.liquidGlassRoundedRectangle(x, y, width, height, radius, Math.clamp(opacity * 0.96f, 0f, 1f), PANEL_GLASS);
+      int fillAlpha = glass ? Math.round(104f * opacity) : Math.round(255f * opacity);
       vg.roundedRectangle(x, y, width, height, radius, Theme.surfaceContainerHigh(fillAlpha));
    }
 
@@ -217,7 +226,9 @@ public final class WsaTheme {
       if (opacity <= 0.001f)
          return;
       Color fill = Theme.surfaceContainerHigh();
-      int a = Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
+      int a = effectsEnabled()
+            ? Math.clamp(Math.round((102f + offset * 0.5f) * opacity), 0, 255)
+            : Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
       vg.roundedRectangle(x, y, width, height, radius, withAlpha(fill, a));
    }
 
@@ -240,7 +251,9 @@ public final class WsaTheme {
       float opacity = Math.clamp(alpha, 0f, 1f);
       if (opacity <= 0.001f)
          return;
-      int a = Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
+      int a = effectsEnabled()
+            ? Math.clamp(Math.round((94f + offset * 0.5f) * opacity), 0, 255)
+            : Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
       vg.roundedRectangle(x, y, width, height, radius, Theme.surfaceContainerHigh(a));
    }
 
@@ -254,7 +267,9 @@ public final class WsaTheme {
       float opacity = Math.clamp(alpha, 0f, 1f);
       if (opacity <= 0.001f)
          return;
-      int a = Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
+      int a = effectsEnabled()
+            ? Math.clamp(Math.round((94f + offset * 0.5f) * opacity), 0, 255)
+            : Math.clamp(Math.round(255f * opacity) + offset, 0, 255);
       vg.roundedRectangle(x, y, width, height, tl, tr, br, bl, Theme.surfaceContainerHigh(a));
    }
 
@@ -296,7 +311,7 @@ public final class WsaTheme {
       }
       if (written > 0)
          vg.roundedRectangles(CONNECTED_GEOMETRY, written,
-               Theme.surfaceContainerHigh(effectsEnabled() ? Math.round(240f * opacity) : 255));
+               Theme.surfaceContainerHigh(effectsEnabled() ? Math.round(100f * opacity) : Math.round(255f * opacity)));
    }
 
    private static int packConnected(List<? extends ConnectedGlassRect> entries, float radius) {

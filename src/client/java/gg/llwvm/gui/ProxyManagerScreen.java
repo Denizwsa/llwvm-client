@@ -192,7 +192,7 @@ public final class ProxyManagerScreen extends Screen {
       float elapsed = nowMs - openedAt;
       float rootT = Math.clamp(WsaTheme.easeEmphasizedDecelerate(elapsed / 260f), 0f, 1f);
 
-      Theme.backdrop(vg, guiW, guiH, 14f, Math.round(128f * rootT));
+      WsaTheme.backdrop(vg, guiW, guiH, 14f, Math.round(128f * rootT));
 
       float pad = 24f;
       float headerT = WsaTheme.easeEmphasizedDecelerate(elapsed / 280f);
@@ -729,7 +729,7 @@ public final class ProxyManagerScreen extends Screen {
    private void renderFileBrowser(NVGU vg) {
       float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
             (System.currentTimeMillis() - fileBrowserOpenedAt) / 240f), 0f, 1f);
-      Theme.backdrop(vg, guiW, guiH, 12f, Math.round(170f * t));
+      WsaTheme.backdrop(vg, guiW, guiH, 12f, Math.round(170f * t));
       float mw = Math.min(guiW - 40f, 720f);
       float mh = Math.min(guiH - 48f, 520f);
       float mx = (guiW - mw) * 0.5f;
@@ -1478,9 +1478,9 @@ public final class ProxyManagerScreen extends Screen {
    private void panelBox(NVGU vg, float x, float y, float w, float h, float alpha) {
       if (WsaTheme.effectsEnabled()) {
          vg.beginEffectBatch();
-         WsaTheme.renderPanelEffects(vg, x, y, w, h, 24f, 0.55f);
+         WsaTheme.renderPanelEffects(vg, x, y, w, h, 24f, 1f);
          vg.flushEffectBatch();
-         vg.roundedRectangle(x, y, w, h, 24f, a(PANEL, Math.min(235f, alpha)));
+         vg.roundedRectangle(x, y, w, h, 24f, a(PANEL, Math.round(Math.min(235f, alpha) * 0.42f)));
       } else {
          vg.roundedRectangle(x, y, w, h, 24f, a(PANEL, 255f));
       }

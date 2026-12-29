@@ -400,7 +400,7 @@ public final class Hud {
             } catch (Exception ignored) {
             }
         }
-        int fill = effectsEnabled() ? Math.clamp(alpha, 0, 255) : 255;
+        int fill = effectsEnabled() ? Math.clamp(Math.round(alpha * 0.42f), 0, 255) : 255;
         vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(fill));
     }
 

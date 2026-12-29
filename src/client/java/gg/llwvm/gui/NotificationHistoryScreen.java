@@ -67,7 +67,7 @@ public final class NotificationHistoryScreen extends Screen {
         }
         float appear = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
                 (System.currentTimeMillis() - openedAt) / 260f), 0f, 1f);
-        Theme.backdrop(vg, guiW, guiH, 14f, Math.round(120f * appear));
+        WsaTheme.backdrop(vg, guiW, guiH, 14f, Math.round(120f * appear));
         final float offY = (1f - appear) * 10f;
         vg.globalAlpha(appear, () -> renderContent(vg, offY));
     }
@@ -78,8 +78,7 @@ public final class NotificationHistoryScreen extends Screen {
         float width = guiW - pad * 2f;
         float headerY = 20f + offY;
         float headerH = 44f;
-        vg.roundedRectangle(x, headerY, width, headerH, 24f,
-                Theme.surfaceContainerHigh(GuiKit.glass() ? 245 : 255));
+        GuiKit.glassPanel(vg, x, headerY, width, headerH, 24f, 245);
         float cy = headerY + headerH / 2f;
         LlwvmLogo.wordmark(vg, x + 16f, cy, 14f, Theme.text());
         float tx = x + 16f + LlwvmLogo.wordmarkWidth(vg, 14f) + 10f;
@@ -106,8 +105,7 @@ public final class NotificationHistoryScreen extends Screen {
         listY = panelY + 8f;
         listW = width;
         listH = panelH - 16f;
-        vg.roundedRectangle(x, panelY, width, panelH, 24f,
-                Theme.surfaceContainerHigh(GuiKit.glass() ? 235 : 255));
+        GuiKit.glassPanel(vg, x, panelY, width, panelH, 24f, 235);
 
         float contentH = Math.max(0f, entries.size() * ROW_H - 4f);
         maxScroll = Math.max(0f, contentH - listH);

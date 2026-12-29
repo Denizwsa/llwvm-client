@@ -372,6 +372,7 @@ public class ModuleManager implements EventListener {
         if (mc.player == null) return;
 
         Client.rotationManager.update();
+        Client.rotationManager.aimHistory.tick(!getModuleState(KillAura.class) || !KillAura.usesUndetectableRotating());
 
         if (needPlReCheck && mc.player.tickCount >= 50) {
             for (Module module : modules) {

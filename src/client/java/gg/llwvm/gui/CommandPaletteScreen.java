@@ -192,7 +192,7 @@ public final class CommandPaletteScreen extends Screen {
         }
         float appear = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
                 (System.currentTimeMillis() - openedAt) / 260f), 0f, 1f);
-        Theme.backdrop(vg, guiW, guiH, 14f, Math.round(110f * appear));
+        WsaTheme.backdrop(vg, guiW, guiH, 14f, Math.round(110f * appear));
 
         panelW = (int) Math.min(560f, guiW - 32f);
         panelH = (int) Math.min(430f, guiH - 60f);
@@ -202,10 +202,7 @@ public final class CommandPaletteScreen extends Screen {
     }
 
     private void renderContent(NVGU vg) {
-        vg.roundedRectangle(panelX, panelY, panelW, panelH, 28f,
-                Theme.panel(GuiKit.glass() ? 248 : 255));
-        vg.roundedRectangleBorder(panelX, panelY, panelW, panelH, 28f, 1f,
-                Theme.outlineVariant(120), Border.INSIDE);
+        GuiKit.glassPanel(vg, panelX, panelY, panelW, panelH, 28f, 248);
 
         float searchH = 56f;
         float sx = panelX + 10f;

@@ -74,6 +74,7 @@ public class Scaffold extends Module {
     private static final float MATH_HUMAN_AIM_ERROR_TOLERANCE = 1.25F;
     private static final float MATH_HUMAN_SPEED_BIAS = 0.08F;
     private static final int MATH_HUMAN_AIM_ATTEMPTS = 6;
+    private static final float MATH_MAX_PITCH_SPEED = 18.0F;
     private static final int ROTATION_SPEED_JITTER_MIN_TICKS = 3;
     private static final int ROTATION_SPEED_JITTER_MAX_TICKS = 7;
     private static final double MATH_FACE_CENTER_WEIGHT = 0.12D;
@@ -120,13 +121,16 @@ public class Scaffold extends Module {
     public static final ListValue rotationMode = new ListValue("Rotation Mode", new String[]{"Math", "Accure", "Simple", "Backwards", "None"}, "Math");
 
     @Setting
-    private static final FloatValue maxRotationSpeed = new FloatValue("Max Rotation Speed", 60f, 0f, 180f, Scaffold::usesRotationSpeed);
+    private static final BooleanValue undetectableRotating = new BooleanValue("Undetectable Rotating", false, Scaffold::usesRotationSpeed);
 
     @Setting
-    private static final FloatValue minRotationSpeed = new FloatValue("Min Rotation Speed", 40f, 0f, 180f, Scaffold::usesRotationSpeed);
+    private static final FloatValue maxRotationSpeed = new FloatValue("Max Rotation Speed", 60f, 0f, 180f, () -> usesRotationSpeed() && !undetectableRotating.get());
 
     @Setting
-    private static final BooleanValue jitter = new BooleanValue("Jitter", true, Scaffold::usesRotationSpeed);
+    private static final FloatValue minRotationSpeed = new FloatValue("Min Rotation Speed", 40f, 0f, 180f, () -> usesRotationSpeed() && !undetectableRotating.get());
+
+    @Setting
+    private static final BooleanValue jitter = new BooleanValue("Jitter", true, () -> usesRotationSpeed() && !undetectableRotating.get());
 
     @Setting
     private static final FloatValue preRotationLead = new FloatValue("Pre Rotation Lead", 1.0f, 0.0f, 5.0f, Scaffold::usesMathPreRotation);
@@ -193,6 +197,7 @@ public class Scaffold extends Module {
     private double jumpGround = 0.0;
     private boolean checkGround = false;
     private Integer launchY = null;
+    private boolean waitingForAimHistory = false;
     private static boolean autoSneaking = false;
     private boolean placedScaffoldBlock = false;
     private BlockPos lastPlacedScaffoldBlock = null;
@@ -255,12 +260,19 @@ public class Scaffold extends Module {
     }
 
     @Override
+    public boolean isFunctional() {
+        return super.isFunctional()
+                && (!usesRotationSpeed() || !undetectableRotating.get() || Client.rotationManager.aimHistory.isReady());
+    }
+
+    @Override
     public String tag() {
         return mode.get();
     }
 
     @Override
     public void onDisable() {
+        waitingForAimHistory = false;
         pendingPlacements.clear();
         var player = mc.player;
         if (player != null && mc.level != null) {
@@ -321,7 +333,7 @@ public class Scaffold extends Module {
     public void onEnable() {
         pendingPlacements.clear();
         var player = mc.player;
-        if (player == null || mc.level == null) return;
+        if (player == null || mc.level == null || !isFunctional()) return;
 
         launchY = player.blockPosition().getY();
         int autoPotSlot = AutoHeal.takeOriginalSlot();
@@ -347,7 +359,7 @@ public class Scaffold extends Module {
 
     @Override
     public void onBlockEdge(BlockEdgeEvent event) {
-        if (mc.player == null || mc.level == null) return;
+        if (mc.player == null || mc.level == null || !isFunctional()) return;
 
         if (edgeSafe.get().equalsIgnoreCase("safewalk") && (!down.get() || !isPhysicalKeyDown(mc.options.keyShift.saveString())))
             event.cancel();
@@ -355,7 +367,7 @@ public class Scaffold extends Module {
 
     @Override
     public void onTick(TickEvent event) {
-        if (mc.player == null || mc.level == null) return;
+        if (mc.player == null || mc.level == null || !isFunctional()) return;
 
         tellyJumpedThisTick = false;
         tellyNormalJumpedThisTick = false;
@@ -381,7 +393,7 @@ public class Scaffold extends Module {
 
     public static void hookTellyJumpInput(ClientInput input) {
         Scaffold scaffold = ModuleManager.getModule(Scaffold.class);
-        if (scaffold == null || !scaffold.tempEnabled)
+        if (scaffold == null || !scaffold.isFunctional())
             return;
 
         scaffold.handleTellyJumpInput(input);
@@ -774,7 +786,7 @@ public class Scaffold extends Module {
 
     public static void hookAutoInputFix(ClientInput input) {
         Scaffold scaffold = ModuleManager.getModule(Scaffold.class);
-        if (scaffold == null || !scaffold.tempEnabled)
+        if (scaffold == null || !scaffold.isFunctional())
             return;
 
         scaffold.handleAutoInputFix(input);
@@ -1124,6 +1136,18 @@ public class Scaffold extends Module {
         var player = mc.player;
         var level = mc.level;
         if (player == null || level == null) return;
+
+        if (!isFunctional()) {
+            if (!waitingForAimHistory) {
+                onDisable();
+                waitingForAimHistory = true;
+            }
+            return;
+        }
+        if (waitingForAimHistory) {
+            waitingForAimHistory = false;
+            onEnable();
+        }
 
         countBlockItems(player.getInventory());
         updateTellyClutchMode(player);
@@ -1615,19 +1639,19 @@ public class Scaffold extends Module {
     }
 
     private static double expectedMathYawSpeed() {
-        double min = Math.min(minRotationSpeed.get(), maxRotationSpeed.get());
-        double max = Math.max(minRotationSpeed.get(), maxRotationSpeed.get());
+        double min = lowestRotationSpeed();
+        double max = highestRotationSpeed();
         return (min + max) * 0.5D;
     }
 
     private static double expectedMathPitchSpeed() {
-        double min = Math.min(minRotationSpeed.get(), maxRotationSpeed.get());
-        double max = Math.max(minRotationSpeed.get(), maxRotationSpeed.get());
-        double safeMax = Math.min(max, 18.0D);
+        double min = lowestRotationSpeed();
+        double max = highestRotationSpeed();
+        double safeMax = Math.min(max, MATH_MAX_PITCH_SPEED);
         if (safeMax <= 0.0D)
             return 0.0D;
 
-        double safeMin = min > 18.0D
+        double safeMin = min > MATH_MAX_PITCH_SPEED
                 ? Math.min(12.0D, safeMax)
                 : Math.min(min, safeMax);
         safeMin = Math.max(Math.min(1.0D, safeMax), safeMin);
@@ -2344,8 +2368,8 @@ public class Scaffold extends Module {
             return humanizedMathMovementTransitionScore(currentYaw, yawDifference, movementYaw)
                     * mathMovementSpeedFactor();
 
-        double minSpeed = Math.min(minRotationSpeed.get(), maxRotationSpeed.get());
-        double maxSpeed = Math.max(minRotationSpeed.get(), maxRotationSpeed.get());
+        double minSpeed = lowestRotationSpeed();
+        double maxSpeed = highestRotationSpeed();
         double averageSpeed = (minSpeed + maxSpeed) * 0.5D;
         double score = 0.0D;
         int samples = 0;
@@ -2371,7 +2395,7 @@ public class Scaffold extends Module {
     }
 
     private double humanizedMathMovementTransitionScore(float currentYaw, float yawDifference, float movementYaw) {
-        if (!jitter.get())
+        if (!usesJitter())
             return mathMovementTransitionScoreAtHumanizedSpeed(
                     currentYaw, yawDifference, movementYaw, 0.0F
             );
@@ -2393,8 +2417,8 @@ public class Scaffold extends Module {
 
     private double mathMovementTransitionScoreAtHumanizedSpeed(float currentYaw, float yawDifference, float movementYaw,
                                                                float speedBias) {
-        float minSpeed = Math.min(minRotationSpeed.get(), maxRotationSpeed.get());
-        float maxSpeed = Math.max(minRotationSpeed.get(), maxRotationSpeed.get());
+        float minSpeed = lowestRotationSpeed();
+        float maxSpeed = highestRotationSpeed();
         float acceleration = Math.max(1.5F, (maxSpeed - minSpeed) * 0.18F);
         float deceleration = Math.max(2.0F, (maxSpeed - minSpeed) * 0.26F);
         float speed = Float.isFinite(humanizedMathYawSpeed) ? humanizedMathYawSpeed : minSpeed;
@@ -2753,10 +2777,28 @@ public class Scaffold extends Module {
         return (rotationMode.get().equalsIgnoreCase("math") || rotationMode.get().equalsIgnoreCase("simple")) && snapRotation.get();
     }
 
+    private static boolean usesJitter() {
+        return jitter.get() && !undetectableRotating.get();
+    }
+    private static boolean usesRecordedRotation() {
+        return undetectableRotating.get() && Client.rotationManager.aimHistory.isReady();
+    }
+    private static float lowestRotationSpeed() {
+        return usesRecordedRotation()
+                ? Client.rotationManager.aimHistory.averageSpeed()
+                : Math.min(minRotationSpeed.get(), maxRotationSpeed.get());
+    }
+    private static float highestRotationSpeed() {
+        return usesRecordedRotation()
+                ? Client.rotationManager.aimHistory.averageSpeed()
+                : Math.max(minRotationSpeed.get(), maxRotationSpeed.get());
+    }
     private float getRotationSpeed() {
+        if (usesRecordedRotation())
+            return Client.rotationManager.aimHistory.speed();
         return getJitteredRotationSpeed(
-                Math.min(minRotationSpeed.get(), maxRotationSpeed.get()),
-                Math.max(minRotationSpeed.get(), maxRotationSpeed.get()),
+                lowestRotationSpeed(),
+                highestRotationSpeed(),
                 rotationSpeedJitter
         );
     }
@@ -2770,7 +2812,7 @@ public class Scaffold extends Module {
         float lowerBound = Math.clamp(Math.min(min, max), 0.0F, 180.0F);
         float upperBound = Math.clamp(Math.max(min, max), lowerBound, 180.0F);
         float midpoint = (lowerBound + upperBound) * 0.5F;
-        if (!jitter.get() || upperBound - lowerBound <= MATH_MOVEMENT_ALIGNMENT_EPSILON) {
+        if (!usesJitter() || upperBound - lowerBound <= MATH_MOVEMENT_ALIGNMENT_EPSILON) {
             state.reset();
             return midpoint;
         }
@@ -2856,7 +2898,7 @@ public class Scaffold extends Module {
         float backwardsYaw = getScaffoldMovementDirection() - 180.0F;
         if (target == null) {
             accureYaw = backwardsYaw;
-            Client.rotationManager.startRotation(accureYaw, accurePitch, getRotationSpeed());
+            rotateScaffold(accureYaw, accurePitch, getRotationSpeed());
             return;
         }
 
@@ -2880,7 +2922,7 @@ public class Scaffold extends Module {
             return;
         }
 
-        Client.rotationManager.startRotation(accureYaw, accurePitch, getRotationSpeed());
+        rotateScaffold(accureYaw, accurePitch, getRotationSpeed());
     }
 
     private static boolean isAccureMovingDiagonally(net.minecraft.client.player.LocalPlayer player) {
@@ -3028,7 +3070,7 @@ public class Scaffold extends Module {
         if (player == null) return;
 
         float[] rotations = simpleRotationTarget();
-        Client.rotationManager.startRotation(rotations[0], rotations[1], getRotationSpeed());
+        rotateScaffold(rotations[0], rotations[1], getRotationSpeed());
     }
 
     private void faceBackwardsRotation(PlacementTarget target) {
@@ -3036,7 +3078,7 @@ public class Scaffold extends Module {
         if (player == null) return;
 
         float[] rotations = backwardsRotationTarget(target);
-        Client.rotationManager.startRotation(rotations[0], rotations[1], getRotationSpeed());
+        rotateScaffold(rotations[0], rotations[1], getRotationSpeed());
     }
 
     private boolean isFacingRotationTarget(PlacementTarget placementTarget) {
@@ -3144,7 +3186,7 @@ public class Scaffold extends Module {
         Vec3 aimPos = getHumanizedMathAimPos(target);
         float[] rotations = rotationsToHitPos(aimPos);
         float[] speeds = humanizedMathRotationSpeeds(rotations[0], rotations[1]);
-        Client.rotationManager.startRotation(rotations[0], rotations[1], speeds[0], speeds[1]);
+        rotateScaffold(rotations[0], rotations[1], speeds[0], speeds[1]);
     }
 
     private static boolean usesHumanizedMathRotation() {
@@ -3270,7 +3312,7 @@ public class Scaffold extends Module {
                 && Float.isFinite(humanizedMathPitchSpeed))
             return new float[]{humanizedMathYawSpeed, humanizedMathPitchSpeed};
 
-        if (!jitter.get()) {
+        if (!usesJitter()) {
             humanizedMathSpeedBias = 0.0F;
             humanizedMathSpeedBiasRefreshTick = Integer.MIN_VALUE;
         } else if (currentTick >= humanizedMathSpeedBiasRefreshTick) {
@@ -3279,8 +3321,8 @@ public class Scaffold extends Module {
             humanizedMathSpeedBiasRefreshTick = currentTick + RandomUtil.nextInt(5, 11);
         }
 
-        float yawMin = Math.min(minRotationSpeed.get(), maxRotationSpeed.get());
-        float yawMax = Math.max(minRotationSpeed.get(), maxRotationSpeed.get());
+        float yawMin = lowestRotationSpeed();
+        float yawMax = highestRotationSpeed();
         float yawDifference = Math.abs(Mth.wrapDegrees(targetYaw - Client.rotationManager.getRotationYaw()));
         float desiredYawSpeed = humanizedDesiredRotationSpeed(
                 yawMin, yawMax, yawDifference, 90.0F, 0.18F, humanizedMathSpeedBias
@@ -3331,13 +3373,13 @@ public class Scaffold extends Module {
     }
 
     private static float[] mathPitchSpeedBounds() {
-        float min = Math.min(minRotationSpeed.get(), maxRotationSpeed.get());
-        float max = Math.max(minRotationSpeed.get(), maxRotationSpeed.get());
-        float safeMax = Math.min(max, 18.0F);
+        float min = lowestRotationSpeed();
+        float max = highestRotationSpeed();
+        float safeMax = Math.min(max, MATH_MAX_PITCH_SPEED);
         if (safeMax <= 0.0F)
             return new float[]{0.0F, 0.0F};
 
-        float safeMin = min > 18.0F
+        float safeMin = min > MATH_MAX_PITCH_SPEED
                 ? Math.min(12.0F, safeMax)
                 : Math.min(min, safeMax);
         safeMin = Math.max(Math.min(1.0F, safeMax), safeMin);
@@ -3408,12 +3450,23 @@ public class Scaffold extends Module {
         return (yaw % 360f + 360f) % 360f;
     }
 
+    private void rotateScaffold(float yaw, float pitch, float speed) {
+        rotateScaffold(yaw, pitch, speed, speed);
+    }
+    private void rotateScaffold(float yaw, float pitch, float yawSpeed, float pitchSpeed) {
+        if (usesRecordedRotation() && rotationMode.get().equalsIgnoreCase("math") && !isDownScaffoldActive())
+            Client.rotationManager.startRecordedRotation(yaw, pitch, MATH_MAX_PITCH_SPEED);
+        else if (usesRecordedRotation())
+            Client.rotationManager.startRecordedRotation(yaw, pitch);
+        else
+            Client.rotationManager.startRotation(yaw, pitch, yawSpeed, pitchSpeed);
+    }
     private void faceHitPos(Vec3 hitPos, float speed) {
         float[] rotations = rotationsToHitPos(hitPos);
         if (rotationMode.get().equalsIgnoreCase("math") && !isDownScaffoldActive())
-            Client.rotationManager.startRotation(rotations[0], rotations[1], speed, getMathPitchRotationSpeed());
+            rotateScaffold(rotations[0], rotations[1], speed, getMathPitchRotationSpeed());
         else
-            Client.rotationManager.startRotation(rotations[0], rotations[1], speed);
+            rotateScaffold(rotations[0], rotations[1], speed);
     }
 
     private float[] rotationsToHitPos(Vec3 hitPos) {
@@ -3486,7 +3539,7 @@ public class Scaffold extends Module {
 
     public static boolean shouldSuppressTellyNormalJumpSprintHook() {
         Scaffold scaffold = ModuleManager.getModule(Scaffold.class);
-        return scaffold != null && scaffold.tempEnabled && scaffold.shouldSuppressTellyNormalJumpSprint();
+        return scaffold != null && scaffold.isFunctional() && scaffold.shouldSuppressTellyNormalJumpSprint();
     }
 
     public static int getHotbarStackSize() {

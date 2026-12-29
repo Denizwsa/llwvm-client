@@ -105,7 +105,7 @@ public final class QuickAccountScreen extends Screen {
     private void render(NVGU vg) {
         if (accounts.isEmpty()) refresh();
         computeLayout();
-        Theme.backdrop(vg, guiW, guiH, 12f, Math.round(124f * openT));
+        WsaTheme.backdrop(vg, guiW, guiH, 12f, Math.round(124f * openT));
         final float t = openT;
         vg.globalAlpha(t, () -> renderContent(vg));
     }
@@ -117,7 +117,7 @@ public final class QuickAccountScreen extends Screen {
         Color ok = Theme.ok();
         Color danger = Theme.danger();
 
-        GuiKit.panel(vg, panelX, panelY, panelW, panelH, 28f, 248);
+        GuiKit.glassPanel(vg, panelX, panelY, panelW, panelH, 28f, 248);
 
         // Header
         vg.circle(panelX + 32f, panelY + 29f, 16f, Theme.primaryContainer());

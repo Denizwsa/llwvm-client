@@ -245,7 +245,7 @@ public class DynamicIsland extends Module {
 
                 // Material 3 tonal pill: frosted and translucent when effects are on,
                 // fully opaque surface in Performance mode.
-                int bodyAlpha = glass ? 225 : 255;
+                int bodyAlpha = glass ? 104 : 255;
                 vg.roundedRectangle(fx, fy, fw, fh, fr,
                         withAlpha(Theme.surfaceContainerHigh(), bodyAlpha));
 

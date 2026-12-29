@@ -162,7 +162,7 @@ public final class AltManager extends Screen {
       this.panelY = cy - H * this.panelScale / 2.0F;
       this.hits.clear();
 
-      WsaTheme.backdrop(vg, sw, sh, 9.0F, Math.round(95.0F * entrance));
+      WsaTheme.backdrop(vg, sw, sh, 14.0F, Math.round(95.0F * entrance));
 
       float pw = W * this.panelScale;
       float ph = H * this.panelScale;

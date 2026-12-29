@@ -175,7 +175,7 @@ public final class AltManagerScreen extends Screen {
         syncTheme();
         openAlpha = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
                 (float) (System.currentTimeMillis() - openedAt) / 300f), 0f, 1f);
-        Theme.backdrop(vg, guiW, guiH, 14f, Math.round(116f * openAlpha));
+        WsaTheme.backdrop(vg, guiW, guiH, 14f, Math.round(116f * openAlpha));
         final float openT = openAlpha;
         vg.globalAlpha(openT, () -> renderWindow(vg, openT));
     }
@@ -188,7 +188,7 @@ public final class AltManagerScreen extends Screen {
         if (guiW < winW + 32f) {
             winX = Math.max(0f, (guiW - winW) / 2f);
         }
-        GuiKit.panel(vg, winX, winY, winW, winH, 24f, 248);
+        GuiKit.glassPanel(vg, winX, winY, winW, winH, 24f, 248);
 
         // Header
         LlwvmLogo.wordmark(vg, winX + 20f, winY + 26f, 14f, TEXT);
@@ -237,7 +237,7 @@ public final class AltManagerScreen extends Screen {
         rightY = y;
         rightW = w;
         rightH = h;
-        GuiKit.card(vg, x, y, w, h, 20f, Theme.input(), 176, 185);
+        GuiKit.glassCard(vg, x, y, w, h, 20f, Theme.input(), 176, 185);
         final float DETAIL_H = 202f;
         final float SESSION_H = 226f;
         float contentH = DETAIL_H + SESSION_H;
@@ -272,7 +272,7 @@ public final class AltManagerScreen extends Screen {
     }
 
     private void renderAccountsCard(NVGU vg, float x, float y, float w, float h) {
-        GuiKit.card(vg, x, y, w, h, 20f, Theme.input(), 185, 185);
+        GuiKit.glassCard(vg, x, y, w, h, 20f, Theme.input(), 185, 185);
         List<LlwvmAccounts.Account> accounts = sortedAccounts();
         int total = LlwvmAccounts.all().size();
         String count = accounts.size() == total ? String.valueOf(total) : accounts.size() + "/" + total;
