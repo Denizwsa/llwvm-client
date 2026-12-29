@@ -10,7 +10,8 @@
     "ConnectScreenMixin",
     "accessor.ConnectionAccessor",
     "accessor.ScreenAccessor",
-    "accessor.MinecraftAccessor"
+    "accessor.MinecraftAccessor",
+    "ViaFabricPlusEnchantmentGuardMixin"
   ],
   "injectors": {
     "defaultRequire": 1
