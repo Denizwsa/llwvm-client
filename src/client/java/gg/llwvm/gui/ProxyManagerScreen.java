@@ -4,14 +4,24 @@ import com.mojang.blaze3d.platform.InputConstants;
 import gg.llwvm.LlwvmClient;
 import gg.llwvm.feature.proxy.LlwvmProxies;
 import gg.llwvm.feature.proxy.ProxyChecker;
+import gg.llwvm.feature.proxy.ProxyDetector;
 import gg.llwvm.feature.proxy.ProxyEntry;
 import java.awt.Color;
+import java.io.File;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
@@ -59,6 +69,12 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private static final String[] TYPES = {ProxyEntry.SOCKS5, ProxyEntry.SOCKS4, ProxyEntry.HTTP};
+   private static final int AUTO_DETECT_SAMPLE = 32;
+   private static final ExecutorService DETECT_POOL = Executors.newFixedThreadPool(12, runnable -> {
+      Thread thread = new Thread(runnable, "llwvm-proxy-detect");
+      thread.setDaemon(true);
+      return thread;
+   });
 
    private record ClickTarget(float x, float y, float w, float h, Runnable action) {
    }
@@ -74,16 +90,19 @@ public final class ProxyManagerScreen extends Screen {
    private View view = View.LIST;
    private String rulePattern = "";
    private String ruleTarget = LlwvmProxies.DIRECT;
-   private String importText = "";
+   private volatile String importText = "";
    private String importUrl = "";
    private volatile String importNotice = "";
    private volatile boolean fetching;
+   private volatile boolean filePickerOpen;
+   private final AtomicInteger importGeneration = new AtomicInteger();
    private boolean importFocused;
    private float importScroll;
 
-   private record ParsedProxy(String type, String host, int port, String username, String password, String error) {
+   private record ParsedProxy(String type, String host, int port, String username, String password,
+                              boolean explicitType, String error) {
       static ParsedProxy fail(String message) {
-         return new ParsedProxy(ProxyEntry.SOCKS5, "", 0, "", "", message);
+         return new ParsedProxy(ProxyEntry.SOCKS5, "", 0, "", "", false, message);
       }
    }
 
@@ -372,9 +391,24 @@ public final class ProxyManagerScreen extends Screen {
          float pw = w - 32f;
          float cy = y + 50f;
 
+         WsaTheme.label(vg, "FROM FILE  ·  auto-detects proxy type", px, cy, MUTED, 220);
+         cy += 14f;
+         float fileBtnW = Math.min(176f, pw);
+         pillButton(vg, "btn:chooseFile", px, cy, fileBtnW, 30f, filePickerOpen ? "SELECTING" : "CHOOSE FILE",
+               MaterialIcon.FILE_OPEN, false, !filePickerOpen, true, this::chooseImportFile);
+         if (pw - fileBtnW - 12f > 60f) {
+            WsaTheme.text(vg, fitText(vg, "or drag & drop a .txt file", NVGFonts.INTER.getIdentifier(), 9.5f,
+                  pw - fileBtnW - 12f), px + fileBtnW + 12f, cy + 15f, MUTED, 185, 9.5f, false,
+                  Alignment.LEFT_MIDDLE);
+         }
+         cy += 42f;
+
+         vg.line(px, cy, px + pw, cy, 1f, a(LINE, 160f));
+         cy += 12f;
+
          WsaTheme.label(vg, "PASTE LIST  ·  one per line", px, cy, MUTED, 220);
          cy += 14f;
-         float boxH = Math.min(Math.max(96f, h - 300f), 260f);
+         float boxH = Math.min(Math.max(64f, h - 348f), 210f);
          boolean focused = focusedField == Field.IMPORT_TEXT;
          vg.roundedRectangle(px, cy, pw, boxH, 12f, a(INPUT, 230f));
          vg.roundedRectangleBorder(px, cy, pw, boxH, 12f, 1f, focused ? ACCENT : a(LINE, 190f), Border.INSIDE);
@@ -383,7 +417,7 @@ public final class ProxyManagerScreen extends Screen {
          final float boxHeight = boxH;
          vg.scissor(px + 2f, boxTop + 6f, pw - 4f, boxHeight - 12f, () -> {
             if (lines.isEmpty()) {
-               WsaTheme.text(vg, "socks5://user:pass@host:1080\nhost:port:user:pass\nhost:port\nhttp://host:8080",
+               WsaTheme.text(vg, "socks5://user:pass@host:1080\nhost:port:user:pass\nhost,port,user,pass\nhost:port",
                      px + 12f, boxTop + 12f, MUTED, 150, 10f, false, Alignment.LEFT_TOP);
             } else {
                float ly = boxTop + 9f - importScroll;
@@ -417,16 +451,20 @@ public final class ProxyManagerScreen extends Screen {
                fetching ? "FETCHING" : "FETCH", MaterialIcon.RELOAD, false, !fetching, true, this::fetchImport);
          cy += 42f;
 
-         if (!importNotice.isEmpty()) {
+         if (!importNotice.isEmpty() && cy < y + h - 12f) {
             WsaTheme.text(vg, fitText(vg, importNotice, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f, pw),
                   px, cy, ACCENT_BRIGHT, 225, 10f, false, Alignment.LEFT_MIDDLE);
             cy += 18f;
          }
-         WsaTheme.text(vg, "Supported: socks5://, socks4://, http:// with optional user:pass@",
-               px, cy, MUTED, 185, 9.5f, false, Alignment.LEFT_MIDDLE);
-         cy += 14f;
-         WsaTheme.text(vg, "Also accepts host:port:user:pass. Bare host:port defaults to SOCKS5.",
-               px, cy, MUTED, 170, 9.5f, false, Alignment.LEFT_MIDDLE);
+         if (cy < y + h - 12f) {
+            WsaTheme.text(vg, "Accepts socks5://, socks4://, http://, user:pass@host:port, host:port:user:pass,",
+                  px, cy, MUTED, 185, 9f, false, Alignment.LEFT_MIDDLE);
+            cy += 13f;
+         }
+         if (cy < y + h - 12f) {
+            WsaTheme.text(vg, "comma/tab lists and bare host:port. Protocol is auto-detected when omitted.",
+                  px, cy, MUTED, 170, 9f, false, Alignment.LEFT_MIDDLE);
+         }
       });
       vg.restore();
    }
@@ -450,18 +488,218 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private void submitImport() {
-      List<ProxyEntry> parsed = new ArrayList<>();
-      int skipped = 0;
-      for (String raw : importText.split("\\r?\\n")) {
-         String line = raw.trim();
-         if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
-         ParsedProxy p = parseProxy(line, ProxyEntry.SOCKS5, "", "");
-         if (p.error != null) { skipped++; continue; }
-         parsed.add(new ProxyEntry(p.type, p.host, p.port, p.username, p.password));
+      if (importText == null || importText.trim().isEmpty()) {
+         importNotice = "Paste a proxy list or import a file first";
+         return;
       }
-      int added = LlwvmProxies.addAll(parsed);
-      importNotice = "Imported " + added + " proxy(s)" + (skipped > 0 ? " · skipped " + skipped : "")
-            + " · total " + LlwvmProxies.all().size();
+      importContent(importText, "Pasted list");
+   }
+
+   private void importContent(String content, String sourceLabel) {
+      int generation = importGeneration.incrementAndGet();
+      List<ProxyEntry> created = new ArrayList<>();
+      List<ProxyEntry> needsDetection = new ArrayList<>();
+      int skipped = 0;
+      if (content != null) {
+         String normalized = content.replace("\r\n", "\n").replace('\r', '\n');
+         for (String raw : normalized.split("\n")) {
+            String line = raw.trim();
+            if (!line.isEmpty() && line.charAt(0) == '\uFEFF')
+               line = line.substring(1).trim();
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//"))
+               continue;
+            ParsedProxy p = parseProxy(line, ProxyEntry.SOCKS5, "", "");
+            if (p.error != null) {
+               skipped++;
+               continue;
+            }
+            ProxyEntry entry = new ProxyEntry(p.type, p.host, p.port, p.username, p.password);
+            created.add(entry);
+            if (!p.explicitType)
+               needsDetection.add(entry);
+         }
+      }
+      int added = LlwvmProxies.addAll(created);
+      int total = LlwvmProxies.all().size();
+      List<ProxyEntry> fresh = new ArrayList<>();
+      for (ProxyEntry entry : needsDetection) {
+         if (LlwvmProxies.find(entry.id) != null)
+            fresh.add(entry);
+      }
+      String baseNotice = sourceLabel + ": added " + added + (skipped > 0 ? " · skipped " + skipped : "")
+            + " · total " + total;
+      if (fresh.isEmpty()) {
+         if (generation == importGeneration.get())
+            importNotice = baseNotice;
+         return;
+      }
+      if (generation == importGeneration.get())
+         importNotice = baseNotice + " · detecting types...";
+      startAutoDetect(fresh, baseNotice, generation);
+   }
+
+   private void startAutoDetect(List<ProxyEntry> entries, String baseNotice, int generation) {
+      Thread coordinator = new Thread(() -> {
+         int sampleSize = Math.min(entries.size(), AUTO_DETECT_SAMPLE);
+         String[] detected = new String[sampleSize];
+         CountDownLatch latch = new CountDownLatch(sampleSize);
+         AtomicInteger done = new AtomicInteger();
+         for (int i = 0; i < sampleSize; i++) {
+            final int index = i;
+            final ProxyEntry entry = entries.get(i);
+            DETECT_POOL.submit(() -> {
+               try {
+                  detected[index] = ProxyDetector.detectType(entry);
+               } catch (Throwable ignored) {
+                  detected[index] = null;
+               } finally {
+                  int completed = done.incrementAndGet();
+                  if (generation == importGeneration.get())
+                     importNotice = baseNotice + " · detecting " + completed + "/" + sampleSize;
+                  latch.countDown();
+               }
+            });
+         }
+         try {
+            latch.await();
+         } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return;
+         }
+         Map<String, String> updates = new HashMap<>();
+         Map<String, Integer> counts = new LinkedHashMap<>();
+         int ok = 0;
+         for (int i = 0; i < sampleSize; i++) {
+            String type = detected[i];
+            if (type == null)
+               continue;
+            ok++;
+            counts.merge(type, 1, Integer::sum);
+            if (!entries.get(i).type.equalsIgnoreCase(type))
+               updates.put(entries.get(i).id, type);
+         }
+         String dominant = null;
+         int best = 0;
+         for (String type : TYPES) {
+            int count = counts.getOrDefault(type, 0);
+            if (count > best) {
+               best = count;
+               dominant = type;
+            }
+         }
+         boolean applied = false;
+         if (entries.size() > sampleSize && dominant != null && ok >= 3 && best * 10 >= ok * 7) {
+            for (int i = sampleSize; i < entries.size(); i++) {
+               ProxyEntry entry = entries.get(i);
+               if (!entry.type.equalsIgnoreCase(dominant))
+                  updates.put(entry.id, dominant);
+            }
+            applied = true;
+         }
+         if (!updates.isEmpty())
+            LlwvmProxies.applyTypes(updates);
+         if (generation == importGeneration.get()) {
+            StringBuilder notice = new StringBuilder(baseNotice);
+            if (ok > 0) {
+               notice.append(" · types:");
+               for (String type : TYPES) {
+                  int count = counts.getOrDefault(type, 0);
+                  if (count > 0)
+                     notice.append(' ').append(type).append(' ').append(count);
+               }
+            }
+            if (ok < sampleSize)
+               notice.append(ok == 0 ? " · could not detect types" : " · unknown " + (sampleSize - ok));
+            if (applied)
+               notice.append(" · applied to rest");
+            importNotice = notice.toString();
+         }
+      }, "llwvm-proxy-autodetect");
+      coordinator.setDaemon(true);
+      coordinator.start();
+   }
+
+   private void chooseImportFile() {
+      if (filePickerOpen)
+         return;
+      setFocusedField(null);
+      filePickerOpen = true;
+      importNotice = "Opening file picker...";
+      Thread picker = new Thread(() -> {
+         try {
+            java.awt.FileDialog dialog = new java.awt.FileDialog((java.awt.Frame) null, "Import proxies",
+                  java.awt.FileDialog.LOAD);
+            dialog.setMultipleMode(false);
+            dialog.setAlwaysOnTop(true);
+            dialog.setVisible(true);
+            String directory = dialog.getDirectory();
+            String fileName = dialog.getFile();
+            dialog.dispose();
+            if (fileName == null || fileName.isBlank()) {
+               if (importNotice.equals("Opening file picker..."))
+                  importNotice = "";
+               return;
+            }
+            File chosen = directory == null ? new File(fileName) : new File(directory, fileName);
+            importFromFile(chosen);
+         } catch (java.awt.HeadlessException headless) {
+            importNotice = "File dialog unavailable · drag & drop a .txt file";
+         } catch (Throwable error) {
+            importNotice = "File picker failed · " + shortError(error);
+         } finally {
+            filePickerOpen = false;
+         }
+      }, "llwvm-proxy-file-pick");
+      picker.setDaemon(true);
+      picker.start();
+   }
+
+   private void importFromFile(File file) {
+      if (file == null)
+         return;
+      try {
+         if (!file.isFile()) {
+            importNotice = "File not found · " + file.getName();
+            return;
+         }
+         if (file.length() > 16L * 1024L * 1024L) {
+            importNotice = "File too large (max 16 MB)";
+            return;
+         }
+         byte[] bytes = Files.readAllBytes(file.toPath());
+         String content = new String(bytes, StandardCharsets.UTF_8);
+         if (!content.isEmpty() && content.charAt(0) == '\uFEFF')
+            content = content.substring(1);
+         String preview = content.length() > 8192 ? content.substring(0, 8192) + "\n…" : content;
+         importText = preview;
+         importScroll = 0f;
+         importNotice = "Reading " + file.getName() + "...";
+         importContent(content, "File " + file.getName());
+      } catch (Throwable error) {
+         importNotice = "File import failed · " + shortError(error);
+      }
+   }
+
+   private static String shortError(Throwable error) {
+      if (error == null)
+         return "unknown error";
+      String message = error.getMessage();
+      return message == null || message.isBlank() ? error.getClass().getSimpleName() : message;
+   }
+
+   @Override
+   public void onFilesDrop(List<Path> paths) {
+      if (paths == null || paths.isEmpty())
+         return;
+      Path path = paths.get(0);
+      if (path == null)
+         return;
+      view = View.IMPORT;
+      setFocusedField(null);
+      importNotice = "Reading " + path.getFileName() + "...";
+      Thread worker = new Thread(() -> importFromFile(path.toFile()), "llwvm-proxy-file-import");
+      worker.setDaemon(true);
+      worker.start();
    }
 
    private void fetchImport() {
@@ -489,20 +727,9 @@ public final class ProxyManagerScreen extends Screen {
                importNotice = "Fetch failed · HTTP " + response.statusCode();
                return;
             }
-            List<ProxyEntry> parsed = new ArrayList<>();
-            int skipped = 0;
-            for (String raw : response.body().split("\\r?\\n")) {
-               String line = raw.trim();
-               if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
-               ParsedProxy p = parseProxy(line, ProxyEntry.SOCKS5, "", "");
-               if (p.error != null) { skipped++; continue; }
-               parsed.add(new ProxyEntry(p.type, p.host, p.port, p.username, p.password));
-            }
-            int added = LlwvmProxies.addAll(parsed);
-            importNotice = "Subscription: added " + added + (skipped > 0 ? " · skipped " + skipped : "")
-                  + " · total " + LlwvmProxies.all().size();
+            importContent(response.body(), "Subscription");
          } catch (Throwable error) {
-            importNotice = "Fetch failed · " + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+            importNotice = "Fetch failed · " + shortError(error);
          } finally {
             fetching = false;
          }
@@ -1178,13 +1405,20 @@ public final class ProxyManagerScreen extends Screen {
    private static ParsedProxy parseProxy(String rawInput, String fallbackType, String fallbackUser,
                                          String fallbackPass) {
       String raw = rawInput == null ? "" : rawInput.trim();
+      if (raw.startsWith("\uFEFF"))
+         raw = raw.substring(1).trim();
       String type = ProxyEntry.normalizeType(fallbackType);
+      boolean explicitType = false;
       String user = fallbackUser == null ? "" : fallbackUser;
       String pass = fallbackPass == null ? "" : fallbackPass;
       String hostPort = raw;
+      if (raw.isEmpty())
+         return ParsedProxy.fail("Enter host:port");
 
       if (raw.contains("://")) {
          String scheme = raw.substring(0, raw.indexOf("://"));
+         if (isKnownType(scheme))
+            explicitType = true;
          type = ProxyEntry.normalizeType(scheme);
          String rest = raw.substring(raw.indexOf("://") + 3);
          int slash = rest.indexOf('/');
@@ -1205,24 +1439,72 @@ public final class ProxyManagerScreen extends Screen {
          } else {
             hostPort = rest;
          }
-      } else if (raw.contains("@")) {
-         int at = raw.lastIndexOf('@');
-         String info = raw.substring(0, at);
-         hostPort = raw.substring(at + 1);
-         int colon = info.indexOf(':');
-         if (colon >= 0) {
-            user = info.substring(0, colon);
-            pass = info.substring(colon + 1);
-         } else {
-            user = info;
+      } else {
+         String[] ws = raw.split("\\s+");
+         if (ws.length >= 2 && isKnownType(ws[0])) {
+            type = ProxyEntry.normalizeType(ws[0]);
+            explicitType = true;
+            raw = raw.substring(raw.indexOf(ws[0]) + ws[0].length()).trim();
+         } else if (ws.length >= 2 && isKnownType(ws[ws.length - 1])) {
+            type = ProxyEntry.normalizeType(ws[ws.length - 1]);
+            explicitType = true;
+            int idx = raw.lastIndexOf(ws[ws.length - 1]);
+            raw = raw.substring(0, idx).trim();
          }
-      } else if (!hostPort.startsWith("[") && !hostPort.contains("://")) {
-         // Bare "host:port:user:pass" lines (common proxy list format)
-         String[] parts = hostPort.split(":", 4);
-         if (parts.length == 4 && !parts[0].isBlank() && parsePort(parts[1]) > 0) {
-            hostPort = parts[0].trim() + ":" + parts[1].trim();
-            user = parts[2];
-            pass = parts[3];
+
+         if (raw.contains("@")) {
+            int at = raw.lastIndexOf('@');
+            String info = raw.substring(0, at);
+            hostPort = raw.substring(at + 1);
+            int colon = info.indexOf(':');
+            if (colon >= 0) {
+               user = info.substring(0, colon);
+               pass = info.substring(colon + 1);
+            } else {
+               user = info;
+            }
+         } else {
+            boolean altSep = raw.indexOf(';') >= 0 || raw.indexOf(',') >= 0
+                  || raw.indexOf('|') >= 0 || raw.indexOf('\t') >= 0;
+            String normalized = raw;
+            if (altSep) {
+               normalized = raw.replace(';', ':').replace(',', ':')
+                     .replace('|', ':').replace('\t', ':');
+            } else if (raw.indexOf(':') < 0 && raw.indexOf(' ') >= 0) {
+               normalized = raw.replaceAll("\\s+", ":");
+            }
+            if (!normalized.startsWith("[") && !normalized.isEmpty()) {
+               int first = normalized.indexOf(':');
+               if (first > 0 && isKnownType(normalized.substring(0, first))) {
+                  type = ProxyEntry.normalizeType(normalized.substring(0, first));
+                  explicitType = true;
+                  normalized = normalized.substring(first + 1);
+               } else {
+                  int last = normalized.lastIndexOf(':');
+                  if (last > 0 && last < normalized.length() - 1
+                        && isKnownType(normalized.substring(last + 1))) {
+                     int sepCount = 0;
+                     for (int i = 0; i < normalized.length(); i++)
+                        if (normalized.charAt(i) == ':')
+                           sepCount++;
+                     if (sepCount >= 4) {
+                        type = ProxyEntry.normalizeType(normalized.substring(last + 1));
+                        explicitType = true;
+                        normalized = normalized.substring(0, last);
+                     }
+                  }
+               }
+            }
+            String[] parts = normalized.split(":", 4);
+            if (parts.length == 4 && !parts[0].isBlank() && parsePort(parts[1]) > 0) {
+               hostPort = parts[0].trim() + ":" + parts[1].trim();
+               user = parts[2];
+               pass = parts[3];
+            } else if (parts.length == 3 && !parts[0].isBlank() && parsePort(parts[1]) > 0) {
+               hostPort = parts[0].trim() + ":" + parts[1].trim();
+               user = parts[2];
+               pass = "";
+            }
          }
       }
 
@@ -1263,7 +1545,36 @@ public final class ProxyManagerScreen extends Screen {
          return ParsedProxy.fail("Invalid host");
       if (port < 1 || port > 65535)
          return ParsedProxy.fail("Port must be 1-65535");
-      return new ParsedProxy(type, host, port, user, pass, null);
+      return new ParsedProxy(type, host, port, user, pass, explicitType, null);
+   }
+
+   private static boolean looksStructuredProxy(String clip) {
+      if (clip == null)
+         return false;
+      String value = clip.trim();
+      if (value.contains("://") || value.contains("@"))
+         return true;
+      if (value.indexOf(',') >= 0 || value.indexOf(';') >= 0
+            || value.indexOf('\t') >= 0 || value.indexOf('|') >= 0)
+         return true;
+      String[] ws = value.split("\\s+");
+      if (ws.length >= 2 && isKnownType(ws[0]))
+         return true;
+      int colons = 0;
+      for (int i = 0; i < value.length(); i++)
+         if (value.charAt(i) == ':')
+            colons++;
+      return colons >= 2;
+   }
+
+   private static boolean isKnownType(String token) {
+      if (token == null)
+         return false;
+      String value = token.trim().toLowerCase(Locale.ROOT);
+      return switch (value) {
+         case "socks", "socks5", "socks5h", "socks4", "socks4a", "http", "https", "connect" -> true;
+         default -> false;
+      };
    }
 
    private static int parsePort(String raw) {
@@ -1340,9 +1651,7 @@ public final class ProxyManagerScreen extends Screen {
       if (focusedField == Field.IMPORT_URL) {
          clip = clip.replaceAll("\\s+", "");
       }
-      boolean credLine = !clip.startsWith("[") && !clip.contains("://") && !clip.contains("@")
-            && clip.split(":", 4).length == 4 && parsePort(clip.split(":", 4)[1]) > 0;
-      if (focusedField == Field.HOST && (clip.contains("://") || clip.contains("@") || credLine)) {
+      if (focusedField == Field.HOST && looksStructuredProxy(clip)) {
          ParsedProxy parsed = parseProxy(clip, formType, userInput, passInput);
          if (parsed.error == null) {
             formType = parsed.type;

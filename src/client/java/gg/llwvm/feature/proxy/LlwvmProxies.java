@@ -220,6 +220,28 @@ public final class LlwvmProxies {
       return (a == null ? "" : a).equals(b == null ? "" : b);
    }
 
+   /** Applies auto-detected protocol types to existing entries and saves once. */
+   public static synchronized int applyTypes(java.util.Map<String, String> types) {
+      ensureLoaded();
+      if (types == null || types.isEmpty())
+         return 0;
+      int changed = 0;
+      for (ProxyEntry entry : ENTRIES) {
+         String detected = types.get(entry.id);
+         if (detected == null)
+            continue;
+         String normalized = ProxyEntry.normalizeType(detected);
+         if (entry.type.equalsIgnoreCase(normalized))
+            continue;
+         entry.type = normalized;
+         ProxyChecker.clear(entry.id);
+         changed++;
+      }
+      if (changed > 0)
+         save();
+      return changed;
+   }
+
    public static synchronized void update(ProxyEntry entry) {
       ensureLoaded();
       if (entry == null || !entry.isValid())
