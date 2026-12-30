@@ -764,14 +764,14 @@ public final class GrimResyncEngine implements IMinecraft {
         String message;
         if (v18) {
             message = source.displayName
-                    + ": 1.8 hedef sürümü algılandı. Bu mod eski/patchesiz GrimAC sürümlerindeki "
-                    + "setback penceresi ve SneakingEstimator açığını kullanır. Güncel GrimAC "
-                    + "(PR #3173 sonrası) bu açığı kapattığı için çalışmaz.";
+                    + ": 1.8 target version detected. This mode uses the setback-window and "
+                    + "SneakingEstimator exploit in old/unpatched GrimAC builds. It will not work on "
+                    + "current GrimAC versions because the exploit was patched (after PR #3173).";
         } else {
-            String shown = version == null ? "bilinmiyor" : version;
+            String shown = version == null ? "unknown" : version;
             message = source.displayName
-                    + ": 1.8 dışı hedef sürümü algılandı (" + shown + "). Bu mod yalnızca eski/patchesiz "
-                    + "GrimAC sürümlerinde çalışır; güncel GrimAC sürümlerinde engellenir.";
+                    + ": Non-1.8 target version detected (" + shown + "). This mode only works on "
+                    + "old/unpatched GrimAC builds and is blocked on current GrimAC versions.";
         }
         ChatUtil.printModifiedChat(Component.literal("[Grim Resync] ").withStyle(ChatFormatting.GOLD)
                 .append(Component.literal(message).withStyle(ChatFormatting.YELLOW)));
