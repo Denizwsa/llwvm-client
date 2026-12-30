@@ -123,14 +123,23 @@ public final class LlwvmAccounts {
    }
 
    public static void use(LlwvmAccounts.Account account) {
+      use(account, null, null);
+   }
+
+   public static void use(LlwvmAccounts.Account account, Runnable after,
+                          java.util.function.Consumer<String> onError) {
       if (account == null) return;
       account.lastUsed = System.currentTimeMillis();
       save();
       if (account.expired() && account.renewable()) {
-         refresh(account, () -> apply(account));
+         refresh(account, () -> {
+            apply(account);
+            if (after != null) after.run();
+         }, onError);
          return;
       }
       apply(account);
+      if (after != null) after.run();
    }
 
    public static LlwvmAccounts.Account find(String name) {
@@ -170,33 +179,92 @@ public final class LlwvmAccounts {
 
    /** Renews an account's access token from its refresh token, then runs after. */
    public static void refresh(LlwvmAccounts.Account account, Runnable after) {
-      if (!account.renewable() || !refreshing.add(account.name.toLowerCase(java.util.Locale.ROOT))) {
+      refresh(account, after, null);
+   }
+
+   /** Renews an account and reports both success and a user-visible failure reason. */
+   public static void refresh(LlwvmAccounts.Account account, Runnable after,
+                              java.util.function.Consumer<String> onError) {
+      if (account == null) {
+         if (onError != null) onError.accept("No account selected");
+         return;
+      }
+      if (!account.renewable()) {
+         String message = "No refresh token saved for " + account.name;
+         failed("Refresh failed", message);
+         if (onError != null) onError.accept(message);
+         return;
+      }
+      if (!refreshing.add(account.name.toLowerCase(java.util.Locale.ROOT))) {
+         String message = "Refresh already in progress for " + account.name;
+         if (onError != null) onError.accept(message);
          return;
       }
       Thread thread = new Thread(() -> {
          try {
-            String msa = gg.llwvm.util.microsoft.MicrosoftRefreshToken.refreshToMsa(account.refresh);
-            MicrosoftLogin.LoginData data = MicrosoftLogin.logInByAccessToken(msa);
-            if (data != null && data.isGood()) {
-               Minecraft.getInstance().execute(() -> {
-                  account.token = data.mcToken;
-                  if (data.newRefreshToken != null && !data.newRefreshToken.isEmpty()) {
-                     account.refresh = data.newRefreshToken;
-                  }
-                  account.expires = tokenExpiry(account.token);
-                  save();
-                  if (after != null) {
-                     after.run();
-                  }
-               });
+            var msaTokens = gg.llwvm.util.microsoft.MicrosoftRefreshToken.refreshToMsaTokens(account.refresh);
+            MicrosoftLogin.LoginData data = MicrosoftLogin.logInByAccessToken(msaTokens.accessToken());
+            if (data == null || !data.isGood() || data.mcToken == null || data.mcToken.isBlank()) {
+               throw new IllegalStateException("Microsoft login did not return a Minecraft token");
             }
-         } catch (Throwable ignored) {
+
+            String rotatedRefresh = firstNonBlank(data.newRefreshToken, msaTokens.refreshToken(), account.refresh);
+            Minecraft.getInstance().execute(() -> {
+               account.token = data.mcToken;
+               if (rotatedRefresh != null && !rotatedRefresh.isBlank()) {
+                  account.refresh = rotatedRefresh;
+               }
+               if (data.username != null && !data.username.isBlank()) {
+                  account.name = data.username;
+               }
+               if (data.uuid != null && !data.uuid.isBlank()) {
+                  account.uuid = data.uuid.replace("-", "");
+               }
+               account.expires = tokenExpiry(account.token);
+               save();
+               notify("Token refreshed", account.name);
+               if (after != null) {
+                  after.run();
+               }
+            });
+         } catch (Throwable error) {
+            String message = friendlyAuthError(error);
+            failed("Refresh failed", message);
+            Minecraft.getInstance().execute(() -> {
+               if (onError != null) onError.accept(message);
+            });
          } finally {
             refreshing.remove(account.name.toLowerCase(java.util.Locale.ROOT));
          }
       }, "wsamiaw token refresh");
       thread.setDaemon(true);
       thread.start();
+   }
+
+   private static String firstNonBlank(String... values) {
+      if (values == null) return null;
+      for (String value : values) {
+         if (value != null && !value.isBlank()) return value;
+      }
+      return null;
+   }
+
+   private static String friendlyAuthError(Throwable error) {
+      String raw = error == null ? "Unknown authentication error" : String.valueOf(error.getMessage());
+      if (raw == null || raw.isBlank() || "null".equals(raw)) {
+         raw = error == null ? "Unknown authentication error" : error.getClass().getSimpleName();
+      }
+      String lower = raw.toLowerCase(java.util.Locale.ROOT);
+      if (lower.contains("invalid_grant") || (lower.contains("refresh token") && lower.contains("invalid"))) {
+         return "Refresh token expired or revoked; add the account again";
+      }
+      if (lower.contains("http 400") || lower.contains("http 401") || lower.contains("unauthorized")) {
+         return "Microsoft rejected the saved token; add the account again";
+      }
+      if (lower.contains("connect") || lower.contains("timed out") || lower.contains("timeout") || lower.contains("unknownhost")) {
+         return "Could not reach Microsoft; check your network or proxy";
+      }
+      return raw.length() > 160 ? raw.substring(0, 160) : raw;
    }
 
    /** Background renewal for every expired-but-renewable saved account. */
@@ -263,6 +331,10 @@ public final class LlwvmAccounts {
    }
 
    public static void addMicrosoft() {
+      addMicrosoft(null);
+   }
+
+   public static void addMicrosoft(Runnable onSuccess) {
       cancel();
       pending = "Opening your browser…";
       Thread thread = new Thread(() -> {
@@ -275,16 +347,16 @@ public final class LlwvmAccounts {
             pending = opened
                ? "Finish signing in in your browser (code " + code.userCode() + ")"
                : "Browser did not open — link copied, paste it in your browser: " + url;
-            String accessToken = null;
+            MsaDeviceFlow.DeviceTokens tokens = null;
             long deadline = code.expiresIn();
 
-            while (accessToken == null && System.currentTimeMillis() < deadline) {
+            while (tokens == null && System.currentTimeMillis() < deadline) {
                if (Thread.currentThread() != pendingThread) {
                   return;
                }
 
                try {
-                  accessToken = flow.getAccessToken();
+                  tokens = flow.requestTokens();
                } catch (ExceptionMicrosoftAuthorizationPending ignored) {
                   Thread.sleep(Math.max(1000L, code.interval()));
                } catch (Throwable pollError) {
@@ -292,14 +364,16 @@ public final class LlwvmAccounts {
                }
             }
 
-            if (accessToken == null) {
+            if (tokens == null || tokens.accessToken() == null) {
                failed("Sign in timed out", "The code expired, try again");
             } else {
                pending = "Signing in to Minecraft…";
-               MicrosoftLogin.LoginData data = MicrosoftLogin.logInByAccessToken(accessToken);
+               MicrosoftLogin.LoginData data = MicrosoftLogin.logInByAccessToken(tokens.accessToken());
                if (data != null && data.isGood() && data.username != null && !data.username.isEmpty()) {
                   String uuid = data.uuid == null ? "" : data.uuid.replace("-", "");
-                  added(new LlwvmAccounts.Account(data.username, uuid, data.mcToken, true, data.newRefreshToken));
+                  String refreshToken = firstNonBlank(data.newRefreshToken, tokens.refreshToken());
+                  added(new LlwvmAccounts.Account(data.username, uuid, data.mcToken, true, refreshToken));
+                  if (onSuccess != null) Minecraft.getInstance().execute(onSuccess);
                } else {
                   failed("Couldn't sign in", "This account doesn't own Minecraft or Microsoft didn't return a Minecraft token");
                }
@@ -329,6 +403,11 @@ public final class LlwvmAccounts {
     */
    public static void addSession(String raw) {
       if (raw == null) return;
+      String bareName = raw.trim();
+      if (bareName.matches("[A-Za-z0-9_]{1,16}")) {
+         addOffline(bareName);
+         return;
+      }
       cancel();
       pending = "Signing in with session…";
       Thread thread = new Thread(() -> applySession(raw), "wsamiaw session login");
@@ -402,16 +481,14 @@ public final class LlwvmAccounts {
          if (gg.llwvm.util.microsoft.MicrosoftRefreshToken.looksLikeRefreshToken(token)) {
             refresh = token;
             // Localts `M.C...`: Microsoft refresh token, exchange for MSA then MCA.
-            String msa = gg.llwvm.util.microsoft.MicrosoftRefreshToken.refreshToMsa(token);
-            MicrosoftLogin.LoginData data = MicrosoftLogin.logInByAccessToken(msa);
+            var msaTokens = gg.llwvm.util.microsoft.MicrosoftRefreshToken.refreshToMsaTokens(token);
+            MicrosoftLogin.LoginData data = MicrosoftLogin.logInByAccessToken(msaTokens.accessToken());
             if (data == null || !data.isGood() || data.mcToken == null) {
                throw new IllegalStateException("Microsoft refresh accepted but no Minecraft token returned");
             }
 
             token = data.mcToken;
-            if (data.newRefreshToken != null && !data.newRefreshToken.isEmpty()) {
-               refresh = data.newRefreshToken;
-            }
+            refresh = firstNonBlank(data.newRefreshToken, msaTokens.refreshToken(), refresh);
             name = data.username != null && !data.username.isEmpty() ? data.username : name;
             uuid = data.uuid != null ? data.uuid.replace("-", "") : uuid;
          } else if (token.startsWith("eyJ")) {

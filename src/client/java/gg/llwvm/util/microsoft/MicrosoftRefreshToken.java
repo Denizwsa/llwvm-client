@@ -31,8 +31,8 @@ public final class MicrosoftRefreshToken {
       return token != null && (token.startsWith("M.C") || token.startsWith("M.") || token.startsWith("0."));
    }
 
-   /** Returns the fresh Microsoft access token; the rotated refresh token, if any, is not persisted. */
-   public static String refreshToMsa(String refreshToken) throws Exception {
+   /** Returns the fresh Microsoft access token and the rotated refresh token when Microsoft sends one. */
+   public static MsaTokens refreshToMsaTokens(String refreshToken) throws Exception {
       String body = form(
          "client_id", CLIENT_ID,
          "grant_type", "refresh_token",
@@ -59,7 +59,19 @@ public final class MicrosoftRefreshToken {
          throw new IllegalStateException("Microsoft refresh returned no access_token");
       }
 
-      return json.get("access_token").getAsString();
+      String accessToken = json.get("access_token").getAsString();
+      String rotatedRefreshToken = json.has("refresh_token") && !json.get("refresh_token").isJsonNull()
+         ? json.get("refresh_token").getAsString()
+         : null;
+      return new MsaTokens(accessToken, rotatedRefreshToken);
+   }
+
+   /** Backwards-compatible access-token-only refresh. */
+   public static String refreshToMsa(String refreshToken) throws Exception {
+      return refreshToMsaTokens(refreshToken).accessToken();
+   }
+
+   public record MsaTokens(String accessToken, String refreshToken) {
    }
 
    private static String form(String... pairs) {

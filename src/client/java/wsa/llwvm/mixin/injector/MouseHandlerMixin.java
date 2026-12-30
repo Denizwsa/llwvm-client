@@ -106,6 +106,18 @@ public abstract class MouseHandlerMixin {
             ci.cancel();
     }
 
+    @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
+    private void llwvm$ensureMouseGrabbedForCamera(CallbackInfo ci) {
+        if (krs$chestStealerMouseLocked || GuiInputBlocker.shouldBlockMinecraftMouse())
+            return;
+        if (minecraft.player == null || minecraft.gui.screen() != null || !minecraft.isWindowActive())
+            return;
+
+        MouseHandler mouseHandler = (MouseHandler) (Object) this;
+        if (!mouseHandler.isMouseGrabbed())
+            mouseHandler.grabMouse();
+    }
+
     @Redirect(method = "handleAccumulatedMovement", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/Screen;mouseMoved(DD)V"))
     private void blockMouseMovedWhenImguiCaptures(Screen screen, double mouseX, double mouseY) {
         if (!GuiInputBlocker.shouldBlockMinecraftMouse())

@@ -42,6 +42,10 @@ public final class MsaDeviceFlow {
    }
 
    public String getAccessToken() {
+      return requestTokens().accessToken();
+   }
+
+   public DeviceTokens requestTokens() {
       if (this.msaDeviceCode == null) {
          throw new RuntimeException("MSA Device code hasn't been generated yet");
       }
@@ -59,7 +63,11 @@ public final class MsaDeviceFlow {
          if (response == null || !response.has("access_token")) {
             throw new RuntimeException("Microsoft token response had no access_token");
          }
-         return response.get("access_token").getAsString();
+         String accessToken = response.get("access_token").getAsString();
+         String refreshToken = response.has("refresh_token") && !response.get("refresh_token").isJsonNull()
+            ? response.get("refresh_token").getAsString()
+            : null;
+         return new DeviceTokens(accessToken, refreshToken);
       } catch (HttpResponseException exception) {
          // Apache's HttpResponseException prefixes the message with
          // "status code: 400, reason phrase: ", so startsWith() never matched
@@ -90,6 +98,9 @@ public final class MsaDeviceFlow {
       this.httpClient = httpClient;
       this.clientId = clientId;
       this.msaDeviceCode = msaDeviceCode;
+   }
+
+   public record DeviceTokens(String accessToken, String refreshToken) {
    }
 
    public static MsaDeviceFlow.MsaDeviceFlowBuilder builder() {

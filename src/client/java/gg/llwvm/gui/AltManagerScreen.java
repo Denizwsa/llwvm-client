@@ -51,6 +51,8 @@ public final class AltManagerScreen extends Screen {
 
     private String input = "";
     private boolean inputFocused;
+    private String offlineName = "";
+    private boolean offlineFocused;
     private String filter = "";
     private boolean filterFocused;
     private final long openedAt = System.currentTimeMillis();
@@ -96,15 +98,53 @@ public final class AltManagerScreen extends Screen {
     private void setInputFocused(boolean focused) {
         if (inputFocused == focused) return;
         inputFocused = focused;
-        if (focused) filterFocused = false;
-        if (minecraft != null) minecraft.onTextInputFocusChange(this, focused || filterFocused);
+        if (focused) {
+            filterFocused = false;
+            offlineFocused = false;
+        }
+        if (minecraft != null) minecraft.onTextInputFocusChange(this, focused || filterFocused || offlineFocused);
+    }
+
+    private void setOfflineFocused(boolean focused) {
+        if (offlineFocused == focused) return;
+        offlineFocused = focused;
+        if (focused) {
+            inputFocused = false;
+            filterFocused = false;
+        }
+        if (minecraft != null) minecraft.onTextInputFocusChange(this, focused || inputFocused || filterFocused);
     }
 
     private void setFilterFocused(boolean focused) {
         if (filterFocused == focused) return;
         filterFocused = focused;
-        if (focused) inputFocused = false;
-        if (minecraft != null) minecraft.onTextInputFocusChange(this, focused || inputFocused);
+        if (focused) {
+            inputFocused = false;
+            offlineFocused = false;
+        }
+        if (minecraft != null) minecraft.onTextInputFocusChange(this, focused || inputFocused || offlineFocused);
+    }
+
+    private void closeToGame() {
+        setInputFocused(false);
+        setOfflineFocused(false);
+        setFilterFocused(false);
+        LlwvmClient.clientGuiClose(this);
+    }
+
+    private void addCrackedAndClose() {
+        String name = offlineName.trim();
+        if (name.isEmpty()) {
+            name = input.trim();
+        }
+        if (!name.matches("[A-Za-z0-9_]{1,16}")) {
+            feedback("Cracked username must be 1-16 letters, numbers or _");
+            setOfflineFocused(true);
+            return;
+        }
+        offlineName = name;
+        LlwvmAccounts.addOffline(name);
+        closeToGame();
     }
 
     private void feedback(String message) {
@@ -318,9 +358,10 @@ public final class AltManagerScreen extends Screen {
         float bottom = y + h - 14f;
         float btn2Y = bottom - 30f;
         float btn1Y = btn2Y - 6f - 30f;
-        float hintY = btn1Y - 15f;
+        float offlineH = 28f;
+        float offlineY = btn1Y - 10f - offlineH;
         float listTop = y + 86f;
-        float listBottom = hintY - 10f;
+        float listBottom = offlineY - 8f;
         float viewH = Math.max(36f, listBottom - listTop);
         listX = x;
         listY = y;
@@ -441,18 +482,44 @@ public final class AltManagerScreen extends Screen {
             }
         }
 
-        WsaTheme.text(vg, "Select · double-click to sign in · right-click to remove",
-                x + w / 2f, hintY, MUTED, 175, 8.8f, false, Alignment.CENTER_MIDDLE);
+        float offlineX = x + 14f;
+        float offlineW = w - 28f;
+        vg.roundedRectangle(offlineX, offlineY, offlineW, offlineH, 14f, Theme.surfaceContainerHighest());
+        vg.roundedRectangleBorder(offlineX, offlineY, offlineW, offlineH, 14f,
+                offlineFocused ? 2f : 1f, offlineFocused ? ACCENT : Theme.outline(), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.PERSON, offlineX + 15f, offlineY + offlineH / 2f, 12f,
+                offlineFocused ? ACCENT : MUTED, 215, Alignment.CENTER_MIDDLE);
+        String offlineShown = offlineName.isEmpty()
+                ? "Cracked username (or random)"
+                : offlineName + (offlineFocused ? "_" : "");
+        WsaTheme.text(vg, GuiKit.fit(vg, offlineShown, NVGFonts.INTER.getIdentifier(), 10.2f, offlineW - 42f),
+                offlineX + 31f, offlineY + offlineH / 2f,
+                offlineName.isEmpty() ? MUTED : TEXT, 232, 10.2f, false, Alignment.LEFT_MIDDLE);
+        targets.add(new ClickTarget(offlineX, offlineY, offlineW, offlineH,
+                () -> { setInputFocused(false); setFilterFocused(false); setOfflineFocused(true); }, null));
 
         float half = (w - 36f) / 2f;
-        button(vg, x + 14f, btn1Y, half, 30f, "Add Offline", true, null, null,
-                () -> LlwvmAccounts.addOffline(input.isEmpty() ? LlwvmAccounts.randomName() : input));
+        button(vg, x + 14f, btn1Y, half, 30f, "Add Cracked", true, null, null,
+                this::addCrackedAndClose);
         button(vg, x + 22f + half, btn1Y, half, 30f, "Add Microsoft", false, null, null,
-                LlwvmAccounts::addMicrosoft);
+                () -> LlwvmAccounts.addMicrosoft(this::closeToGame));
         button(vg, x + 14f, btn2Y, half, 30f, "Random Name", false, null, null,
-                () -> input = LlwvmAccounts.randomName());
+                () -> {
+                    offlineName = LlwvmAccounts.randomName();
+                    setOfflineFocused(true);
+                });
         button(vg, x + 22f + half, btn2Y, half, 30f, "Refresh Expired", false, null, null,
-                LlwvmAccounts::refreshExpired);
+                () -> {
+                    int refreshCount = 0;
+                    for (LlwvmAccounts.Account account : LlwvmAccounts.all()) {
+                        if (account.expired() && account.renewable()) {
+                            refreshCount++;
+                            LlwvmAccounts.refresh(account, null, this::feedback);
+                        }
+                    }
+                    feedback(refreshCount == 0 ? "No expired Microsoft tokens to refresh"
+                            : "Refreshing " + refreshCount + " expired token" + (refreshCount == 1 ? "..." : "s..."));
+                });
     }
 
     private void selectRow(LlwvmAccounts.Account account) {
@@ -461,8 +528,8 @@ public final class AltManagerScreen extends Screen {
             lastRowName = null;
             lastRowAt = 0L;
             selectedName = account.name;
-            LlwvmAccounts.use(account);
             feedback("Signing in as " + account.name);
+            LlwvmAccounts.use(account, this::closeToGame, this::feedback);
             return;
         }
         lastRowName = account.name;
@@ -573,16 +640,20 @@ public final class AltManagerScreen extends Screen {
         float bx = x + 18f;
         button(vg, bx, btnY, signW, btnH, active ? "Re-sign in" : "Sign in", true, null, null,
                 () -> {
-                    LlwvmAccounts.use(account);
-                    feedback("Signing in as " + account.name);
+                    feedback(account.expired() && account.renewable()
+                            ? "Refreshing session for " + account.name + "..."
+                            : "Signing in as " + account.name);
+                    LlwvmAccounts.use(account, this::closeToGame, this::feedback);
                 });
         bx += signW + 8f;
         if (account.microsoft) {
             button(vg, bx, btnY, refreshW, btnH, "Refresh", false, null, null,
                     () -> {
                         if (account.renewable()) {
-                            LlwvmAccounts.refresh(account, () -> feedback("Token refreshed for " + account.name));
                             feedback("Refreshing token...");
+                            LlwvmAccounts.refresh(account,
+                                    () -> feedback("Token refreshed for " + account.name),
+                                    this::feedback);
                         } else {
                             Hud.notify("Refresh", "No refresh token saved for " + account.name, false);
                             feedback("No refresh token saved");
@@ -808,6 +879,7 @@ public final class AltManagerScreen extends Screen {
             }
         }
         setInputFocused(false);
+        setOfflineFocused(false);
         setFilterFocused(false);
         return true;
     }
@@ -830,6 +902,10 @@ public final class AltManagerScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (event.key() == InputConstants.KEY_ESCAPE) {
+            if (offlineFocused) {
+                setOfflineFocused(false);
+                return true;
+            }
             if (inputFocused) {
                 setInputFocused(false);
                 return true;
@@ -838,8 +914,25 @@ public final class AltManagerScreen extends Screen {
                 setFilterFocused(false);
                 return true;
             }
-            LlwvmClient.clientGuiClose(this);
+            closeToGame();
             return true;
+        }
+        if (offlineFocused) {
+            if (event.key() == InputConstants.KEY_RETURN) {
+                addCrackedAndClose();
+                return true;
+            }
+            if (event.key() == InputConstants.KEY_BACKSPACE && !offlineName.isEmpty()) {
+                offlineName = offlineName.substring(0, offlineName.length() - 1);
+                return true;
+            }
+            if (event.key() == InputConstants.KEY_V
+                    && (event.modifiers() & InputConstants.MOD_CONTROL) != 0) {
+                String clip = minecraft != null ? minecraft.keyboardHandler.getClipboard() : null;
+                if (clip != null) offlineName = clip.replaceAll("[\\r\\n\\s]+", "").trim();
+                return true;
+            }
+            return false;
         }
         if (filterFocused) {
             if (event.key() == InputConstants.KEY_BACKSPACE && !filter.isEmpty()) {
@@ -884,6 +977,17 @@ public final class AltManagerScreen extends Screen {
                 filter += (char) fc;
                 listScroll = 0f;
                 return true;
+            }
+            return false;
+        }
+        if (offlineFocused) {
+            int c = event.codepoint();
+            if (c >= 32 && c != 127 && offlineName.length() < 16) {
+                String candidate = offlineName + (char) c;
+                if (candidate.matches("[A-Za-z0-9_]{0,16}")) {
+                    offlineName = candidate;
+                    return true;
+                }
             }
             return false;
         }

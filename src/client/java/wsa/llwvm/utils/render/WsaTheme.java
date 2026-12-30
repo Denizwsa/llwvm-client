@@ -45,6 +45,15 @@ public final class WsaTheme {
       return !ModuleManager.getModuleState(Performance.class);
    }
 
+   /** Blur-only surface effect. The old liquid-glass refraction/tint pass is intentionally gone. */
+   private static void blurSurface(NVGU vg, float x, float y, float width, float height,
+                                   float radius, float opacity, float blurRadius) {
+      if (!effectsEnabled() || width <= 0f || height <= 0f || opacity <= 0.001f)
+         return;
+      float blurAlpha = Math.clamp(0.58f + opacity * 0.34f, 0f, 0.92f);
+      vg.blurRoundedRectangle(x, y, width, height, radius, blurRadius, blurAlpha);
+   }
+
    public static Color withAlpha(Color color, int alpha) {
       if (color == null) return new Color(255, 255, 255, Math.clamp(alpha, 0, 255));
       return new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.clamp(alpha, 0, 255));
@@ -114,10 +123,10 @@ public final class WsaTheme {
       if (width <= 0f || height <= 0f)
          return;
       float opacity = Math.clamp(alpha / 255f, 0f, 1f);
-      boolean glass = effectsEnabled();
-      if (glass)
-         vg.liquidGlassRoundedRectangle(x, y, width, height, radius, Math.clamp(opacity * 0.96f, 0f, 1f), PANEL_GLASS);
-      int fillAlpha = glass ? Math.round(104f * opacity) : Math.round(255f * opacity);
+      boolean blur = effectsEnabled();
+      if (blur)
+         blurSurface(vg, x, y, width, height, radius, opacity, 18f);
+      int fillAlpha = blur ? Math.round(104f * opacity) : Math.round(255f * opacity);
       vg.roundedRectangle(x, y, width, height, radius, Theme.surfaceContainerHigh(fillAlpha));
    }
 
@@ -209,8 +218,7 @@ public final class WsaTheme {
       if (!effectsEnabled() || width <= 0f || height <= 0f)
          return;
       float opacity = Math.clamp(alpha, 0f, 1f);
-      if (opacity > 0.001f)
-         vg.liquidGlassRoundedRectangle(x, y, width, height, radius, opacity, PANEL_GLASS);
+      blurSurface(vg, x, y, width, height, radius, opacity, 18f);
    }
 
    public static void renderPanel(NVGU vg, float x, float y, float width, float height,
@@ -237,8 +245,7 @@ public final class WsaTheme {
       if (!effectsEnabled() || width <= 0f || height <= 0f)
          return;
       float opacity = Math.clamp(alpha, 0f, 1f);
-      if (opacity > 0.001f)
-         vg.liquidGlassRoundedRectangle(x, y, width, height, radius, opacity, COMPACT_GLASS);
+      blurSurface(vg, x, y, width, height, radius, opacity, 14f);
    }
 
    public static void renderCompact(NVGU vg, float x, float y, float width, float height,
@@ -278,10 +285,14 @@ public final class WsaTheme {
          float radius, float alpha) {
       if (!effectsEnabled() || entries == null || entries.isEmpty())
          return;
-      int written = packConnected(entries, radius);
       float opacity = Math.clamp(alpha, 0f, 1f);
-      if (written > 0 && opacity > 0.001f)
-         vg.liquidGlassConnectedRoundedRectangles(CONNECTED_BOXES, CONNECTED_RADII, written, opacity, COMPACT_GLASS);
+      if (opacity <= 0.001f)
+         return;
+      for (ConnectedGlassRect entry : entries) {
+         if (entry == null || entry.width() <= 0f || entry.height() <= 0f)
+            continue;
+         blurSurface(vg, entry.x(), entry.y(), entry.width(), entry.height(), radius, opacity, 14f);
+      }
    }
 
    /** Tonal connected surface for a stepped column of variable-width rows. */

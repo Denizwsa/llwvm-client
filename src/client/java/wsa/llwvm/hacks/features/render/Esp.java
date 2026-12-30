@@ -218,7 +218,6 @@ public class Esp extends Module {
         if (boxes.isEmpty())
             return;
         boolean blur = blurBox.get();
-        boolean glass = blur && sexyGlass.get();
         boolean effects = blur && WsaTheme.effectsEnabled();
 
         if (effects) {
@@ -227,12 +226,7 @@ public class Esp extends Module {
                 for (EspBox b : boxes) {
                     float w = b.x2 - b.x1;
                     float h = b.y2 - b.y1;
-                    if (glass) {
-                        vg.liquidGlassRoundedRectangle(b.x1, b.y1, w, h, 0f, 0.4f,
-                                Shader2DRenderer.GlassRequest.compact());
-                    } else {
-                        vg.blurRoundedRectangle(b.x1, b.y1, w, h, 0f, 9f, 0.55f);
-                    }
+                    vg.blurRoundedRectangle(b.x1, b.y1, w, h, 0f, 9f, 0.55f);
                 }
                 vg.flushEffectBatch();
             } catch (Exception ignored) {
