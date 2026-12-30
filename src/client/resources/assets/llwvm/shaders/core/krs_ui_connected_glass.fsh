@@ -319,9 +319,12 @@ void main() {
     vec2 chromaOffset = normal.xy * chromaScale * pxToUv;
     vec2 baseUv = texUv + refraction + micro;
 
-    vec3 sharp = sampleRgb(BgTexture, baseUv, chromaOffset);
-    vec3 blur = sampleRgb(GlassBlurTexture, baseUv, chromaOffset);
-    vec3 color = mix(sharp, blur, 1.0 - edge * 0.15);
+    vec3 blur = texture(GlassBlurTexture, clamp(baseUv, vec2(0.0), vec2(1.0))).rgb;
+    vec3 color = blur;
+    if (edge > 0.01) {
+        vec3 sharp = sampleRgb(BgTexture, baseUv, chromaOffset);
+        color = mix(sharp, blur, 1.0 - edge * 0.15);
+    }
 
     color *= 1.0 + ConnectedGlass2.w;
     float luminance = dot(color, vec3(0.299, 0.587, 0.114));

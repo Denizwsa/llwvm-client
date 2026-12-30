@@ -96,12 +96,25 @@ public class TitleScreenMixin {
             float h1 = animHover("alt", hover(mouse, BX, BY, BW, BH), dt);
             float h2 = animHover("proxy", hover(mouse, PX, BY, PW, BH), dt);
             float h3 = animHover("history", hover(mouse, HX, BY, HW, BH), dt);
+            boolean hasUpdate = GitHubUpdateChecker.hasUpdate();
+            float h4 = hasUpdate ? animHover("update", hover(mouse, UX, BY, UW, BH), dt) : 0f;
+            if (WsaTheme.effectsEnabled()) {
+                vg.beginEffectBatch();
+                try {
+                    surfaceEffect(vg, BX, BY + offY, BW, BH);
+                    surfaceEffect(vg, PX, BY + offY, PW, BH);
+                    surfaceEffect(vg, HX, BY + offY, HW, BH);
+                    if (hasUpdate)
+                        surfaceEffect(vg, UX, BY + offY, UW, BH);
+                } finally {
+                    vg.flushEffectBatch();
+                }
+            }
             capsule(vg, BX, BY + offY, BW, BH, MaterialIcon.PERSON, "Alt Manager", "Accounts & sessions", h1);
             capsule(vg, PX, BY + offY, PW, BH, MaterialIcon.PUBLIC, "Proxy Manager",
                     "SOCKS5 · SOCKS4 · HTTP", h2);
             iconCapsule(vg, HX, BY + offY, HW, BH, MaterialIcon.CLOCK, h3);
-            if (GitHubUpdateChecker.hasUpdate()) {
-                float h4 = animHover("update", hover(mouse, UX, BY, UW, BH), dt);
+            if (hasUpdate) {
                 capsule(vg, UX, BY + offY, UW, BH, MaterialIcon.AUTO_RENEW, "Update Available",
                         "v" + GitHubUpdateChecker.latestVersion() + " · GitHub Releases", h4);
             }
@@ -135,12 +148,13 @@ public class TitleScreenMixin {
                 NVGFonts.ICON.getIdentifier(), 16f, Alignment.CENTER_MIDDLE);
     }
 
+    private static void surfaceEffect(NVGU vg, float x, float y, float w, float h) {
+        WsaTheme.renderPanelEffects(vg, x, y, w, h, h / 2f, 1f);
+    }
+
     private static void surface(NVGU vg, float x, float y, float w, float h, float hoverT) {
         float radius = h / 2f;
         if (WsaTheme.effectsEnabled()) {
-            vg.beginEffectBatch();
-            WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 1f);
-            vg.flushEffectBatch();
             vg.roundedRectangle(x, y, w, h, radius,
                     Theme.mix(Theme.surfaceContainerHigh(104), Theme.surfaceContainerHighest(122), hoverT));
         } else {

@@ -61,12 +61,26 @@ public class NanoVGManager implements IMinecraft {
         return Math.max(0.25f, guiScale / 2.0f);
     }
 
+    public static int getFramebufferWidth() {
+        if (GraphicsApiCompatibility.usesCompatibilityRenderer()
+                && GraphicsApiCompatibility.isLayerActive())
+            return Math.max(1, GraphicsApiCompatibility.getActiveLayerWidth());
+        return Math.max(1, mc.getWindow().getWidth());
+    }
+
+    public static int getFramebufferHeight() {
+        if (GraphicsApiCompatibility.usesCompatibilityRenderer()
+                && GraphicsApiCompatibility.isLayerActive())
+            return Math.max(1, GraphicsApiCompatibility.getActiveLayerHeight());
+        return Math.max(1, mc.getWindow().getHeight());
+    }
+
     public static float getScaledScreenWidth() {
-        return mc.getWindow().getScreenWidth() / getUiScale();
+        return getFramebufferWidth() / getUiScale();
     }
 
     public static float getScaledScreenHeight() {
-        return mc.getWindow().getScreenHeight() / getUiScale();
+        return getFramebufferHeight() / getUiScale();
     }
 
     public static float toScaledMouseX(double mouseX) {
@@ -80,11 +94,11 @@ public class NanoVGManager implements IMinecraft {
     }
 
     public static float fromFramebufferX(double x) {
-        return (float) (x * getScaledScreenWidth() / Math.max(1, mc.getWindow().getWidth()));
+        return (float) (x * getScaledScreenWidth() / getFramebufferWidth());
     }
 
     public static float fromFramebufferY(double y) {
-        return (float) (y * getScaledScreenHeight() / Math.max(1, mc.getWindow().getHeight()));
+        return (float) (y * getScaledScreenHeight() / getFramebufferHeight());
     }
 
     public static boolean shouldRenderBelowDebugOverlay() {
@@ -573,22 +587,11 @@ public class NanoVGManager implements IMinecraft {
             previousFrameState = Shader2DRenderer.enterNanoVgFrameState();
             frameStateEntered = true;
 
-            int width = mc.getWindow().getScreenWidth();
-            int height = mc.getWindow().getScreenHeight();
-            int framebufferWidth = mc.getWindow().getWidth();
-            int framebufferHeight = mc.getWindow().getHeight();
-            if (GraphicsApiCompatibility.usesCompatibilityRenderer()
-                    && GraphicsApiCompatibility.isLayerActive()) {
-                framebufferWidth = GraphicsApiCompatibility.getActiveLayerWidth();
-                framebufferHeight = GraphicsApiCompatibility.getActiveLayerHeight();
-            }
-            float devicePixelRatio = Math.max(1.0f, Math.max(
-                    framebufferWidth / (float) Math.max(1, width),
-                    framebufferHeight / (float) Math.max(1, height)
-            ));
+            int framebufferWidth = getFramebufferWidth();
+            int framebufferHeight = getFramebufferHeight();
             float uiScale = getUiScale();
 
-            instance.beginFrame(width, height, devicePixelRatio);
+            instance.beginFrame(framebufferWidth, framebufferHeight, 1.0f);
             frameStarted = true;
             instance.save();
             try {
@@ -640,17 +643,11 @@ public class NanoVGManager implements IMinecraft {
         VulkanUiPasses.enterScope();
         Shader2DRenderer.NanoVgFrameState previousFrameState = Shader2DRenderer.enterNanoVgFrameState();
         try {
-            int width = mc.getWindow().getScreenWidth();
-            int height = mc.getWindow().getScreenHeight();
-            int framebufferWidth = mc.getWindow().getWidth();
-            int framebufferHeight = mc.getWindow().getHeight();
-            float devicePixelRatio = Math.max(1.0f, Math.max(
-                    framebufferWidth / (float) Math.max(1, width),
-                    framebufferHeight / (float) Math.max(1, height)
-            ));
+            int framebufferWidth = getFramebufferWidth();
+            int framebufferHeight = getFramebufferHeight();
             float uiScale = getUiScale();
 
-            instance.beginFrame(width, height, devicePixelRatio);
+            instance.beginFrame(framebufferWidth, framebufferHeight, 1.0f);
             frameStarted = true;
             instance.save();
             try {

@@ -151,7 +151,7 @@ public final class VulkanUiEffects {
     private static GpuTexture occluderTexture;
     private static GpuTextureView occluderView;
 
-    private static final int BACKDROP_MARGIN = 128;
+    private static final int BACKDROP_MARGIN = 48;
     private static final int BLUR_REGION_LIMIT = 8;
     private static final int[] neededRegions = new int[BLUR_REGION_LIMIT * 4];
     private static final int[] blurredRegions = new int[BLUR_REGION_LIMIT * 4];
@@ -285,11 +285,12 @@ public final class VulkanUiEffects {
                 continue;
             }
 
-            float blurRadius = clamp(request.blurRadius, 0f, 24f);
+            float blurRadius = quantizeBlurRadius(clamp(request.blurRadius, 0f, 24f));
             resetBounds(target, frameWidth, frameHeight);
             for (int index = requestIndex, size = requests.size(); index < size; index++) {
                 Shader2DRenderer.BlurRequest candidate = requests.get(index);
-                if (isDrawableBlur(candidate) && Math.abs(clamp(candidate.blurRadius, 0f, 24f) - blurRadius) <= 0.001f)
+                if (isDrawableBlur(candidate)
+                        && Math.abs(quantizeBlurRadius(clamp(candidate.blurRadius, 0f, 24f)) - blurRadius) <= 0.001f)
                     includeBounds(candidate.x, candidate.y, candidate.width, candidate.height);
             }
             ensureBackground(target, blurRadius);
@@ -301,7 +302,7 @@ public final class VulkanUiEffects {
                     requestIndex++;
                     continue;
                 }
-                if (Math.abs(clamp(next.blurRadius, 0f, 24f) - blurRadius) > 0.001f)
+                if (Math.abs(quantizeBlurRadius(clamp(next.blurRadius, 0f, 24f)) - blurRadius) > 0.001f)
                     break;
                 putEffectVector(0, batchCount, next.x, next.y, next.width, next.height);
                 putEffectVector(1, batchCount, next.x, next.y, next.width, next.height);
@@ -365,7 +366,7 @@ public final class VulkanUiEffects {
         for (int index = 0, size = requests.size(); index < size; index++) {
             Shader2DRenderer.GlassRequest request = requests.get(index);
             if (isDrawableGlass(request)) {
-                blurRadius = Math.max(blurRadius, clamp(request.blurAmount * 24f, 0f, 24f));
+                blurRadius = Math.max(blurRadius, quantizeBlurRadius(clamp(request.blurAmount * 24f, 0f, 24f)));
                 float padding = glassPadding(request);
                 includeBounds(request.x - padding, request.y - padding, request.width + padding * 2f, request.height + padding * 2f);
             }
@@ -419,7 +420,7 @@ public final class VulkanUiEffects {
         for (int index = 0, size = requests.size(); index < size; index++) {
             Shader2DRenderer.ConnectedGlassRequest request = requests.get(index);
             if (isDrawableConnectedGlass(request)) {
-                blurRadius = Math.max(blurRadius, clamp(request.style.blurAmount * 24f, 0f, 24f));
+                blurRadius = Math.max(blurRadius, quantizeBlurRadius(clamp(request.style.blurAmount * 24f, 0f, 24f)));
                 float padding = glassPadding(request.style);
                 includeBounds(request.minX - padding, request.minY - padding,
                         request.maxX - request.minX + padding * 2f, request.maxY - request.minY + padding * 2f);
@@ -580,6 +581,7 @@ public final class VulkanUiEffects {
     }
 
     private static void ensureBackground(VulkanUiTarget.Target target, float blurRadius) {
+        blurRadius = quantizeBlurRadius(blurRadius);
         GpuDevice device = RenderSystem.getDevice();
         int width = target.width();
         int height = target.height();
@@ -771,11 +773,15 @@ public final class VulkanUiEffects {
 
     private static int blurDownscale(int width, int height) {
         long pixels = (long) width * height;
-        if (pixels >= 7_000_000L)
+        if (pixels >= 500_000L)
             return 4;
-        if (pixels >= 2_000_000L)
-            return 3;
         return HUD_BLUR_BASE_DOWNSCALE;
+    }
+
+    private static float quantizeBlurRadius(float radius) {
+        if (radius <= 0.01f)
+            return 0f;
+        return clamp(Math.round(radius / 4f) * 4f, 4f, 24f);
     }
 
     private static void clearEffectData(float frameWidth, float frameHeight) {

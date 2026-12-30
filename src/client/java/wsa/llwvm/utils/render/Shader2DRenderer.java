@@ -1534,7 +1534,7 @@ public final class Shader2DRenderer {
                         continue;
                     }
 
-                    float blurRadius = clamp(request.blurRadius, 0f, 24);
+                    float blurRadius = quantizeBlurRadius(clamp(request.blurRadius, 0f, 24));
                     ensureBlurTexture(state, viewportWidth, viewportHeight, blurRadius);
                     requestIndex = drawBlurRequestBatch(
                             frameWidth,
@@ -1964,6 +1964,7 @@ public final class Shader2DRenderer {
     }
 
     private void ensureBackgroundTextures(GLState state, int viewportWidth, int viewportHeight, float blurRadius) {
+        blurRadius = quantizeBlurRadius(blurRadius);
         int blurDownscale = hudBlurDownscale(viewportWidth, viewportHeight);
         boolean sizeChanged = cachedBlurWidth != viewportWidth || cachedBlurHeight != viewportHeight;
         if (!sourceCaptured || sizeChanged) {
@@ -2060,7 +2061,7 @@ public final class Shader2DRenderer {
         for (int i = 0, n = requests.size(); i < n; i++) {
             GlassRequest request = requests.get(i);
             if (isDrawableGlassRequest(request))
-                blurRadius = Math.max(blurRadius, clamp(request.blurAmount * 24f, 0f, 24f));
+                blurRadius = Math.max(blurRadius, quantizeBlurRadius(clamp(request.blurAmount * 24f, 0f, 24f)));
         }
 
         ensureBackgroundTextures(state, viewportWidth, viewportHeight, blurRadius);
@@ -2195,7 +2196,7 @@ public final class Shader2DRenderer {
         for (int i = 0, n = requests.size(); i < n; i++) {
             ConnectedGlassRequest request = requests.get(i);
             if (isDrawableConnectedGlassRequest(request))
-                blurRadius = Math.max(blurRadius, clamp(request.style.blurAmount * 24f, 0f, 24f));
+                blurRadius = Math.max(blurRadius, quantizeBlurRadius(clamp(request.style.blurAmount * 24f, 0f, 24f)));
         }
 
         ensureBackgroundTextures(state, viewportWidth, viewportHeight, blurRadius);
@@ -2294,11 +2295,15 @@ public final class Shader2DRenderer {
 
     private static int hudBlurDownscale(int viewportWidth, int viewportHeight) {
         long pixels = (long) viewportWidth * viewportHeight;
-        if (pixels >= 7_000_000L)
+        if (pixels >= 500_000L)
             return 4;
-        if (pixels >= 2_000_000L)
-            return 3;
         return HUD_BLUR_BASE_DOWNSCALE;
+    }
+
+    private static float quantizeBlurRadius(float radius) {
+        if (radius <= 0.01f)
+            return 0f;
+        return clamp(Math.round(radius / 4f) * 4f, 4f, 24f);
     }
 
     private int drawBlurRequestBatch(float frameWidth, float frameHeight, GLState state,
@@ -2314,7 +2319,7 @@ public final class Shader2DRenderer {
                 continue;
             }
 
-            float requestBlurRadius = clamp(request.blurRadius, 0f, 24);
+            float requestBlurRadius = quantizeBlurRadius(clamp(request.blurRadius, 0f, 24));
             if (Math.abs(requestBlurRadius - blurRadius) > 0.001f)
                 break;
 
@@ -3024,7 +3029,7 @@ public final class Shader2DRenderer {
             request.edgeHighlight = 0.6f;
             request.specular = 0.55f;
             request.fresnel = 0.9f;
-            request.blurAmount = 0.95f;
+            request.blurAmount = 0.9f;
             request.brightness = -0.04f;
             request.saturation = 0.2f;
             request.tintStrength = 0.14f;
@@ -3041,7 +3046,7 @@ public final class Shader2DRenderer {
             request.edgeHighlight = 0.55f;
             request.specular = 0.45f;
             request.fresnel = 0.75f;
-            request.blurAmount = 0.85f;
+            request.blurAmount = 0.9f;
             request.brightness = -0.03f;
             request.saturation = 0.16f;
             request.tintStrength = 0.12f;
