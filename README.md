@@ -42,6 +42,9 @@ breaks, that's expected alpha behaviour — please report it with logs.
   pack stripping, mod shader stripping, telemetry disable and optional chat
   signing off
 - **ViaFabricPlus bundled** — connect to older server versions from 26.4.1
+- **Performance mods bundled** — Sodium, EntityCulling, Lithium, Krypton,
+  FerriteCore, ImmediatelyFast and Clumps via JiJ, with Sodium and Entity
+  Culling settings modules in the ClickGUI
 - **Alt Manager** — manage multiple accounts: Microsoft device-code login,
   session/cookie import, pasted access tokens with expiry checks, recent/A-Z
   sorting and per-account proxy binding
@@ -92,8 +95,9 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk   # adjust to your JDK 25 path
 - Release jar: `build/libs/llwvm-0.1.0.jar` (drop into a Fabric 26.4.1
   `mods/` folder with Fabric API installed)
 
-ViaFabricPlus is bundled into the jar via JiJ (jar-in-jar), so no extra
-mod downloads are needed for version switching.
+ViaFabricPlus and the performance mods (Sodium, EntityCulling, Lithium,
+Krypton, FerriteCore, ImmediatelyFast, Clumps) are bundled into the jar via
+JiJ (jar-in-jar), so no extra mod downloads are needed.
 
 ## Project layout
 

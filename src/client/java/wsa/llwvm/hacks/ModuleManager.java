@@ -67,7 +67,7 @@ public class ModuleManager implements EventListener {
         clearModuleRegistry();
 
         modules.addAll(List.of(
-                new SpeedModule(), new FlyModule(), new ElytraFly(), new EntityControl(), new Performance(), new KillAura(), new Backtrack(),
+                new SpeedModule(), new FlyModule(), new ElytraFly(), new EntityControl(), new Performance(), new Sodium(), new EntityCulling(), new KillAura(), new Backtrack(),
                 new SpinBot(), new AntiBot(), new Criticals(), new Teams(), new Velocity(), new Phase(), new ServerCrasher(), new Spammer(),
                 new InventoryMove(), new wsa.llwvm.hacks.features.movement.TargetStrafeModule(), new Jesus(), new NoSlow(), new LongJump(), new ChestStealer(), new FastLadder(), new InvManager(), new NoFall(),
                 new Sprint(), new DiscordRPC(), new ThunderDetector(), new KillEffect(), new Trails(), new NoRender(), new Camera(), new Breaker(), new CivBreak(),

@@ -44,6 +44,13 @@ dependencies {
 
     // Bundled performance / protocol mods (JiJ)
     include implementation("com.llwvm.mods:viafabricplus:5.2.2")
+    include implementation("com.llwvm.mods:sodium:0.9.4+mc26.4")
+    include implementation("com.llwvm.mods:entityculling:1.12.3")
+    include implementation("com.llwvm.mods:lithium:0.27.1+mc26.4")
+    include implementation("com.llwvm.mods:krypton:0.3.3")
+    include implementation("com.llwvm.mods:ferritecore:9.0.0")
+    include implementation("com.llwvm.mods:immediatelyfast:1.18.0+26.4")
+    include implementation("com.llwvm.mods:clumps:26.4.1")
 
     // Proxy tunnelling (SOCKS4 / SOCKS5 / HTTP CONNECT) for game connections
     include(implementation("io.netty:netty-handler-proxy:4.2.19.Final") { transitive = false })
