@@ -18,6 +18,7 @@ import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.hacks.ModuleManager;
 import wsa.llwvm.hacks.features.combat.AutoHeal;
 import wsa.llwvm.hacks.features.movement.MovementFix;
+import wsa.llwvm.hacks.features.movement.GrimResyncEngine;
 import wsa.llwvm.hacks.features.movement.speed.SpeedModule;
 import wsa.llwvm.hacks.features.movement.Sprint;
 import wsa.llwvm.utils.entity.PlayerUtil;
@@ -109,10 +110,13 @@ public class Scaffold extends Module {
     private static final ListValue towerWhen = new ListValue("Tower When", new String[]{"Always", "Moving", "Standing"}, "Always", tower::get);
 
     @Setting
-    private static final ListValue towerMode = new ListValue("Tower Mode", new String[]{"Vanilla", "NCP", "Hypixel"}, "Vanilla", tower::get);
+    private static final ListValue towerMode = new ListValue("Tower Mode", new String[]{"Vanilla", "NCP", "Hypixel", "Grim Resync"}, "Vanilla", tower::get);
 
     @Setting
     private static final FloatValue towerSpeed = new FloatValue("Tower Speed", 1f, 0.1f, 1f, () -> tower.get() && towerMode.get().equalsIgnoreCase("vanilla"));
+
+    @Setting
+    private static final FloatValue grimResyncTowerSpeed = new FloatValue("Grim Resync Speed", 20f, 4f, 80f, () -> tower.get() && towerMode.get().equalsIgnoreCase("grim resync"));
 
     @Setting
     private static final ListValue tellyMode = new ListValue("Telly Mode", new String[]{"Normal", "Non Upwards"}, "Normal", Scaffold::canDisplayTellyMode);
@@ -272,6 +276,7 @@ public class Scaffold extends Module {
 
     @Override
     public void onDisable() {
+        GrimResyncEngine.clearConfig(GrimResyncEngine.Source.SCAFFOLD);
         waitingForAimHistory = false;
         pendingPlacements.clear();
         var player = mc.player;
@@ -367,7 +372,12 @@ public class Scaffold extends Module {
 
     @Override
     public void onTick(TickEvent event) {
-        if (mc.player == null || mc.level == null || !isFunctional()) return;
+        if (mc.player == null || mc.level == null || !isFunctional()) {
+            GrimResyncEngine.clearConfig(GrimResyncEngine.Source.SCAFFOLD);
+            return;
+        }
+        if (!towerMode.get().equalsIgnoreCase("grim resync"))
+            GrimResyncEngine.clearConfig(GrimResyncEngine.Source.SCAFFOLD);
 
         tellyJumpedThisTick = false;
         tellyNormalJumpedThisTick = false;
@@ -1157,6 +1167,7 @@ public class Scaffold extends Module {
         updateTellyJumpGroundInput(player);
 
         if (hotbarStackSize <= 0) {
+            GrimResyncEngine.clearConfig(GrimResyncEngine.Source.SCAFFOLD);
             if (wasTowering) {
                 switch (towerMode.get().toLowerCase(Locale.ROOT)) {
                     case "vanilla" -> {
@@ -1217,6 +1228,27 @@ public class Scaffold extends Module {
         if (isTellyJumpPriorityActive(player) && wasTowering) {
             jumpGround = 0.0;
             wasTowering = false;
+        }
+
+        if (towerMode.get().equalsIgnoreCase("grim resync")) {
+            boolean towerTiming = towerWhen.get().equalsIgnoreCase("always")
+                    || towerWhen.get().equalsIgnoreCase("standing") && !MovementUtil.isMoving()
+                    || towerWhen.get().equalsIgnoreCase("moving") && MovementUtil.isMoving();
+            if (tower.get() && towerTiming && isTowerJumpInputActive(player) && hasAroundBlock()) {
+                GrimResyncEngine.updateConfig(
+                        GrimResyncEngine.Source.SCAFFOLD,
+                        grimResyncTowerSpeed.get(),
+                        true,
+                        false,
+                        true,
+                        () -> {
+                            Scaffold module = ModuleManager.getModule(Scaffold.class);
+                            if (module != null) module.setState(false);
+                        }
+                );
+            } else {
+                GrimResyncEngine.clearConfig(GrimResyncEngine.Source.SCAFFOLD);
+            }
         }
 
         if (tower.get()

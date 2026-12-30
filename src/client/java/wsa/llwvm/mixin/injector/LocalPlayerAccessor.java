@@ -11,6 +11,12 @@ public interface LocalPlayerAccessor {
     @Accessor("lastSentInput")
     void krs$setLastSentInput(Input input);
 
+    @Accessor("yRotLast")
+    float krs$getYRotLast();
+
+    @Accessor("xRotLast")
+    float krs$getXRotLast();
+
     @Invoker("isSprintingPossible")
     boolean krs$invokeIsSprintingPossible(boolean isFlying);
 

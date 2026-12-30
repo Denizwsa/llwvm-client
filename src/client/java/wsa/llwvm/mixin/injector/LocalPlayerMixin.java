@@ -8,6 +8,7 @@ import wsa.llwvm.hacks.features.render.Camera;
 import wsa.llwvm.hacks.features.render.NoRender;
 import wsa.llwvm.hacks.features.exploit.Portal;
 import wsa.llwvm.hacks.features.movement.*;
+import wsa.llwvm.hacks.features.movement.GrimResyncEngine;
 import wsa.llwvm.hacks.features.player.Phase;
 import wsa.llwvm.hacks.features.player.Freecam;
 import wsa.llwvm.utils.move.InputUtil;
@@ -187,6 +188,12 @@ public abstract class LocalPlayerMixin extends Player {
             Navigator.applyInput(this.input);
             Freecam.applyKeptInput(this.input);
         }
+        GrimResyncEngine.applyInputOverride((LocalPlayer) (Object) this);
+    }
+
+    @Inject(method = "aiStep", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/ClientInput;tick()V", shift = At.Shift.AFTER))
+    private void grimResyncInputAfterTick(CallbackInfo ci) {
+        GrimResyncEngine.applyInputOverride((LocalPlayer) (Object) this);
     }
 
     @ModifyReturnValue(method = "isShiftKeyDown()Z", at = @At("RETURN"))
@@ -314,6 +321,7 @@ public abstract class LocalPlayerMixin extends Player {
         float vanillaYaw = event.yaw;
         float vanillaPitch = event.pitch;
 
+        GrimResyncEngine.onMotionEvent(event);
         if (Client.eventManager != null) Client.eventManager.call(event);
         if (event.isCancelled()) return;
         boolean eventRotationChanged = event.yaw != vanillaYaw || event.pitch != vanillaPitch;
@@ -355,6 +363,7 @@ public abstract class LocalPlayerMixin extends Player {
 
             event.isMoving = initialPositionChanged || initialRotationChanged;
 
+            GrimResyncEngine.onMotionEvent(event);
             if (Client.eventManager != null) Client.eventManager.call(event);
             if (event.isCancelled()) return;
             boolean eventRotationChanged = event.yaw != vanillaYaw || event.pitch != vanillaPitch;

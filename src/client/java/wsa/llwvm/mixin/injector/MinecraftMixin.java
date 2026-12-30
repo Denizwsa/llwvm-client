@@ -13,6 +13,7 @@ import wsa.llwvm.events.features.TickEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.events.features.WorldLeaveEvent;
 import wsa.llwvm.hacks.ModuleManager;
+import wsa.llwvm.hacks.features.movement.GrimResyncEngine;
 import wsa.llwvm.hacks.features.render.LegacyRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -273,16 +274,25 @@ public abstract class MinecraftMixin implements IMinecraft {
         krs$syncAllowCursorChanges();
         GuiInputBlocker.syncScreenMovementKeys();
 
-        if (!TimerUtil.selfTick || Client.eventManager == null || !Client.eventManager.hasListeners(TickEvent.class)
-                || NoLoadingDelay.isHiddenLoading())
+        if (!TimerUtil.selfTick || NoLoadingDelay.isHiddenLoading())
             return;
 
-        TickEvent event = new TickEvent();
-        Client.eventManager.call(event);
-        if (event.isCancelled()) {
-            TimerUtil.endClientTick();
-            ci.cancel();
+        if (Client.eventManager != null && Client.eventManager.hasListeners(TickEvent.class)) {
+            TickEvent event = new TickEvent();
+            Client.eventManager.call(event);
+            if (event.isCancelled()) {
+                TimerUtil.endClientTick();
+                ci.cancel();
+                return;
+            }
         }
+
+        GrimResyncEngine.onTickBegin();
+    }
+
+    @Inject(method = "tick", at = @At("TAIL"))
+    private void grimResyncTickEnd(CallbackInfo ci) {
+        GrimResyncEngine.onTickEnd();
     }
 
     @Unique

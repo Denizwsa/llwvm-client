@@ -62,6 +62,9 @@ public class SpeedModeManager {
             case "grim":
                 currentMode = new GrimSpeed();
                 break;
+            case "grim resync":
+                currentMode = new GrimResyncSpeed();
+                break;
             case "burst":
                 currentMode = new BurstSpeed();
                 break;
@@ -97,7 +100,13 @@ public class SpeedModeManager {
             mode = currentMode;
         }
 
-        if (!ModuleManager.getModuleState(FlyModule.class) && mode != null)
+        if (ModuleManager.getModuleState(FlyModule.class)) {
+            wsa.llwvm.hacks.features.movement.GrimResyncEngine.clearConfig(
+                    wsa.llwvm.hacks.features.movement.GrimResyncEngine.Source.SPEED);
+            return;
+        }
+
+        if (mode != null)
             mode.onTick(event);
     }
 

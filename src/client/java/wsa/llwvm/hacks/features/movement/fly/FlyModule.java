@@ -23,7 +23,7 @@ public class FlyModule extends Module {
     @Setting
     private static final ListValue flyMode = new ListValue(
             "Fly Mode",
-            new String[]{"Vanilla", "Creative", "Airwalk", "Jetpack", "Float", "NCP Boost", "Watchdog Legacy", "Negative Packet", "2b2tJP Control Fast", "Modern MMC", "Vulcan Glide", "Verus Jetpack", "Matrix", "Grim 1.9-1.18.1", "Librecraft", "Spartan"},
+            new String[]{"Vanilla", "Creative", "Airwalk", "Jetpack", "Float", "NCP Boost", "Watchdog Legacy", "Negative Packet", "2b2tJP Control Fast", "Modern MMC", "Vulcan Glide", "Verus Jetpack", "Matrix", "Grim 1.9-1.18.1", "Grim Resync", "Librecraft", "Spartan"},
             "Vanilla"
     );
 
@@ -92,6 +92,16 @@ public class FlyModule extends Module {
     @Setting
     public static final BooleanValue grimSlowFall = new BooleanValue("Grim Slow Fall", false, () -> flyMode.get().equalsIgnoreCase("grim 1.9-1.18.1"));
 
+    // Grim Resync
+    @Setting
+    public static final FloatValue grimResyncSpeed = new FloatValue("Grim Resync Speed", 20f, 4f, 80f, () -> flyMode.get().equalsIgnoreCase("grim resync"));
+
+    @Setting
+    public static final BooleanValue grimResyncHover = new BooleanValue("Grim Resync Hover", true, () -> flyMode.get().equalsIgnoreCase("grim resync"));
+
+    @Setting
+    public static final BooleanValue grimResyncAutoJump = new BooleanValue("Grim Resync Auto Jump", true, () -> flyMode.get().equalsIgnoreCase("grim resync"));
+
     // Verus Jetpack
     @Setting
     public static final BooleanValue verusJetpackJumpKeyOnly = new BooleanValue("Verus Jump Key Only", false, () -> flyMode.get().equalsIgnoreCase("verus jetpack"));
@@ -107,7 +117,9 @@ public class FlyModule extends Module {
     public static final BooleanValue ncpDamageBoost = new BooleanValue("NCP Damage Boost", true, () -> flyMode.get().equalsIgnoreCase("ncp boost"));
 
     public static void onEnableFunctions() {
-        if (flyModeManager.currentMode instanceof MatrixFly matrixFly) {
+        if (flyModeManager.currentMode instanceof GrimResyncFly grimResyncFly) {
+            grimResyncFly.activate();
+        } else if (flyModeManager.currentMode instanceof MatrixFly matrixFly) {
             matrixFly.reset();
         } else if (flyModeManager.currentMode instanceof Grim19To1181Fly grim19To1181Fly) {
             grim19To1181Fly.reset();
@@ -121,6 +133,8 @@ public class FlyModule extends Module {
     }
 
     public static void onDisableFunctions() {
+        wsa.llwvm.hacks.features.movement.GrimResyncEngine.clearConfig(
+                wsa.llwvm.hacks.features.movement.GrimResyncEngine.Source.FLY);
         if (flyModeManager.currentMode instanceof VanillaFly) {
             if (mc.player != null) {
                 MovementUtil.stopMoving();
@@ -182,6 +196,8 @@ public class FlyModule extends Module {
 
     @Override
     public void onEnable() {
+        wsa.llwvm.hacks.features.movement.GrimResyncEngine.clearConfig(
+                wsa.llwvm.hacks.features.movement.GrimResyncEngine.Source.SPEED);
         flyModeManager.syncMode();
         onEnableFunctions();
     }

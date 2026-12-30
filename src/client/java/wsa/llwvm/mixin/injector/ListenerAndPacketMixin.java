@@ -4,6 +4,7 @@ import wsa.llwvm.Client;
 import wsa.llwvm.events.EventManager;
 import wsa.llwvm.events.features.ReceivedPacketEvent;
 import wsa.llwvm.hacks.features.dev.DevFeatures;
+import wsa.llwvm.hacks.features.movement.GrimResyncEngine;
 import com.mojang.logging.LogUtils;
 import net.minecraft.network.ClientboundPacketListener;
 import net.minecraft.network.PacketListener;
@@ -42,18 +43,28 @@ public abstract class ListenerAndPacketMixin {
             return;
 
         EventManager eventManager = Client.eventManager;
-        if (eventManager == null || !eventManager.hasListeners(ReceivedPacketEvent.class))
-            return;
+        boolean hasListeners = eventManager != null && eventManager.hasListeners(ReceivedPacketEvent.class);
 
         if (packet instanceof ClientboundBundlePacket bundlePacket) {
+            if (!hasListeners && !GrimResyncEngine.canCaptureInbound())
+                return;
+
             ci.cancel();
             int[] remainingPacketBudget = {KRS_MAX_BUNDLE_PACKETS};
             for (Packet<?> subPacket : bundlePacket.subPackets()) {
-                if (!handlePacket(subPacket, listener, eventManager, 1, remainingPacketBudget))
+                if (!handlePacket(subPacket, listener, eventManager, 1, remainingPacketBudget, hasListeners))
                     break;
             }
             return;
         }
+
+        if (GrimResyncEngine.captureInbound(packet)) {
+            ci.cancel();
+            return;
+        }
+
+        if (!hasListeners)
+            return;
 
         ReceivedPacketEvent event = new ReceivedPacketEvent(packet);
         eventManager.call(event);
@@ -76,8 +87,11 @@ public abstract class ListenerAndPacketMixin {
 
     @Unique
     private static boolean handlePacket(Packet<?> packet, PacketListener listener, EventManager eventManager,
-                                        int depth, int[] remainingPacketBudget) {
+                                        int depth, int[] remainingPacketBudget, boolean hasListeners) {
         if (packet == null)
+            return true;
+
+        if (GrimResyncEngine.captureInbound(packet))
             return true;
 
         if (remainingPacketBudget[0]-- <= 0) {
@@ -92,15 +106,20 @@ public abstract class ListenerAndPacketMixin {
             }
 
             for (Packet<?> subPacket : bundlePacket.subPackets()) {
-                if (!handlePacket(subPacket, listener, eventManager, depth + 1, remainingPacketBudget))
+                if (!handlePacket(subPacket, listener, eventManager, depth + 1, remainingPacketBudget, hasListeners))
                     return false;
             }
             return true;
         }
 
-        ReceivedPacketEvent event = new ReceivedPacketEvent(packet);
-        eventManager.call(event);
-        if (!event.isCancelled()) {
+        boolean cancelled = false;
+        if (hasListeners && eventManager != null) {
+            ReceivedPacketEvent event = new ReceivedPacketEvent(packet);
+            eventManager.call(event);
+            cancelled = event.isCancelled();
+        }
+
+        if (!cancelled) {
             invokePacketHandler(packet, listener);
             DevFeatures.afterPacketHandled(packet);
         }

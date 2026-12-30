@@ -9,6 +9,7 @@ import wsa.llwvm.hacks.features.combat.Reach;
 import wsa.llwvm.hacks.features.combat.TPSSync;
 import wsa.llwvm.hacks.features.dev.DevFeatures;
 import wsa.llwvm.hacks.features.exploit.Teleportation;
+import wsa.llwvm.hacks.features.movement.GrimResyncEngine;
 import wsa.llwvm.hacks.features.movement.MovementFix;
 import wsa.llwvm.hacks.features.world.AlwaysRiptide;
 import wsa.llwvm.hacks.features.movement.Sprint;
@@ -131,6 +132,12 @@ public abstract class PlayerMixin implements IMinecraft {
             if (event.isCancelled())
                 ci.cancel();
         }
+    }
+
+    @Inject(method = "travel", at = @At("HEAD"), cancellable = true)
+    private void grimResyncTravel(Vec3 input, CallbackInfo ci) {
+        if ((Object) this instanceof LocalPlayer player && GrimResyncEngine.onTravel(player))
+            ci.cancel();
     }
 
     @ModifyExpressionValue(method = "travel", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getLookAngle()Lnet/minecraft/world/phys/Vec3;"))

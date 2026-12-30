@@ -30,6 +30,9 @@ public class FlyModeManager {
             case "grim 1.9-1.18.1":
                 currentMode = new Grim19To1181Fly();
                 break;
+            case "grim resync":
+                currentMode = new GrimResyncFly();
+                break;
             case "creative":
                 currentMode = new CreativeFly();
                 break;
