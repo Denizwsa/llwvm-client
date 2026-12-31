@@ -2,6 +2,7 @@ package wsa.llwvm.hacks.features.movement.speed;
 
 import wsa.llwvm.events.features.*;
 import wsa.llwvm.hacks.ModuleManager;
+import wsa.llwvm.hacks.features.dev.GrimFly;
 import wsa.llwvm.hacks.features.movement.fly.FlyModule;
 import wsa.llwvm.hacks.features.movement.speed.features.*;
 import wsa.llwvm.utils.value.ListValue;
@@ -59,12 +60,6 @@ public class SpeedModeManager {
             case "miniblox":
                 currentMode = new MinibloxSpeed();
                 break;
-            case "grim":
-                currentMode = new GrimSpeed();
-                break;
-            case "grim resync":
-                currentMode = new GrimResyncSpeed();
-                break;
             case "burst":
                 currentMode = new BurstSpeed();
                 break;
@@ -79,15 +74,19 @@ public class SpeedModeManager {
             updateCurrentMode();
     }
 
+    private static boolean movementOverridden() {
+        return ModuleManager.getModuleState(FlyModule.class) || ModuleManager.getModuleState(GrimFly.class);
+    }
+
     public void onUpdate(UpdateEvent event) {
         SpeedEvent mode = currentMode;
-        if (!ModuleManager.getModuleState(FlyModule.class) && mode != null)
+        if (!movementOverridden() && mode != null)
             mode.onUpdate(event);
     }
 
     public void onMotion(MotionEvent event) {
         SpeedEvent mode = currentMode;
-        if (!ModuleManager.getModuleState(FlyModule.class) && mode != null)
+        if (!movementOverridden() && mode != null)
             mode.onMotion(event);
     }
 
@@ -100,11 +99,8 @@ public class SpeedModeManager {
             mode = currentMode;
         }
 
-        if (ModuleManager.getModuleState(FlyModule.class)) {
-            wsa.llwvm.hacks.features.movement.GrimResyncEngine.clearConfig(
-                    wsa.llwvm.hacks.features.movement.GrimResyncEngine.Source.SPEED);
+        if (movementOverridden())
             return;
-        }
 
         if (mode != null)
             mode.onTick(event);
@@ -112,19 +108,19 @@ public class SpeedModeManager {
 
     public void onSendPacket(SendPacketEvent event) {
         SpeedEvent mode = currentMode;
-        if (!ModuleManager.getModuleState(FlyModule.class) && mode != null)
+        if (!movementOverridden() && mode != null)
             mode.onSendPacket(event);
     }
 
     public void onMove(MoveEvent event) {
         SpeedEvent mode = currentMode;
-        if (!ModuleManager.getModuleState(FlyModule.class) && mode != null)
+        if (!movementOverridden() && mode != null)
             mode.onMove(event);
     }
 
     public void onReceivedPacket(ReceivedPacketEvent event) {
         SpeedEvent mode = currentMode;
-        if (!ModuleManager.getModuleState(FlyModule.class) && mode != null)
+        if (!movementOverridden() && mode != null)
             mode.onReceivedPacket(event);
     }
 }

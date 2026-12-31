@@ -12,6 +12,7 @@ import wsa.llwvm.utils.entity.FakePlayerEntity;
 import wsa.llwvm.utils.math.MSTimer;
 import wsa.llwvm.utils.packet.PacketUtil;
 import wsa.llwvm.utils.packet.ServerPositionTracker;
+import wsa.llwvm.utils.render.BacktrackEsp;
 import wsa.llwvm.utils.render.PathLines;
 import wsa.llwvm.utils.render.RenderUtil;
 import wsa.llwvm.utils.value.BooleanValue;
@@ -40,10 +41,15 @@ public class Backtrack extends Module {
     private static final long COMBAT_WINDOW_MILLIS = 1_000L;
     private static final double REACH_MARGIN = 0.3D;
     private static final double MAX_DRIFT = 4.0D;
+    private static final double ESP_ECHO_MIN_DISTANCE_SQUARED = 0.08D * 0.08D;
+    private static final int MAX_ESP_ECHOES = 8;
     private static final float READY_ATTACK_STRENGTH = 0.9F;
 
     @Setting
     private final IntValue trackDelay = new IntValue("Track Delay", 200, 0, 2000, "ms");
+
+    @Setting
+    private final BooleanValue esp = new BooleanValue("Backtrack ESP", true);
 
     @Setting
     private final BooleanValue lines = new BooleanValue("Lines", false);
@@ -54,6 +60,7 @@ public class Backtrack extends Module {
     private final VecDeltaCodec simulatedPositionCodec = new VecDeltaCodec();
     private final MSTimer timer = new MSTimer();
     private final ArrayList<Vec3> lineScratch = new ArrayList<>(1);
+    private final ArrayList<Vec3> espTrailScratch = new ArrayList<>(MAX_ESP_ECHOES);
 
     private Entity lastAttackedEntity = null;
     private int lastAttackedEntityId = -1;
@@ -86,20 +93,35 @@ public class Backtrack extends Module {
     public void onDisable() {
         releasePackets();
         clearTracking();
+        BacktrackEsp.hide(this);
         PathLines.hide(this, TARGET_LINE);
         PathLines.hide(this, SELF_LINE);
     }
 
     @Override
     public void onRender3D(Render3DEvent event) {
-        if (mc.player == null || mc.level == null || !lines.get()) {
+        Entity target = lastAttackedEntity;
+        Vec3 serverTarget = needFreeze && target != null ? getTrackedPosition(target) : null;
+        if (mc.player == null || mc.level == null) {
+            BacktrackEsp.hide(this);
             PathLines.hide(this, TARGET_LINE);
             PathLines.hide(this, SELF_LINE);
             return;
         }
 
-        Entity target = lastAttackedEntity;
-        Vec3 serverTarget = needFreeze && target != null ? getTrackedPosition(target) : null;
+        if (esp.get() && serverTarget != null) {
+            collectEspTrail(target, serverTarget);
+            BacktrackEsp.show(this, makeBoundingBox(target, serverTarget), espTrailScratch);
+        } else {
+            BacktrackEsp.hide(this);
+        }
+
+        if (!lines.get()) {
+            PathLines.hide(this, TARGET_LINE);
+            PathLines.hide(this, SELF_LINE);
+            return;
+        }
+
         if (serverTarget != null && serverTarget.distanceToSqr(target.position()) > MIN_LINE_DISTANCE_SQUARED)
             showLine(TARGET_LINE, RenderUtil.INSTANCE.getLerpedPos(target, event.partialTicks), serverTarget);
         else
@@ -110,6 +132,42 @@ public class Backtrack extends Module {
             showLine(SELF_LINE, RenderUtil.INSTANCE.getLerpedPos(mc.player, event.partialTicks), serverSelf);
         else
             PathLines.hide(this, SELF_LINE);
+    }
+
+    private void collectEspTrail(Entity target, Vec3 latestPosition) {
+        espTrailScratch.clear();
+        synchronized (storageLock) {
+            Iterator<EntityPacketLoc> iterator = storageEntityMove.descendingIterator();
+            boolean skippedLatest = false;
+            while (iterator.hasNext() && espTrailScratch.size() < MAX_ESP_ECHOES) {
+                EntityPacketLoc loc = iterator.next();
+                if (loc.entity != target)
+                    continue;
+                if (!skippedLatest) {
+                    skippedLatest = true;
+                    continue;
+                }
+                Vec3 position = loc.position;
+                if (position == null || isTrailDuplicate(position, latestPosition))
+                    continue;
+                espTrailScratch.add(position);
+            }
+        }
+        for (int i = 0, j = espTrailScratch.size() - 1; i < j; i++, j--) {
+            Vec3 swap = espTrailScratch.get(i);
+            espTrailScratch.set(i, espTrailScratch.get(j));
+            espTrailScratch.set(j, swap);
+        }
+    }
+
+    private boolean isTrailDuplicate(Vec3 position, Vec3 latestPosition) {
+        if (latestPosition != null && latestPosition.distanceToSqr(position) <= ESP_ECHO_MIN_DISTANCE_SQUARED)
+            return true;
+        for (int i = 0; i < espTrailScratch.size(); i++) {
+            if (espTrailScratch.get(i).distanceToSqr(position) <= ESP_ECHO_MIN_DISTANCE_SQUARED)
+                return true;
+        }
+        return false;
     }
 
     private void showLine(Object key, Vec3 from, Vec3 to) {
@@ -125,6 +183,7 @@ public class Backtrack extends Module {
             storagePackets.clear();
             storageEntityMove.clear();
         }
+        BacktrackEsp.hide(this);
         clearTracking();
     }
 
@@ -284,6 +343,8 @@ public class Backtrack extends Module {
     }
 
     private boolean shouldStartFreeze(Entity entity, double beforeRange, double afterRange) {
+        if (trackDelay.get() <= 0)
+            return false;
         double reach = mc.player.entityInteractionRange();
         if (System.currentTimeMillis() - lastAttackMillis > COMBAT_WINDOW_MILLIS)
             return false;
@@ -334,6 +395,7 @@ public class Backtrack extends Module {
 
         while (!pendingPackets.isEmpty())
             PacketUtil.handlePacket(pendingPackets.removeFirst());
+        attackedWhileFrozen = false;
     }
 
     private void clearTracking() {
@@ -345,6 +407,8 @@ public class Backtrack extends Module {
         simulatedDeltaMovement = Vec3.ZERO;
         simulatedYaw = 0.0F;
         simulatedPitch = 0.0F;
+        attackedWhileFrozen = false;
+        lastAttackMillis = 0L;
         needFreeze = false;
     }
 
@@ -353,9 +417,11 @@ public class Backtrack extends Module {
             releasePackets();
         }
 
+        boolean targetChanged = lastAttackedEntity != target;
         lastAttackedEntity = target;
         lastAttackedEntityId = target.getId();
-        initializeSimulation(target);
+        if (targetChanged || simulatedPosition == null)
+            initializeSimulation(target);
     }
 
     private void resetTarget() {

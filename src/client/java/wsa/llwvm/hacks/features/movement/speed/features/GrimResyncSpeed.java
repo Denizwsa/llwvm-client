@@ -2,10 +2,11 @@ package wsa.llwvm.hacks.features.movement.speed.features;
 
 import wsa.llwvm.events.features.*;
 import wsa.llwvm.hacks.ModuleManager;
+import wsa.llwvm.hacks.features.dev.GrimFly;
+import wsa.llwvm.hacks.features.dev.GrimSpeedModule;
 import wsa.llwvm.hacks.features.movement.GrimResyncEngine;
 import wsa.llwvm.hacks.features.movement.fly.FlyModule;
 import wsa.llwvm.hacks.features.movement.speed.SpeedEvent;
-import wsa.llwvm.hacks.features.movement.speed.SpeedModule;
 
 public class GrimResyncSpeed implements SpeedEvent {
     @Override
@@ -19,18 +20,18 @@ public class GrimResyncSpeed implements SpeedEvent {
     }
 
     private static void pushConfig() {
-        if (ModuleManager.getModuleState(FlyModule.class)) {
+        if (ModuleManager.getModuleState(FlyModule.class) || ModuleManager.getModuleState(GrimFly.class)) {
             GrimResyncEngine.clearConfig(GrimResyncEngine.Source.SPEED);
             return;
         }
         GrimResyncEngine.updateConfig(
                 GrimResyncEngine.Source.SPEED,
-                SpeedModule.grimResyncSpeed.get(),
-                SpeedModule.grimResyncHover.get(),
-                SpeedModule.grimResyncAutoJump.get(),
+                GrimSpeedModule.grimResyncSpeed.get(),
+                GrimSpeedModule.grimResyncHover.get(),
+                GrimSpeedModule.grimResyncAutoJump.get(),
                 false,
                 () -> {
-                    SpeedModule module = ModuleManager.getModule(SpeedModule.class);
+                    GrimSpeedModule module = ModuleManager.getModule(GrimSpeedModule.class);
                     if (module != null) module.setState(false);
                 }
         );

@@ -1,7 +1,7 @@
 package wsa.llwvm.hacks.features.movement.fly.features;
 
 import wsa.llwvm.events.features.*;
-import wsa.llwvm.hacks.features.movement.fly.FlyModule;
+import wsa.llwvm.hacks.features.dev.GrimFly;
 import wsa.llwvm.hacks.features.movement.fly.FlyEvent;
 import wsa.llwvm.utils.math.TimerUtil;
 import wsa.llwvm.utils.move.MovementUtil;
@@ -34,7 +34,7 @@ public class Grim19To1181Fly implements FlyEvent {
         var player = mc.player;
         if (player == null) return;
 
-        TimerUtil.timerSpeed = FlyModule.grimTimerSpeed.get();
+        TimerUtil.timerSpeed = GrimFly.grimTimerSpeed.get();
 
         if (!waitingVelocity && player.fallDistance > 0.0F) {
             PacketUtil.sendPacketAsSilent(new ServerboundMovePlayerPacket.StatusOnly(true, player.horizontalCollision));
@@ -46,8 +46,8 @@ public class Grim19To1181Fly implements FlyEvent {
             player.setDeltaMovement(0.0, 0.0, 0.0);
 
         if (boost) {
-            MovementUtil.setSpeed(FlyModule.grimSpeed.get());
-            MovementUtil.setVelocityY(FlyModule.grimSlowFall.get() ? -0.00011 : -0.0002);
+            MovementUtil.setSpeed(GrimFly.grimSpeed.get());
+            MovementUtil.setVelocityY(GrimFly.grimSlowFall.get() ? -0.00011 : -0.0002);
             boost = false;
         }
     }

@@ -9,9 +9,9 @@ import wsa.llwvm.events.features.SendPacketEvent;
 import wsa.llwvm.events.features.TickEvent;
 import wsa.llwvm.events.features.UpdateEvent;
 import wsa.llwvm.hacks.ModuleManager;
+import wsa.llwvm.hacks.features.dev.GrimFly;
 import wsa.llwvm.hacks.features.movement.GrimResyncEngine;
 import wsa.llwvm.hacks.features.movement.fly.FlyEvent;
-import wsa.llwvm.hacks.features.movement.fly.FlyModule;
 
 public class GrimResyncFly implements FlyEvent {
     @Override
@@ -27,12 +27,12 @@ public class GrimResyncFly implements FlyEvent {
     private static void pushConfig() {
         GrimResyncEngine.updateConfig(
                 GrimResyncEngine.Source.FLY,
-                FlyModule.grimResyncSpeed.get(),
-                FlyModule.grimResyncHover.get(),
-                FlyModule.grimResyncAutoJump.get(),
+                GrimFly.grimResyncSpeed.get(),
+                GrimFly.grimResyncHover.get(),
+                GrimFly.grimResyncAutoJump.get(),
                 false,
                 () -> {
-                    FlyModule module = ModuleManager.getModule(FlyModule.class);
+                    GrimFly module = ModuleManager.getModule(GrimFly.class);
                     if (module != null) module.setState(false);
                 }
         );

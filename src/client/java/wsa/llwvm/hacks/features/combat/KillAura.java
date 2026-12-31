@@ -15,6 +15,7 @@ import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import wsa.llwvm.events.features.MotionEvent;
 import wsa.llwvm.events.features.MoveEvent;
 import wsa.llwvm.events.features.TickEvent;
@@ -72,6 +73,7 @@ import java.util.*;
 
 public class KillAura extends Module {
     private static final int RANDOM_TP_ATTEMPTS = 32;
+    private static final int HIT_SELECT_WINDOW = 12;
     private static final int[] RANDOM_TP_VERTICAL_OFFSETS = {0, 1, -1, 2, -2};
     private static final double RANDOM_TP_COLLISION_MARGIN = 0.05D;
     private static final double WURST_TP_MAX_SEGMENT = 8.0D;
@@ -136,6 +138,13 @@ public class KillAura extends Module {
             "APS Mode",
             new String[]{"Cooldown", "Randomized CPS", "Hurt Math", "No Delay"},
             "Cooldown"
+    );
+
+    @Setting
+    private final ListValue hitSelect = new ListValue(
+            "Hit Select",
+            new String[]{"None", "Normal", "Blatant"},
+            "None"
     );
 
     @Setting
@@ -945,6 +954,15 @@ public class KillAura extends Module {
             shieldBreakOnly = true;
         }
 
+        String hitSelectMode = hitSelect.get().toLowerCase(Locale.ROOT);
+        boolean hitSelectEnabled = !hitSelectMode.equals("none");
+        if (hitSelectEnabled) {
+            if (hitSelectMode.equals("blatant") && hasHitSelectDueTarget(multiMode))
+                attackReady = true;
+            if (!hasNonImmuneHitSelectTarget(multiMode))
+                attackReady = false;
+        }
+
         if (autoBlock && canAutoBlock && (!attackReady || !canHitAtRotation)
                 && (!legacyAutoBlock || !attackReady && (fullLegacyAutoBlock || hasLegacyBlockWindow(closestEntity)))) {
             startAutoBlock(currentAutoBlockMode, yaw, pitch, closestEntity, false);
@@ -989,6 +1007,14 @@ public class KillAura extends Module {
                 else if (shieldBreaker.get())
                     attackTargets.sort(Comparator.comparing(this::canBreakShield));
 
+                if (hitSelectEnabled) {
+                    attackTargets.removeIf(this::isHitSelectImmune);
+                    if (attackTargets.isEmpty()) {
+                        playVisualSwing(closestEntity);
+                        return;
+                    }
+                }
+
                 if (startSpreadTeleportSequence(
                         attackTargets,
                         baseAttackReachSquared,
@@ -1012,6 +1038,50 @@ public class KillAura extends Module {
         } else {
             playVisualSwing(closestEntity);
         }
+    }
+
+    private boolean hasNonImmuneHitSelectTarget(boolean multiMode) {
+        if (multiMode && !multiTargets.isEmpty()) {
+            for (Entity target : multiTargets) {
+                if (!isHitSelectImmune(target))
+                    return true;
+            }
+            return false;
+        }
+        return closestEntity == null || !isHitSelectImmune(closestEntity);
+    }
+
+    private boolean hasHitSelectDueTarget(boolean multiMode) {
+        if (multiMode && !multiTargets.isEmpty()) {
+            for (Entity target : multiTargets) {
+                if (isHitSelectDue(target))
+                    return true;
+            }
+            return false;
+        }
+        return isHitSelectDue(closestEntity);
+    }
+
+    private boolean isHitSelectDue(Entity target) {
+        return target instanceof LivingEntity living
+                && living.getInvulnerableTime() > 0
+                && !isHitSelectImmune(target);
+    }
+
+    private boolean isHitSelectImmune(Entity target) {
+        if (!(target instanceof LivingEntity living) || mc.player == null)
+            return false;
+        if (mc.player.distanceTo(target) > 5.0F)
+            return false;
+        return living.getInvulnerableTime() - hitSelectPingTicks() > HIT_SELECT_WINDOW;
+    }
+
+    private int hitSelectPingTicks() {
+        if (mc.player == null || mc.getConnection() == null)
+            return 0;
+        PlayerInfo info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
+        int ping = info != null ? Math.max(0, info.getLatency()) : 0;
+        return Math.min((ping + 49) / 50, 9);
     }
 
     private void playVisualSwing(Entity target) {
@@ -2165,7 +2235,7 @@ public class KillAura extends Module {
 
         sequence.pathTarget = goStep.target();
         if (tpLines.get())
-            PathLines.show(this, goStep.target(), from, path, RenderColors.KILL_AURA_TELEPORT);
+            PathLines.showGlow(this, goStep.target(), from, path, RenderColors.KILL_AURA_TELEPORT);
         sequence.totalMovePackets += path.size() - plannedCount;
         for (int i = 0; i < path.size(); i++)
             sequence.steps.add(sequence.nextStep + i, new TeleportMoveStep(path.get(i)));
@@ -2198,7 +2268,7 @@ public class KillAura extends Module {
             sequence.returnPathIndex = 0;
 
             if (tpLines.get())
-                PathLines.show(this, sequence.pathTarget != null ? sequence.pathTarget : this, sequence.lastSentPosition, path, RenderColors.KILL_AURA_TELEPORT);
+                PathLines.showGlow(this, sequence.pathTarget != null ? sequence.pathTarget : this, sequence.lastSentPosition, path, RenderColors.KILL_AURA_TELEPORT);
         }
 
         ArrayList<Vec3> path = sequence.returnPath;
@@ -2743,7 +2813,7 @@ public class KillAura extends Module {
 
             if (resolvedPath != null) {
                 if (tpLines.get())
-                    PathLines.show(this, target, mc.player.position(), resolvedPath.positions(), RenderColors.KILL_AURA_TELEPORT);
+                    PathLines.showGlow(this, target, mc.player.position(), resolvedPath.positions(), RenderColors.KILL_AURA_TELEPORT);
                 for (Vec3 path : resolvedPath.positions()) {
                     PacketUtil.sendPacket(new ServerboundMovePlayerPacket.Pos(path.x, path.y, path.z, tpOnGroundPacket.get(), mc.player.horizontalCollision));
                 }
@@ -2761,7 +2831,7 @@ public class KillAura extends Module {
                     : resolvedPath.positions().getLast();
             ArrayList<Vec3> returnPath = resolveReturnPath(lastSent, mc.player.position());
             if (tpLines.get())
-                PathLines.show(this, target, lastSent, returnPath, RenderColors.KILL_AURA_TELEPORT);
+                PathLines.showGlow(this, target, lastSent, returnPath, RenderColors.KILL_AURA_TELEPORT);
             for (Vec3 path : returnPath) {
                 PacketUtil.sendPacket(new ServerboundMovePlayerPacket.Pos(
                         path.x,

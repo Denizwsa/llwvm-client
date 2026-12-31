@@ -67,7 +67,7 @@ public class ModuleManager implements EventListener {
         clearModuleRegistry();
 
         modules.addAll(List.of(
-                new SpeedModule(), new FlyModule(), new ElytraFly(), new EntityControl(), new Performance(), new Sodium(), new EntityCulling(), new KillAura(), new Backtrack(),
+                new SpeedModule(), new FlyModule(), new ElytraFly(), new EntityControl(), new Performance(), new EntityCulling(), new KillAura(), new Backtrack(),
                 new SpinBot(), new AntiBot(), new Criticals(), new Teams(), new Velocity(), new Phase(), new ServerCrasher(), new Spammer(),
                 new InventoryMove(), new wsa.llwvm.hacks.features.movement.TargetStrafeModule(), new Jesus(), new NoSlow(), new LongJump(), new ChestStealer(), new FastLadder(), new InvManager(), new NoFall(),
                 new Sprint(), new DiscordRPC(), new ThunderDetector(), new KillEffect(), new Trails(), new NoRender(), new Camera(), new Breaker(), new CivBreak(),
@@ -86,7 +86,7 @@ public class ModuleManager implements EventListener {
 
         devModules.addAll(List.of(
                 new SigmaBitcoinMiner(), new TargetUUIDDebugger(), new NoMoreAutism(), new ChatExceptionChecker(),
-                new BlueMapPlayerTracker(), new MovementDebugger(), new MMCFly(), new TrySex(),
+                new BlueMapPlayerTracker(), new MovementDebugger(), new MMCFly(), new GrimFly(), new GrimSpeedModule(), new TrySex(),
                 new VeinMiner(), new TunnelMiner(), new GhostHand(),
                 new LengBreaker(), new Harvester(), new AutoMine(), new AutoToolSaver(), new CityBreaker(), new BreakESP(),
                 new AutoWeapon(), new AutoGapple(), new AutoShield(), new TriggerBot(), new AimAssist(),

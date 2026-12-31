@@ -30,6 +30,13 @@ public final class PathLines implements EventListener {
     private static final float EDGE_ALPHA = 0.95f;
     private static final float GLOW_WIDTH = 4.5f;
     private static final float EDGE_WIDTH = 1.35f;
+    private static final float ENHANCED_OUTER_WIDTH = 12.5f;
+    private static final float ENHANCED_MID_WIDTH = 6.0f;
+    private static final float ENHANCED_CORE_WIDTH = 2.15f;
+    private static final float ENHANCED_INNER_WIDTH = 0.8f;
+    private static final int ENHANCED_PULSES = 3;
+    private static final float ENHANCED_PULSE_SPEED = 240f;
+    private static final float ENHANCED_MIN_PULSE_LENGTH = 14f;
 
     private final Minecraft mc = Minecraft.getInstance();
     private final Line[] lines = new Line[MAX_LINES];
@@ -47,19 +54,23 @@ public final class PathLines implements EventListener {
     }
 
     public static void show(Object owner, Vec3 from, List<Vec3> path) {
-        INSTANCE.put(owner, owner, from, path, RenderColors.DEFAULT);
+        INSTANCE.put(owner, owner, from, path, RenderColors.DEFAULT, false);
     }
 
     public static void show(Object owner, Vec3 from, List<Vec3> path, Color color) {
-        INSTANCE.put(owner, owner, from, path, color);
+        INSTANCE.put(owner, owner, from, path, color, false);
     }
 
     public static void show(Object owner, Object key, Vec3 from, List<Vec3> path) {
-        INSTANCE.put(owner, key, from, path, RenderColors.DEFAULT);
+        INSTANCE.put(owner, key, from, path, RenderColors.DEFAULT, false);
     }
 
     public static void show(Object owner, Object key, Vec3 from, List<Vec3> path, Color color) {
-        INSTANCE.put(owner, key, from, path, color);
+        INSTANCE.put(owner, key, from, path, color, false);
+    }
+
+    public static void showGlow(Object owner, Object key, Vec3 from, List<Vec3> path, Color color) {
+        INSTANCE.put(owner, key, from, path, color, true);
     }
 
     public static void hide(Object owner, Object key) {
@@ -71,7 +82,7 @@ public final class PathLines implements EventListener {
         }
     }
 
-    private void put(Object owner, Object key, Vec3 from, List<Vec3> path, Color color) {
+    private void put(Object owner, Object key, Vec3 from, List<Vec3> path, Color color, boolean enhanced) {
         if (owner == null || key == null || path == null || path.isEmpty())
             return;
 
@@ -109,6 +120,7 @@ public final class PathLines implements EventListener {
         line.owner = owner;
         line.key = key;
         line.color = color != null ? color : RenderColors.DEFAULT;
+        line.enhanced = enhanced;
         line.holdUntilNanos = System.nanoTime() + HOLD_NANOS;
         if (fresh)
             line.alpha = 0f;
@@ -260,8 +272,15 @@ public final class PathLines implements EventListener {
         nvgLineJoin(handle, NVG_ROUND);
         nvgLineCap(handle, NVG_BUTT);
 
-        for (int i = 0; i < lineCount; i++)
-            drawLine(vg, handle, lines[i], lines[i].color.getAlpha() / 255f * lines[i].alpha);
+        long now = System.nanoTime();
+        for (int i = 0; i < lineCount; i++) {
+            Line line = lines[i];
+            float opacity = line.color.getAlpha() / 255f * line.alpha;
+            if (line.enhanced)
+                drawEnhancedLine(vg, handle, line, opacity, now);
+            else
+                drawLine(vg, handle, line, opacity);
+        }
 
         nvgRestore(handle);
     }
@@ -289,10 +308,126 @@ public final class PathLines implements EventListener {
         }
     }
 
+    private void drawEnhancedLine(NVGU vg, long handle, Line line, float opacity, long now) {
+        if (opacity <= 0f || line.commandCount <= 0)
+            return;
+
+        float[] commands = line.commands;
+        float seconds = (now % 60_000_000_000L) / 1_000_000_000f;
+        float pulse = 0.82f + 0.18f * (0.5f + 0.5f * (float) Math.sin(seconds * 6.2f));
+        Color color = line.color;
+
+        nvgBeginPath(handle);
+        for (int i = 0; i < line.commandCount; i++) {
+            int offset = i * 2;
+            if (line.moveCommands[i])
+                nvgMoveTo(handle, commands[offset], commands[offset + 1]);
+            else
+                nvgLineTo(handle, commands[offset], commands[offset + 1]);
+        }
+        nvgStrokeWidth(handle, ENHANCED_OUTER_WIDTH);
+        nvgStrokeColor(handle, alpha(vg, color, 0.065f * opacity * pulse));
+        nvgStroke(handle);
+        nvgStrokeWidth(handle, ENHANCED_MID_WIDTH);
+        nvgStrokeColor(handle, alpha(vg, color, 0.18f * opacity * pulse));
+        nvgStroke(handle);
+        nvgStrokeWidth(handle, ENHANCED_CORE_WIDTH);
+        nvgStrokeColor(handle, alpha(vg, color, 0.97f * opacity));
+        nvgStroke(handle);
+        nvgStrokeWidth(handle, ENHANCED_INNER_WIDTH);
+        nvgStrokeColor(handle, alpha(vg, mixWithWhite(color), 0.58f * opacity));
+        nvgStroke(handle);
+
+        float totalLength = 0f;
+        for (int i = 1; i < line.commandCount; i++) {
+            if (line.moveCommands[i] || line.moveCommands[i - 1])
+                continue;
+            int from = (i - 1) * 2;
+            int to = i * 2;
+            totalLength += (float) Math.hypot(commands[to] - commands[from], commands[to + 1] - commands[from + 1]);
+        }
+
+        if (totalLength >= ENHANCED_MIN_PULSE_LENGTH) {
+            for (int p = 0; p < ENHANCED_PULSES; p++) {
+                float distance = ((seconds * ENHANCED_PULSE_SPEED + p * totalLength / ENHANCED_PULSES) % totalLength + totalLength) % totalLength;
+                float walked = 0f;
+                for (int i = 1; i < line.commandCount; i++) {
+                    if (line.moveCommands[i] || line.moveCommands[i - 1])
+                        continue;
+                    int from = (i - 1) * 2;
+                    int to = i * 2;
+                    float dx = commands[to] - commands[from];
+                    float dy = commands[to + 1] - commands[from + 1];
+                    float segmentLength = (float) Math.hypot(dx, dy);
+                    if (segmentLength <= 0.001f)
+                        continue;
+                    if (distance <= walked + segmentLength) {
+                        float t = (distance - walked) / segmentLength;
+                        float x = commands[from] + dx * t;
+                        float y = commands[from + 1] + dy * t;
+                        drawPulseDot(vg, handle, color, x, y, opacity);
+                        break;
+                    }
+                    walked += segmentLength;
+                }
+            }
+        }
+
+        int last = (line.commandCount - 1) * 2;
+        float endX = commands[last];
+        float endY = commands[last + 1];
+        nvgBeginPath(handle);
+        nvgCircle(handle, endX, endY, 11f);
+        nvgFillColor(handle, alpha(vg, color, 0.10f * opacity * pulse));
+        nvgFill(handle);
+        nvgBeginPath(handle);
+        nvgCircle(handle, endX, endY, 4.4f + pulse * 0.7f);
+        nvgStrokeWidth(handle, 1.7f);
+        nvgStrokeColor(handle, alpha(vg, color, 0.78f * opacity));
+        nvgStroke(handle);
+        nvgBeginPath(handle);
+        nvgCircle(handle, endX, endY, 2.0f);
+        nvgFillColor(handle, alpha(vg, mixWithWhite(color), opacity));
+        nvgFill(handle);
+
+        nvgBeginPath(handle);
+        nvgCircle(handle, commands[0], commands[1], 1.9f);
+        nvgFillColor(handle, alpha(vg, color, 0.72f * opacity));
+        nvgFill(handle);
+    }
+
+    private void drawPulseDot(NVGU vg, long handle, Color color, float x, float y, float opacity) {
+        nvgBeginPath(handle);
+        nvgCircle(handle, x, y, 8.5f);
+        nvgFillColor(handle, alpha(vg, color, 0.11f * opacity));
+        nvgFill(handle);
+        nvgBeginPath(handle);
+        nvgCircle(handle, x, y, 3.5f);
+        nvgFillColor(handle, alpha(vg, color, 0.38f * opacity));
+        nvgFill(handle);
+        nvgBeginPath(handle);
+        nvgCircle(handle, x, y, 1.35f);
+        nvgFillColor(handle, alpha(vg, mixWithWhite(color), 0.95f * opacity));
+        nvgFill(handle);
+    }
+
+    private static org.lwjgl.nanovg.NVGColor alpha(NVGU vg, Color color, float alpha) {
+        return vg.createAndStoreColour(color).a(Math.clamp(alpha, 0f, 1f));
+    }
+
+    private static Color mixWithWhite(Color color) {
+        return new Color(
+                (int) (color.getRed() + (255 - color.getRed()) * 0.55f),
+                (int) (color.getGreen() + (255 - color.getGreen()) * 0.55f),
+                (int) (color.getBlue() + (255 - color.getBlue()) * 0.55f)
+        );
+    }
+
     private static final class Line {
         private Object owner;
         private Object key;
         private Color color = RenderColors.DEFAULT;
+        private boolean enhanced;
         private long holdUntilNanos;
         private float alpha;
         private int pointCount;

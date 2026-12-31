@@ -22,7 +22,7 @@ public class SpeedModule extends Module {
     @Setting
     private static final ListValue speedMode = new ListValue(
             "Speed Mode",
-            new String[]{"Vanilla", "Smooth Vanilla", "Hypixel NCP Hop", "Modern MMC", "5b5t", "Boost", "Flag Boost", "NCP", "Watchdog Legacy","Verus", "Vulcan", "Vulcan Old", "Miniblox", "Grim", "Grim Resync", "Burst"},
+            new String[]{"Vanilla", "Smooth Vanilla", "Hypixel NCP Hop", "Modern MMC", "5b5t", "Boost", "Flag Boost", "NCP", "Watchdog Legacy","Verus", "Vulcan", "Vulcan Old", "Miniblox", "Burst"},
             "Vanilla"
     );
 
@@ -31,15 +31,6 @@ public class SpeedModule extends Module {
 
     @Setting
     public static final FloatValue burstBps = new FloatValue("Target BPS", 10f, 5f, 15f, "bps", () -> speedMode.get().equalsIgnoreCase("burst"));
-
-    @Setting
-    public static final FloatValue grimResyncSpeed = new FloatValue("Grim Resync Speed", 20f, 4f, 80f, () -> speedMode.get().equalsIgnoreCase("grim resync"));
-
-    @Setting
-    public static final BooleanValue grimResyncHover = new BooleanValue("Grim Resync Hover", true, () -> speedMode.get().equalsIgnoreCase("grim resync"));
-
-    @Setting
-    public static final BooleanValue grimResyncAutoJump = new BooleanValue("Grim Resync Auto Jump", true, () -> speedMode.get().equalsIgnoreCase("grim resync"));
 
     public static boolean shouldDisableBobbing() {
         return disableBobbing.get() && ModuleManager.getModuleState(SpeedModule.class);
@@ -60,17 +51,13 @@ public class SpeedModule extends Module {
     public static final ListValue vulcan2Mode = new ListValue("Vulcan Old Mode", new String[]{"BHop", "LowHop", "Ground", "YPort"}, "BHop", () -> speedMode.get().equalsIgnoreCase("vulcan old"));
 
     public static void onEnableFunctions() {
-        if (speedModeManager.currentMode instanceof GrimResyncSpeed grimResyncSpeed)
-            grimResyncSpeed.activate();
-        else if (speedModeManager.currentMode instanceof VulcanOldSpeed)
+        if (speedModeManager.currentMode instanceof VulcanOldSpeed)
             VulcanOldSpeed.reset();
         else if (speedModeManager.currentMode instanceof WatchdogLegacySpeed)
             WatchdogLegacySpeed.enable();
     }
 
     public static void onDisableFunctions() {
-        wsa.llwvm.hacks.features.movement.GrimResyncEngine.clearConfig(
-                wsa.llwvm.hacks.features.movement.GrimResyncEngine.Source.SPEED);
         if (speedModeManager.currentMode instanceof VanillaSpeed) {
             if (mc.player != null)
                 MovementUtil.stopMoving();
