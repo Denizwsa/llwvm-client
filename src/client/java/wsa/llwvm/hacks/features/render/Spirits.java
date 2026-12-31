@@ -1,25 +1,23 @@
 package wsa.llwvm.hacks.features.render;
 
+import wsa.llwvm.Client;
 import wsa.llwvm.events.features.Render3DEvent;
+import wsa.llwvm.events.features.RenderHudEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.utils.input.Keys;
+import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderColors;
 import wsa.llwvm.utils.render.RenderUtil;
 import wsa.llwvm.utils.render.WorldFx;
-import wsa.llwvm.utils.render.shader.WorldShaderRenderer;
-import wsa.llwvm.utils.render.shader.WorldShaderRenderer.Blend;
 import wsa.llwvm.utils.value.BooleanValue;
 import wsa.llwvm.utils.value.ColorValue;
 import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.IntValue;
 import wsa.llwvm.utils.value.ListValue;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
 import java.awt.Color;
-import java.util.ArrayList;
-import java.util.List;
 
 /** Orbiting glowing spirit trails around the player. */
 public class Spirits extends Module {
@@ -49,11 +47,8 @@ public class Spirits extends Module {
     @Setting
     private final BooleanValue sparks = new BooleanValue("Sparks", true);
 
-    private static final Identifier BLOOM = WorldShaderRenderer.texture("particles/firefly_bloom.png");
-    private static final Identifier CORE = WorldShaderRenderer.texture("particles/firefly_core.png");
-    private static final Identifier GLOW = WorldShaderRenderer.texture("particles/glow.png");
-    private static final Identifier SPARKLE = WorldShaderRenderer.texture("particles/sparkle.png");
-    private static final Identifier RING = WorldShaderRenderer.texture("particles/circle.png");
+    private final WorldFx fx = new WorldFx();
+    private boolean projected;
 
     public Spirits() {
         super("Spirits", ModuleCategory.Render, Keys.KEY_UNKNOWN, false, true);
@@ -75,6 +70,8 @@ public class Spirits extends Module {
     }
 
     private void clear() {
+        fx.reset();
+        projected = false;
     }
 
     private Color baseColor(int index, double time) {
@@ -102,10 +99,12 @@ public class Spirits extends Module {
 
     @Override
     public void onRender3D(Render3DEvent event) {
+        fx.reset();
+        projected = false;
         if (mc.player == null || mc.level == null)
             return;
-        if (!WorldShaderRenderer.ready())
-            return;
+        float sw = NanoVGManager.getScaledScreenWidth();
+        float sh = NanoVGManager.getScaledScreenHeight();
         double seconds = System.nanoTime() * 1.0E-9D;
         double time = seconds * speed.get();
         double scale = size.get();
@@ -115,59 +114,53 @@ public class Spirits extends Module {
         int spiritCount = count.get();
         int trailSteps = Math.max(2, Math.round(trailLength.get() * 14f));
         boolean hurt = mc.player.hurtTime > 0;
-        List<Vec3> trail = new ArrayList<>(trailSteps + 1);
+
         for (int i = 0; i < spiritCount; i++) {
             double phase = time * 1.55D + i * Math.PI * 2.0D / spiritCount;
             Color color = baseColor(i, time);
             if (hurt)
                 color = WorldFx.mix(color, hitColor.get(), 0.65f);
             color = brighten(color, brightness.get());
-            int rgb = color.getRGB() & 0xFFFFFF;
-            trail.clear();
-            double headX = center.x, headY = midY, headZ = center.z;
+            double prevX = 0, prevY = 0, prevZ = 0;
+            boolean hasPrev = false;
             for (int step = trailSteps; step >= 0; step--) {
                 double angle = phase - step * 0.075D;
                 double r = orbitRadius * (0.86D + 0.14D * Math.sin(time * 0.9D + i * 0.6D));
                 double px = center.x + Math.cos(angle) * r;
                 double pz = center.z + Math.sin(angle) * r;
                 double py = midY + Math.sin(time * 2.2D + i * 1.7D + step * 0.12D) * 0.26D * scale;
-                trail.add(new Vec3(px, py, pz));
+                float fade = 1f - step / (float) (trailSteps + 1);
+                if (hasPrev) {
+                    float alpha = fade * 0.72f;
+                    fx.line3D(prevX, prevY, prevZ, px, py, pz,
+                            trailWidth.get() * (0.5f + fade * 1.4f), color, alpha, sw, sh);
+                    fx.line3D(prevX, prevY, prevZ, px, py, pz,
+                            trailWidth.get() * (1.6f + fade * 2.8f), color, alpha * 0.18f, sw, sh);
+                }
                 if (step == 0) {
-                    headX = px;
-                    headY = py;
-                    headZ = pz;
+                    fx.dot3D(px, py, pz, 4.2f * (float) scale, color, 0.95f, sw, sh);
+                    fx.dot3D(px, py, pz, 1.8f * (float) scale, Color.WHITE, 0.85f, sw, sh);
+                    if (sparks.get()) {
+                        for (int s = 0; s < 3; s++) {
+                            double sa = time * 2.7D + i * 1.3D + s * Math.PI * 2.0D / 3.0D;
+                            double sr = 0.24D * scale;
+                            fx.dot3D(px + Math.cos(sa) * sr, py + Math.sin(sa * 1.4D) * sr * 0.7D,
+                                    pz + Math.sin(sa) * sr, 1.8f * (float) scale, color, 0.8f, sw, sh);
+                        }
+                    }
                 }
-            }
-            int tailColor = argb(rgb, 0f);
-            int headColor = argb(rgb, 0.72f);
-            float ribbonWidth = (float) (0.075D * trailWidth.get() * scale);
-            WorldShaderRenderer.ribbon(GLOW, trail, ribbonWidth * 2.2f, tailColor, headColor, Blend.GLOW);
-            WorldShaderRenderer.ribbon(SPARKLE, trail, ribbonWidth, tailColor,
-                    argb(rgb, 0.85f), Blend.ADDITIVE);
-            float headSize = (float) (0.34D * scale);
-            WorldShaderRenderer.billboard(BLOOM, headX, headY, headZ, headSize, headSize, 0f,
-                    argb(rgb, 0.9f), Blend.ADDITIVE);
-            WorldShaderRenderer.billboard(CORE, headX, headY, headZ, headSize * 0.55f, headSize * 0.55f, 0f,
-                    argb(0xFFFFFF, 0.85f), Blend.ADDITIVE);
-            WorldShaderRenderer.billboard(RING, headX, headY, headZ, headSize * 1.6f, headSize * 1.6f,
-                    (float) (time * 60D + i * 25D), argb(rgb, 0.35f), Blend.ADDITIVE);
-            if (sparks.get()) {
-                for (int s = 0; s < 3; s++) {
-                    double sa = time * 2.7D + i * 1.3D + s * Math.PI * 2.0D / 3.0D;
-                    double sr = 0.24D * scale;
-                    double sx = headX + Math.cos(sa) * sr;
-                    double sy = headY + Math.sin(sa * 1.4D) * sr * 0.7D;
-                    double sz = headZ + Math.sin(sa) * sr;
-                    float sparkleSize = (float) (0.16D * scale);
-                    WorldShaderRenderer.billboard(SPARKLE, sx, sy, sz, sparkleSize, sparkleSize,
-                            (float) (time * 120D + s * 40D), argb(rgb, 0.8f), Blend.ADDITIVE);
-                }
+                prevX = px;
+                prevY = py;
+                prevZ = pz;
+                hasPrev = true;
             }
         }
+        projected = fx.hasPrimitives();
     }
 
-    private static int argb(int rgb, float alpha) {
-        int a = Math.clamp((int) (alpha * 255f), 0, 255);
-        return (a << 24) | (rgb & 0xFFFFFF);
+    @Override
+    public void onRenderHud(RenderHudEvent event) {
+        if (projected && fx.hasPrimitives())
+            Client.nanoVgManager.loadWorldAnchored(fx::draw);
     }
 }

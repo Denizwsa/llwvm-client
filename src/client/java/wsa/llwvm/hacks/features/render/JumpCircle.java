@@ -1,21 +1,21 @@
 package wsa.llwvm.hacks.features.render;
 
+import wsa.llwvm.Client;
 import wsa.llwvm.events.features.Render3DEvent;
+import wsa.llwvm.events.features.RenderHudEvent;
 import wsa.llwvm.events.features.TickEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.utils.input.Keys;
+import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderColors;
 import wsa.llwvm.utils.render.WorldFx;
-import wsa.llwvm.utils.render.shader.WorldShaderRenderer;
-import wsa.llwvm.utils.render.shader.WorldShaderRenderer.Blend;
 import wsa.llwvm.utils.value.BooleanValue;
 import wsa.llwvm.utils.value.ColorValue;
 import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.IntValue;
 import wsa.llwvm.utils.value.ListValue;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
 import java.awt.Color;
@@ -36,18 +36,12 @@ public class JumpCircle extends Module {
     @Setting
     private final BooleanValue particles = new BooleanValue("Particles", true);
 
-    private static final Identifier JUMP_NEW = WorldShaderRenderer.texture("visuals/jump_new.png");
-    private static final Identifier RING_BOLD = WorldShaderRenderer.texture("visuals/jumpcircle/circle_bold.png");
-    private static final Identifier RING_CIRCLE = WorldShaderRenderer.texture("visuals/jumpcircle/circle.png");
-    private static final Identifier PORTAL = WorldShaderRenderer.texture("visuals/jumpcircle/bk_portal.png");
-    private static final Identifier SCIFI = WorldShaderRenderer.texture("visuals/jumpcircle/bk_scifi.png");
-    private static final Identifier GLOW = WorldShaderRenderer.texture("particles/glow.png");
-    private static final Identifier SPARKLE = WorldShaderRenderer.texture("particles/sparkle.png");
-
     private static final long LIFETIME_NANOS = 780_000_000L;
     private static final int MAX_EFFECTS = 12;
 
     private final List<JumpFx> effects = new ArrayList<>();
+    private final WorldFx fx = new WorldFx();
+    private boolean projected;
     private boolean wasOnGround;
     private boolean hasGroundSample;
 
@@ -77,6 +71,8 @@ public class JumpCircle extends Module {
 
     private void clear() {
         effects.clear();
+        fx.reset();
+        projected = false;
         wasOnGround = false;
         hasGroundSample = false;
     }
@@ -99,13 +95,15 @@ public class JumpCircle extends Module {
 
     @Override
     public void onRender3D(Render3DEvent event) {
+        fx.reset();
+        projected = false;
         if (mc.player == null || mc.level == null) {
             effects.clear();
             return;
         }
-        if (!WorldShaderRenderer.ready())
-            return;
         long now = System.nanoTime();
+        float sw = NanoVGManager.getScaledScreenWidth();
+        float sh = NanoVGManager.getScaledScreenHeight();
         Iterator<JumpFx> iterator = effects.iterator();
         while (iterator.hasNext()) {
             JumpFx effect = iterator.next();
@@ -115,7 +113,6 @@ public class JumpCircle extends Module {
                 continue;
             }
             Color color = effectColor(effect);
-            int rgb = color.getRGB() & 0xFFFFFF;
             double scale = size.get();
             int ringCount = rings.get();
             for (int ring = 0; ring < ringCount; ring++) {
@@ -126,42 +123,30 @@ public class JumpCircle extends Module {
                 float ease = 1f - (1f - progress) * (1f - progress);
                 float alpha = (1f - progress) * (1f - progress);
                 double radius = (0.52D + ease * 2.05D) * scale * (1.0D - ring * 0.12D);
-                double y = effect.position.y + 0.055D + ring * 0.012D;
-                float diameter = (float) (radius * 2.35D);
-                Identifier ringTexture = ring % 2 == 0 ? JUMP_NEW : RING_BOLD;
-                WorldShaderRenderer.ground(ringTexture, effect.position.x, y, effect.position.z,
-                        diameter, diameter, (float) (effect.startNanos * 1.0E-9D + ring * 0.4D),
-                        argb(rgb, alpha * 0.95f), Blend.ADDITIVE, true);
-                WorldShaderRenderer.ground(ringTexturesForHalo(ring), effect.position.x, y + 0.004D, effect.position.z,
-                        diameter * 1.18f, diameter * 1.18f, (float) (-effect.startNanos * 1.0E-9D),
-                        argb(rgb, alpha * 0.4f), Blend.ADDITIVE, true);
+                double y = effect.position.y + 0.045D + ring * 0.012D;
+                fx.ring3D(effect.position.x, y, effect.position.z,
+                        radius, 0, 0,
+                        0, 0, radius,
+                        40, 1.0f + alpha * 3.2f, color, alpha * 0.9f, sw, sh);
+                fx.ring3D(effect.position.x, y, effect.position.z,
+                        radius * 1.06D, 0, 0,
+                        0, 0, radius * 1.06D,
+                        40, 4.8f, color, alpha * 0.13f, sw, sh);
             }
-            if (particles.get() && elapsed < 0.62f) {
-                float progress = elapsed / 0.62f;
+            if (particles.get() && elapsed < 0.6f) {
+                float progress = elapsed / 0.6f;
                 float alpha = 1f - progress;
-                for (int i = 0; i < 12; i++) {
-                    double angle = i * Math.PI * 2.0 / 12.0 + effect.seed;
-                    double radius = (0.45D + progress * 1.85D) * scale;
+                for (int i = 0; i < 10; i++) {
+                    double angle = i * Math.PI * 2.0 / 10.0 + effect.seed;
+                    double radius = (0.45D + progress * 1.7D) * scale;
                     double px = effect.position.x + Math.cos(angle) * radius;
                     double pz = effect.position.z + Math.sin(angle) * radius;
-                    double py = effect.position.y + 0.09D + Math.sin(progress * Math.PI) * 0.3D;
-                    float particleSize = (float) ((0.2D + alpha * 0.16D) * scale);
-                    Identifier texture = (i & 1) == 0 ? SPARKLE : GLOW;
-                    WorldShaderRenderer.billboard(texture, px, py, pz,
-                            particleSize, particleSize, (float) (progress * 240D + i * 31D),
-                            argb(rgb, alpha * 0.9f), Blend.ADDITIVE, true);
+                    double py = effect.position.y + 0.06D + Math.sin(progress * Math.PI) * 0.28D;
+                    fx.dot3D(px, py, pz, (2.4f + alpha * 1.8f) * (float) scale, color, alpha, sw, sh);
                 }
             }
         }
-    }
-
-    private static Identifier ringTexturesForHalo(int ring) {
-        return switch (ring % 4) {
-            case 1 -> PORTAL;
-            case 2 -> SCIFI;
-            case 3 -> RING_CIRCLE;
-            default -> GLOW;
-        };
+        projected = fx.hasPrimitives();
     }
 
     private Color effectColor(JumpFx effect) {
@@ -172,9 +157,10 @@ public class JumpCircle extends Module {
         return RenderColors.LINE;
     }
 
-    private static int argb(int rgb, float alpha) {
-        int a = Math.clamp((int) (alpha * 255f), 0, 255);
-        return (a << 24) | (rgb & 0xFFFFFF);
+    @Override
+    public void onRenderHud(RenderHudEvent event) {
+        if (projected && fx.hasPrimitives())
+            Client.nanoVgManager.loadWorldAnchored(fx::draw);
     }
 
     private static final class JumpFx {

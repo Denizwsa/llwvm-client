@@ -15,7 +15,6 @@ import wsa.llwvm.utils.render.GraphicsApiCompatibility;
 import wsa.llwvm.utils.render.MainTargetFramebuffer;
 import wsa.llwvm.utils.render.VanillaHudStyle;
 import wsa.llwvm.utils.render.RenderUtil;
-import wsa.llwvm.utils.render.shader.WorldShaderRenderer;
 import wsa.llwvm.utils.math.TimerUtil;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
@@ -268,13 +267,12 @@ public abstract class GameRendererMixin implements DebugOverlayRenderer, IMinecr
 
     @Inject(method = "render3dHud", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = {"ldc=hand"}))
     private void render3DEvent(CameraRenderState cameraState, PlayerRenderState playerState, OptionsRenderState optionsState, boolean consistentDepthRequired, CallbackInfo ci) {
-        WorldShaderRenderer.clear();
-        if (Client.eventManager != null && Client.eventManager.hasListeners(Render3DEvent.class)) {
-            RenderUtil.INSTANCE.beginWorldProjection();
-            Render3DEvent event = new Render3DEvent(krs$eventPoseStack(), Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true), cameraState.cameraEntityPartialTicks);
-            Client.eventManager.call(event);
-        }
-        WorldShaderRenderer.flush();
+        if (Client.eventManager == null || !Client.eventManager.hasListeners(Render3DEvent.class))
+            return;
+
+        RenderUtil.INSTANCE.beginWorldProjection();
+        Render3DEvent event = new Render3DEvent(krs$eventPoseStack(), Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true), cameraState.cameraEntityPartialTicks);
+        Client.eventManager.call(event);
     }
 
     @Inject(method = "render3dHud", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = {"ldc=hand"}))
