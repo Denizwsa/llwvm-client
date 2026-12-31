@@ -62,15 +62,15 @@ public class Backtrack extends Module {
     private final ArrayList<Vec3> lineScratch = new ArrayList<>(1);
     private final ArrayList<Vec3> espTrailScratch = new ArrayList<>(MAX_ESP_ECHOES);
 
-    private Entity lastAttackedEntity = null;
+    private volatile Entity lastAttackedEntity = null;
     private int lastAttackedEntityId = -1;
-    private Vec3 simulatedPosition = null;
+    private volatile Vec3 simulatedPosition = null;
     private Vec3 simulatedDeltaMovement = Vec3.ZERO;
     private float simulatedYaw = 0.0F;
     private float simulatedPitch = 0.0F;
     private volatile boolean needFreeze = false;
     private long lastAttackMillis;
-    private boolean targetAttacked;
+    private volatile boolean targetAttacked;
 
     public Backtrack() {
         super("Backtrack", ModuleCategory.Combat, Keys.KEY_UNKNOWN, false, true);
@@ -78,6 +78,25 @@ public class Backtrack extends Module {
 
     public boolean isBacktracking() {
         return tempEnabled && needFreeze;
+    }
+
+    public boolean isTracking(Entity entity) {
+        return tempEnabled && entity != null && entity == lastAttackedEntity && (needFreeze || targetAttacked);
+    }
+
+    public Vec3 getTrackedPosition(Entity entity) {
+        if (entity == null || entity != lastAttackedEntity)
+            return null;
+
+        synchronized (storageLock) {
+            Iterator<EntityPacketLoc> iterator = storageEntityMove.descendingIterator();
+            while (iterator.hasNext()) {
+                EntityPacketLoc loc = iterator.next();
+                if (loc.entity == entity)
+                    return loc.position;
+            }
+            return simulatedPosition;
+        }
     }
 
     @Override
@@ -479,22 +498,6 @@ public class Backtrack extends Module {
         simulatedYaw = yaw;
         simulatedPitch = pitch;
         simulatedPositionCodec.setBase(position);
-    }
-
-    private Vec3 getTrackedPosition(Entity entity) {
-        if (entity == null)
-            return null;
-
-        synchronized (storageLock) {
-            Iterator<EntityPacketLoc> iterator = storageEntityMove.descendingIterator();
-            while (iterator.hasNext()) {
-                EntityPacketLoc loc = iterator.next();
-                if (loc.entity == entity)
-                    return loc.position;
-            }
-        }
-
-        return simulatedPosition;
     }
 
     private AABB makeBoundingBox(Entity entity, Vec3 position) {

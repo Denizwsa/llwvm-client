@@ -762,7 +762,7 @@ public class KillAura extends Module {
                     || entity instanceof LocalPlayer
                     || onlyPlayerTargets && !(entity instanceof Player)) continue;
 
-            double squaredDistance = EntityExtension.squaredBoxedDistanceTo(entity, playerEyePos);
+            double squaredDistance = effectiveBoxedDistanceSq(entity, playerEyePos);
             if (squaredDistance > realTargetReachSquared
                     || BehaviorUtils.isBot(livingEntity, antiBotEnabled)
                     || BehaviorUtils.isTeammate(livingEntity, teamsEnabled)
@@ -816,7 +816,7 @@ public class KillAura extends Module {
             mc.player.setDeltaMovement(motion.x, 0.0D, motion.z);
         }
         double closestSquaredDistance = wurstTeleported
-                ? EntityExtension.squaredBoxedDistanceTo(closestEntity, mc.player.getEyePosition())
+                ? effectiveBoxedDistanceSq(closestEntity, mc.player.getEyePosition())
                 : closest.squaredDistance();
 
         if (multiMode) {
@@ -827,9 +827,9 @@ public class KillAura extends Module {
                 TargetCandidate candidate = candidates.get(i);
                 Entity target = candidate.entity();
                 double squaredDistance = wurstTeleported
-                        ? EntityExtension.squaredBoxedDistanceTo(target, attackEyePos)
+                        ? effectiveBoxedDistanceSq(target, attackEyePos)
                         : candidate.squaredDistance();
-                if (squaredDistance <= realAttackReachSquared && (canAttackThroughWalls || mc.player.hasLineOfSight(target)))
+                if (squaredDistance <= realAttackReachSquared && (canAttackThroughWalls || hasLineOfSightToTarget(target)))
                     multiTargets.add(target);
             }
         } else {
@@ -850,11 +850,11 @@ public class KillAura extends Module {
         boolean autoBlock = isAutoBlockMode(currentAutoBlockMode);
         float yaw = rotations.get() ? Client.rotationManager.getRotationYaw() : mc.player.getYRot();
         float pitch = rotations.get() ? Client.rotationManager.getRotationPitch() : mc.player.getXRot();
-        boolean hasTargetVisibility = mc.player.hasLineOfSight(closestEntity)
+        boolean hasTargetVisibility = hasLineOfSightToTarget(closestEntity)
                 || canHitTargetAtRotation
-                || Client.rotationManager.canHitEntityAtRotation(closestEntity, yaw, pitch, realTargetReach, false);
+                || canHitTrackedAtRotation(closestEntity, yaw, pitch, realTargetReach, false);
         boolean canAutoBlock = canAutoBlock(currentAutoBlockMode, canAttackThroughWalls || hasTargetVisibility);
-        boolean canHitVisibleAtRotation = Client.rotationManager.canHitEntityAtRotation(
+        boolean canHitVisibleAtRotation = canHitTrackedAtRotation(
                 closestEntity,
                 yaw,
                 pitch,
@@ -939,7 +939,7 @@ public class KillAura extends Module {
         boolean canHitAtRotation = !rotations.get() || noHitCheck.get() || tpReach.get() || randomTp.get();
         if (!canHitAtRotation) {
             canHitAtRotation = canAttackThroughWalls
-                    ? Client.rotationManager.canHitEntityAtRotation(closestEntity, yaw, pitch, realAttackReach, true)
+                    ? canHitTrackedAtRotation(closestEntity, yaw, pitch, realAttackReach, true)
                     : canHitVisibleAtRotation;
         }
 
@@ -1026,7 +1026,7 @@ public class KillAura extends Module {
                 )) return;
 
                 for (Entity target : attackTargets) {
-                    double squaredDistance = EntityExtension.squaredBoxedDistanceTo(target, mc.player);
+                    double squaredDistance = effectiveBoxedDistanceSq(target, mc.player.getEyePosition());
                     boolean needsExtendedTeleport = squaredDistance >= baseAttackReachSquared;
                     attackToEntity(target, needsExtendedTeleport);
                 }
@@ -1217,6 +1217,45 @@ public class KillAura extends Module {
         appliedAimLeadPitch = 0.0f;
     }
 
+    private static AABB effectiveTargetBox(Entity target) {
+        AABB box = target.getBoundingBox();
+        Backtrack backtrack = ModuleManager.getModule(Backtrack.class);
+        if (backtrack == null || !backtrack.isTracking(target))
+            return box;
+        Vec3 tracked = backtrack.getTrackedPosition(target);
+        if (tracked == null)
+            return box;
+        return box.move(tracked.x - target.getX(), tracked.y - target.getY(), tracked.z - target.getZ());
+    }
+
+    private static double effectiveBoxedDistanceSq(Entity target, Vec3 point) {
+        if (target == null || point == null)
+            return Double.POSITIVE_INFINITY;
+        return effectiveTargetBox(target).distanceToSqr(point);
+    }
+
+    private boolean canHitTrackedAtRotation(Entity target, float yaw, float pitch, double maxRange, boolean ignoreBlocks) {
+        if (target == null || !target.isPickable())
+            return false;
+        AABB box = effectiveTargetBox(target).inflate(Math.max(0.0D, target.getPickRadius()));
+        return Client.rotationManager.canHitBoxAtRotation(box, yaw, pitch, maxRange, ignoreBlocks);
+    }
+
+    private boolean hasLineOfSightToTarget(Entity target) {
+        if (target == null)
+            return false;
+        Backtrack backtrack = ModuleManager.getModule(Backtrack.class);
+        if (backtrack == null || !backtrack.isTracking(target))
+            return mc.player.hasLineOfSight(target);
+        AABB box = effectiveTargetBox(target);
+        Vec3 eye = mc.player.getEyePosition();
+        if (box.contains(eye))
+            return true;
+        Vec3 center = box.getCenter();
+        BlockHitResult blockHit = mc.level.clip(new ClipContext(eye, center, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        return blockHit.getType() == HitResult.Type.MISS;
+    }
+
     private boolean faceSmartRotation(Entity target, float rotationSpeed, double maxRange, boolean ignoreBlocks) {
         float baseYaw = Mth.wrapDegrees(Client.rotationManager.getRotationYaw() - appliedAimLeadYaw);
         float basePitch = Math.clamp(Client.rotationManager.getRotationPitch() - appliedAimLeadPitch, -90.0f, 90.0f);
@@ -1226,8 +1265,15 @@ public class KillAura extends Module {
             rotationTarget = applyAimLead(target, rotationTarget, maxRange, ignoreBlocks);
 
         if (rotationTarget == null) {
-            Client.rotationManager.faceEntity(target, rotationSpeed, false, false, maxRange);
-            return Client.rotationManager.canHitEntityAtRotation(
+            Backtrack backtrack = ModuleManager.getModule(Backtrack.class);
+            if (backtrack != null && backtrack.isTracking(target)) {
+                Vec3 center = effectiveTargetBox(target).getCenter();
+                float[] rotations = Client.rotationManager.getRotationsTo(center.x, center.y, center.z);
+                Client.rotationManager.startRotation(rotations[0], rotations[1], rotationSpeed);
+            } else {
+                Client.rotationManager.faceEntity(target, rotationSpeed, false, false, maxRange);
+            }
+            return canHitTrackedAtRotation(
                     target,
                     Client.rotationManager.getRotationYaw(),
                     Client.rotationManager.getRotationPitch(),
@@ -1240,7 +1286,7 @@ public class KillAura extends Module {
             Client.rotationManager.startRecordedRotation(rotationTarget.yaw(), rotationTarget.pitch());
         else
             Client.rotationManager.startRotation(rotationTarget.yaw(), rotationTarget.pitch(), rotationSpeed);
-        return Client.rotationManager.canHitEntityAtRotation(
+        return canHitTrackedAtRotation(
                 target,
                 Client.rotationManager.getRotationYaw(),
                 Client.rotationManager.getRotationPitch(),
@@ -1260,7 +1306,7 @@ public class KillAura extends Module {
             return rotationTarget;
 
         Vec3 eyesPos = player.getEyePosition();
-        AABB box = target.getBoundingBox();
+        AABB box = effectiveTargetBox(target);
         double centerX = (box.minX + box.maxX) * 0.5D;
         double centerY = (box.minY + box.maxY) * 0.5D;
         double centerZ = (box.minZ + box.maxZ) * 0.5D;
@@ -1276,7 +1322,7 @@ public class KillAura extends Module {
         for (float scale : AIM_LEAD_SCALES) {
             float yaw = Mth.wrapDegrees(rotationTarget.yaw() + leadYaw * scale);
             float pitch = Math.clamp(rotationTarget.pitch() + leadPitch * scale, -90.0f, 90.0f);
-            if (!Client.rotationManager.canHitEntityAtRotation(target, yaw, pitch, maxRange, ignoreBlocks))
+            if (!canHitTrackedAtRotation(target, yaw, pitch, maxRange, ignoreBlocks))
                 continue;
 
             appliedAimLeadYaw = Mth.wrapDegrees(yaw - rotationTarget.yaw());
@@ -1297,17 +1343,17 @@ public class KillAura extends Module {
         double eyeX = eyesPos.x;
         double eyeY = eyesPos.y;
         double eyeZ = eyesPos.z;
-        AABB box = target.getBoundingBox().inflate(0.1D, 0.1D, 0.1D);
+        AABB box = effectiveTargetBox(target).inflate(0.1D, 0.1D, 0.1D);
         double centerX = (box.minX + box.maxX) * 0.5D;
         double centerY = (box.minY + box.maxY) * 0.5D;
         double centerZ = (box.minZ + box.maxZ) * 0.5D;
         float centerYaw = rotationYawTo(centerX, centerZ, eyeX, eyeZ);
         float centerPitch = rotationPitchTo(centerX, centerY, centerZ, eyeX, eyeY, eyeZ);
-        boolean currentCanHit = Client.rotationManager.canHitEntityAtRotation(target, currentYaw, currentPitch, maxRange, ignoreBlocks);
+        boolean currentCanHit = canHitTrackedAtRotation(target, currentYaw, currentPitch, maxRange, ignoreBlocks);
         if (currentCanHit && rotationScore(centerYaw, centerPitch, currentYaw, currentPitch) <= 6.0D)
             return new SmartRotationTarget(currentYaw, currentPitch);
 
-        if (Client.rotationManager.canHitEntityAtRotation(target, centerYaw, centerPitch, maxRange, ignoreBlocks))
+        if (canHitTrackedAtRotation(target, centerYaw, centerPitch, maxRange, ignoreBlocks))
             return new SmartRotationTarget(centerYaw, centerPitch);
 
         float bestYaw = 0.0f;
@@ -1333,7 +1379,7 @@ public class KillAura extends Module {
                         currentCanHit
                 );
 
-                if (score < bestScore && Client.rotationManager.canHitEntityAtRotation(target, yaw, pitch, maxRange, ignoreBlocks)) {
+                if (score < bestScore && canHitTrackedAtRotation(target, yaw, pitch, maxRange, ignoreBlocks)) {
                     bestScore = score;
                     bestYaw = yaw;
                     bestPitch = pitch;
@@ -1362,7 +1408,7 @@ public class KillAura extends Module {
                         );
 
                         if (score >= bestScore
-                                || !Client.rotationManager.canHitEntityAtRotation(target, yaw, pitch, maxRange, ignoreBlocks))
+                                || !canHitTrackedAtRotation(target, yaw, pitch, maxRange, ignoreBlocks))
                             continue;
 
                         bestScore = score;
