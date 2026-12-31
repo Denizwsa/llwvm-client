@@ -81,7 +81,10 @@ public class ModuleManager implements EventListener {
                 new MiddleClick(), new SpeedEffectFix(), new NoBlockEffects(), new FastFall(), new Spider(), new VisualSpoofer(), new PacketMine(),
                 new TrueSight(), new Chams(), new AutoTool(), new HUDHider(), new LegacyRenderer(), new RewoundHider(), new FastUse(), new WeaponExploit(),
                 new AutoHeal(), new AutoTotem(), new AntiEffects(), new FastPlace(), new Automation(), new ClientSpoofer(), new Portal(), new Teleportation(), new NoLoadingDelay(), new ReportAbuse(), new WorldMap(),
-                new Esp(), new OpSec(), new DynamicIsland()
+                new Esp(), new OpSec(), new DynamicIsland(), new TargetEsp(), new HitEffect(), new JumpCircle(),
+                new TotemPop(), new SpawnerRadar(), new ServerAlerts(), new StashFinder(), new Tracers(), new Arrows(),
+                new WorldCubes(), new Spirits(), new CriticalHitEffect(), new JumpEffect(), new DashTrail(), new FrostTrail(),
+                new TNTTimer(), new PotionBurst(), new LogoutSpots()
         ));
 
         devModules.addAll(List.of(

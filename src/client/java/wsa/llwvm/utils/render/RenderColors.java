@@ -34,6 +34,8 @@ public final class RenderColors {
     public static final Color AUTO_MINE = LINE;
     public static final Color CITY_BREAKER = LINE;
     public static final Color BREAK_ESP = LINE;
+    public static final Color SPAWNER_RADAR = new Color(255, 132, 64);
+    public static final Color STASH_FINDER = new Color(255, 202, 68);
     public static final Color BOW_AIMBOT = LINE;
     public static final Color CRYSTAL_AURA = LINE;
 
