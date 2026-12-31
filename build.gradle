@@ -15,8 +15,6 @@ loom {
 }
 
 configurations {
-    library
-    implementation.extendsFrom(library)
     clientImplementation.extendsFrom(implementation)
 }
 
@@ -33,14 +31,23 @@ dependencies {
     // wsa.llwvm core dependencies
     include implementation("de.jcm:discord-game-sdk4j:1.0.0")
     include implementation("org.luaj:luaj-jse:3.0.1")
-    library "io.github.spair:imgui-java-binding:1.86.12"
-    library("io.github.spair:imgui-java-lwjgl3:1.86.12") { exclude group: "org.lwjgl" }
-    library "io.github.spair:imgui-java-natives-windows:1.86.12"
-    library "io.github.spair:imgui-java-natives-linux:1.86.12"
-    library "io.github.spair:imgui-java-natives-macos:1.86.12"
-    library "org.json:json:20240303"
-    library "javazoom:jlayer:1.0.1"
-    library "com.twelvemonkeys.imageio:imageio-webp:3.12.0"
+    include(implementation("io.github.spair:imgui-java-binding:1.86.12") { transitive = false })
+    include(implementation("io.github.spair:imgui-java-lwjgl3:1.86.12") {
+        exclude group: "org.lwjgl"
+        transitive = false
+    })
+    include(implementation("io.github.spair:imgui-java-natives-windows:1.86.12") { transitive = false })
+    include(implementation("io.github.spair:imgui-java-natives-linux:1.86.12") { transitive = false })
+    include(implementation("io.github.spair:imgui-java-natives-macos:1.86.12") { transitive = false })
+    include(implementation("org.json:json:20240303") { transitive = false })
+    include(implementation("javazoom:jlayer:1.0.1") { transitive = false })
+    include(implementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0") { transitive = false })
+    include(implementation("com.twelvemonkeys.imageio:imageio-core:3.12.0") { transitive = false })
+    include(implementation("com.twelvemonkeys.imageio:imageio-metadata:3.12.0") { transitive = false })
+    include(implementation("com.twelvemonkeys.common:common-lang:3.12.0") { transitive = false })
+    include(implementation("com.twelvemonkeys.common:common-io:3.12.0") { transitive = false })
+    include(implementation("com.twelvemonkeys.common:common-image:3.12.0") { transitive = false })
+    implementation "com.twelvemonkeys.imageio:imageio-webp:3.12.0"
 
     // Bundled performance / protocol mods (JiJ)
     include implementation("com.llwvm.mods:viafabricplus:5.2.2")
@@ -59,10 +66,11 @@ dependencies {
     // NanoVG UI stack
     implementation platform("org.lwjgl:lwjgl-bom:3.4.3")
     implementation 'org.lwjgl:lwjgl-nanovg'
-    runtimeOnly 'org.lwjgl:lwjgl-nanovg::natives-windows'
-    runtimeOnly 'org.lwjgl:lwjgl-nanovg::natives-linux'
-    runtimeOnly 'org.lwjgl:lwjgl-nanovg::natives-macos'
-    runtimeOnly 'org.lwjgl:lwjgl-nanovg::natives-macos-arm64'
+    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3") { transitive = false })
+    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-windows") { transitive = false })
+    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-linux") { transitive = false })
+    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-macos") { transitive = false })
+    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-macos-arm64") { transitive = false })
     implementation 'org.lwjgl:lwjgl-stb'
     runtimeOnly 'org.lwjgl:lwjgl-stb::natives-windows'
     runtimeOnly 'org.lwjgl:lwjgl-stb::natives-linux'
@@ -70,6 +78,9 @@ dependencies {
     runtimeOnly 'org.lwjgl:lwjgl-stb::natives-macos-arm64'
 
     // Microsoft / offline account manager
+    include(implementation("org.apache.httpcomponents:httpclient:4.5.14") { transitive = false })
+    include(implementation("org.apache.httpcomponents:httpcore:4.4.16") { transitive = false })
+    include(implementation("commons-logging:commons-logging:1.2") { transitive = false })
     implementation 'org.apache.httpcomponents:httpclient:4.5.14'
     implementation 'commons-io:commons-io:2.20.0'
 }
