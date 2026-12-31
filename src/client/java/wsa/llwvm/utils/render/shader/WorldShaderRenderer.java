@@ -99,6 +99,7 @@ public final class WorldShaderRenderer {
     private static double cameraX;
     private static double cameraY;
     private static double cameraZ;
+    private static boolean cameraCaptured;
 
     private WorldShaderRenderer() {
     }
@@ -160,11 +161,19 @@ public final class WorldShaderRenderer {
     }
 
     public static boolean ready() {
-        return captureCamera();
+        return ensureCamera();
+    }
+
+    private static boolean ensureCamera() {
+        if (cameraCaptured)
+            return true;
+        cameraCaptured = captureCamera();
+        return cameraCaptured;
     }
 
     public static void clear() {
         BATCHES.clear();
+        cameraCaptured = false;
     }
 
     public static boolean hasQueued() {
@@ -230,7 +239,7 @@ public final class WorldShaderRenderer {
                                  float rotationDegrees, int argb, Blend blend, boolean depthTested) {
         if (texture == null || ((argb >>> 24) & 0xFF) == 0)
             return;
-        if (!captureCamera())
+        if (!ensureCamera())
             return;
         float rightX = CAMERA_RIGHT.x;
         float rightY = CAMERA_RIGHT.y;
@@ -293,7 +302,7 @@ public final class WorldShaderRenderer {
                               float rotationRadians, int argb, Blend blend, boolean depthTested) {
         if (texture == null || ((argb >>> 24) & 0xFF) == 0)
             return;
-        if (!captureCamera())
+        if (!ensureCamera())
             return;
         float sin = (float) Math.sin(rotationRadians);
         float cos = (float) Math.cos(rotationRadians);
@@ -329,7 +338,7 @@ public final class WorldShaderRenderer {
                                  double x3, double y3, double z3) {
         if (texture == null || ((argb >>> 24) & 0xFF) == 0)
             return;
-        if (!captureCamera())
+        if (!ensureCamera())
             return;
         Batch batch = batch(texture, blend, depthTested);
         quad(batch,
@@ -345,7 +354,7 @@ public final class WorldShaderRenderer {
                             float width, int argb, Blend blend, boolean depthTested) {
         if (texture == null || width <= 0f || ((argb >>> 24) & 0xFF) == 0)
             return;
-        if (!captureCamera())
+        if (!ensureCamera())
             return;
         float ax = (float) (x0 - cameraX), ay = (float) (y0 - cameraY), az = (float) (z0 - cameraZ);
         float bx = (float) (x1 - cameraX), by = (float) (y1 - cameraY), bz = (float) (z1 - cameraZ);
@@ -383,7 +392,7 @@ public final class WorldShaderRenderer {
     public static void ribbon(Identifier texture, List<Vec3> points, float width, int colorStart, int colorEnd, Blend blend, boolean depthTested) {
         if (texture == null || points == null || points.size() < 2 || width <= 0f)
             return;
-        if (!captureCamera())
+        if (!ensureCamera())
             return;
         Batch batch = batch(texture, blend, depthTested);
         float[] sides = new float[points.size() * 3];
@@ -532,6 +541,11 @@ public final class WorldShaderRenderer {
                 TEXTURES.clear();
                 lastDeviceId = deviceId;
             }
+            // Upload textures before opening a render pass: RenderPearl rejects
+            // writeToTexture while a pass is active, and the previous lazy load
+            // inside drawPass threw every frame, leaving batches invisible.
+            for (BatchKey key : BATCHES.keySet())
+                textureEntry(key.texture(), device);
             camera.getViewRotationProjectionMatrix(VIEW_PROJECTION);
             CommandEncoder encoder = device.createCommandEncoder();
             ByteBuffer uniform = MemoryUtil.memAlloc(WORLD_UBO_BYTES).order(ByteOrder.nativeOrder());
@@ -595,7 +609,7 @@ public final class WorldShaderRenderer {
                 Batch batch = entry.getValue();
                 if (batch.size <= 0)
                     continue;
-                TextureEntry texture = textureEntry(key.texture(), device);
+                TextureEntry texture = TEXTURES.get(key.texture());
                 if (texture == null)
                     continue;
                 RenderPipeline pipeline;

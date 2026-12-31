@@ -15,7 +15,6 @@ import wsa.llwvm.utils.render.GraphicsApiCompatibility;
 import wsa.llwvm.utils.render.MainTargetFramebuffer;
 import wsa.llwvm.utils.render.VanillaHudStyle;
 import wsa.llwvm.utils.render.RenderUtil;
-import wsa.llwvm.utils.render.shader.WorldPostEffects;
 import wsa.llwvm.utils.render.shader.WorldShaderRenderer;
 import wsa.llwvm.utils.math.TimerUtil;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
@@ -275,9 +274,7 @@ public abstract class GameRendererMixin implements DebugOverlayRenderer, IMinecr
             Render3DEvent event = new Render3DEvent(krs$eventPoseStack(), Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true), cameraState.cameraEntityPartialTicks);
             Client.eventManager.call(event);
         }
-        WorldPostEffects.beginFrame();
         WorldShaderRenderer.flush();
-        WorldPostEffects.finish();
     }
 
     @Inject(method = "render3dHud", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = {"ldc=hand"}))
