@@ -1,19 +1,18 @@
 package wsa.llwvm.hacks.features.render;
 
-import wsa.llwvm.Client;
 import wsa.llwvm.events.features.ReceivedPacketEvent;
 import wsa.llwvm.events.features.Render3DEvent;
-import wsa.llwvm.events.features.RenderHudEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.utils.input.Keys;
-import wsa.llwvm.utils.nanovg.NanoVGManager;
-import wsa.llwvm.utils.render.WorldFx;
+import wsa.llwvm.utils.render.WorldNanoRenderer;
+import wsa.llwvm.utils.render.WorldNanoRenderer.Blend;
 import wsa.llwvm.utils.value.ColorValue;
 import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.ListValue;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.phys.Vec3;
@@ -33,14 +32,24 @@ public class TotemPop extends Module {
     @Setting
     private final FloatValue size = new FloatValue("Size", 1.0f, 0.5f, 2.0f).step(0.05f);
 
-    private static final long LIFETIME_NANOS = 1_050_000_000L;
-    private static final int PARTICLE_COUNT = 28;
+    private static final Identifier[] PARTICLE_TEXTURES = {
+            WorldNanoRenderer.texture("particles/star.png"),
+            WorldNanoRenderer.texture("particles/glow.png"),
+            WorldNanoRenderer.texture("particles/heart.png"),
+            WorldNanoRenderer.texture("particles/snowflake.png"),
+            WorldNanoRenderer.texture("particles/circle.png")
+    };
+    private static final Identifier CIRCLE_TEXTURE = WorldNanoRenderer.texture("particles/circle.png");
+    private static final Identifier GLOW_TEXTURE = WorldNanoRenderer.texture("particles/glow.png");
+    private static final Identifier SPARKLE_TEXTURE = WorldNanoRenderer.texture("particles/sparkle.png");
+
+    private static final long LIFETIME_NANOS = 1_150_000_000L;
+    private static final int PARTICLE_COUNT = 34;
     private static final int MAX_EFFECTS = 8;
 
     private final List<TotemFx> effects = new ArrayList<>();
-    private final WorldFx fx = new WorldFx();
     private final Random random = new Random();
-    private boolean projected;
+    private long lastFrameNanos = System.nanoTime();
 
     public TotemPop() {
         super("Totem Pop", ModuleCategory.Render, Keys.KEY_UNKNOWN, false, true);
@@ -68,8 +77,6 @@ public class TotemPop extends Module {
 
     private void clear() {
         effects.clear();
-        fx.reset();
-        projected = false;
     }
 
     @Override
@@ -97,7 +104,7 @@ public class TotemPop extends Module {
 
     private Color effectColor(TotemFx effect, int index) {
         if (colorMode.get().equals("Rainbow"))
-            return WorldFx.rainbow(effect.startNanos * 1.0E-9D + index * 0.08D, 0.7f, 1.0f, 1f);
+            return rainbow(effect.startNanos * 1.0E-9D + index * 0.08D);
         if (colorMode.get().equals("Custom"))
             return customColor.get();
         if (index % 4 == 0)
@@ -107,17 +114,23 @@ public class TotemPop extends Module {
         return new Color(255, 196, 65);
     }
 
+    private static Color rainbow(double seconds) {
+        Color base = new Color(Color.HSBtoRGB((float) ((seconds * 0.16D) % 1.0D), 0.7f, 1.0f));
+        return new Color(base.getRed(), base.getGreen(), base.getBlue());
+    }
+
     @Override
     public void onRender3D(Render3DEvent event) {
-        fx.reset();
-        projected = false;
         if (mc.player == null || mc.level == null) {
             effects.clear();
             return;
         }
+        if (!WorldNanoRenderer.ready())
+            return;
         long now = System.nanoTime();
-        float sw = NanoVGManager.getScaledScreenWidth();
-        float sh = NanoVGManager.getScaledScreenHeight();
+        float delta = Math.min((now - lastFrameNanos) / 1.0E9f, 0.05f);
+        lastFrameNanos = now;
+        float scale = size.get();
         Iterator<TotemFx> iterator = effects.iterator();
         while (iterator.hasNext()) {
             TotemFx effect = iterator.next();
@@ -126,48 +139,65 @@ public class TotemPop extends Module {
                 iterator.remove();
                 continue;
             }
-            double scale = size.get();
             float fade = 1f - progress;
             float eased = 1f - (1f - progress) * (1f - progress);
             Vec3 center = effect.position;
             Color base = effectColor(effect, 0);
-            double groundRadius = (0.35D + eased * 1.7D) * scale;
-            fx.ring3D(center.x, center.y + 0.05D, center.z,
-                    groundRadius, 0, 0,
-                    0, 0, groundRadius,
-                    36, 1.2f + fade * 2.8f, base, fade * 0.9f, sw, sh);
-            fx.ring3D(center.x, center.y + 0.06D, center.z,
-                    groundRadius * 1.07D, 0, 0,
-                    0, 0, groundRadius * 1.07D,
-                    36, 4.8f, base, fade * 0.14f, sw, sh);
+            int baseRgb = base.getRGB() & 0xFFFFFF;
+            double groundRadius = (0.4D + eased * 1.9D) * scale;
+
+            WorldNanoRenderer.ground(CIRCLE_TEXTURE, center.x, center.y + 0.05D, center.z,
+                    (float) (groundRadius * 2.4D), (float) (groundRadius * 2.4D), progress * 1.4f,
+                    argb(baseRgb, fade * 0.85f), Blend.ADDITIVE);
+            WorldNanoRenderer.ground(GLOW_TEXTURE, center.x, center.y + 0.06D, center.z,
+                    (float) (groundRadius * 3.6D), (float) (groundRadius * 3.6D), -progress * 0.6f,
+                    argb(baseRgb, fade * 0.35f), Blend.ADDITIVE);
+
             double midY = center.y + effect.height * 0.55D;
+            float drag = (float) Math.pow(0.94, delta * 60f);
             for (int i = 0; i < PARTICLE_COUNT; i++) {
-                double vx = effect.vx[i], vy = effect.vy[i], vz = effect.vz[i];
-                double t = progress * 0.9D;
-                double px = center.x + vx * t * scale;
-                double py = midY + vy * t * scale - 1.1D * t * t * scale;
-                double pz = center.z + vz * t * scale;
+                effect.vx[i] *= drag;
+                effect.vy[i] = effect.vy[i] * drag - 0.0012D * delta * 60D;
+                effect.vz[i] *= drag;
+                double t = delta * 20.0D;
+                double px = center.x + effect.vx[i] * progress * 2.4D * scale;
+                double py = midY + effect.vy[i] * progress * 2.4D * scale - 1.05D * progress * progress * scale;
+                double pz = center.z + effect.vz[i] * progress * 2.4D * scale;
+                if (py < center.y + 0.02D)
+                    py = center.y + 0.02D;
+                int index = effect.textureIndex[i];
                 Color color = effectColor(effect, i);
+                int rgb = color.getRGB() & 0xFFFFFF;
                 float alpha = fade * (0.65f + 0.35f * (float) Math.sin(effect.seed + i));
                 if (progress > 0.55f)
                     alpha *= (1f - (progress - 0.55f) / 0.45f) * 0.9f + 0.1f;
-                if (py < center.y)
-                    py = center.y + 0.02D;
-                fx.dot3D(px, py, pz, (2.2f + fade * 2.2f) * (float) scale, color, alpha, sw, sh);
+                float particleSize = (0.32f + fade * 0.22f) * scale * effect.particleScale[i];
+                WorldNanoRenderer.billboard(PARTICLE_TEXTURES[index], px, py, pz,
+                        particleSize, particleSize, (progress * 180f + i * 23f) * effect.spin[i],
+                        argb(rgb, alpha), index == 1 || index == 4 ? Blend.ADDITIVE : Blend.ADDITIVE);
             }
-            // Vertical highlight at the popping entity.
-            double beamHeight = (0.4D + eased * 1.2D) * effect.height;
-            fx.line3D(center.x, center.y + effect.height * 0.5D, center.z,
-                    center.x, center.y + effect.height * 0.5D + beamHeight, center.z,
-                    2.0f * (float) scale, base, fade * 0.4f, sw, sh);
+
+            double beamHeight = (0.45D + eased * 1.35D) * effect.height;
+            int beamColor = argb(baseRgb, fade * 0.3f);
+            WorldNanoRenderer.billboard(GLOW_TEXTURE, center.x, center.y + effect.height * 0.5D + beamHeight * 0.5D, center.z,
+                    0.4f * scale, (float) (beamHeight * 2.2D), 0f, beamColor, Blend.ADDITIVE);
+
+            for (int i = 0; i < 6; i++) {
+                double angle = i * Math.PI * 2.0 / 6.0 + effect.seed;
+                double radius = (0.25D + progress * 1.5D) * scale;
+                double px = center.x + Math.cos(angle) * radius;
+                double pz = center.z + Math.sin(angle) * radius;
+                double py = center.y + 0.1D + Math.sin(progress * Math.PI) * 0.8D;
+                WorldNanoRenderer.billboard(SPARKLE_TEXTURE, px, py, pz,
+                        0.22f * scale * fade, 0.22f * scale * fade, progress * 200f + i * 60f,
+                        argb(baseRgb, fade * 0.9f), Blend.ADDITIVE);
+            }
         }
-        projected = fx.hasPrimitives();
     }
 
-    @Override
-    public void onRenderHud(RenderHudEvent event) {
-        if (projected && fx.hasPrimitives())
-            Client.nanoVgManager.loadWorldAnchored(fx::draw);
+    private static int argb(int rgb, float alpha) {
+        int a = Math.clamp((int) (alpha * 255f), 0, 255);
+        return (a << 24) | (rgb & 0xFFFFFF);
     }
 
     private static final class TotemFx {
@@ -178,6 +208,9 @@ public class TotemPop extends Module {
         private final double[] vx = new double[PARTICLE_COUNT];
         private final double[] vy = new double[PARTICLE_COUNT];
         private final double[] vz = new double[PARTICLE_COUNT];
+        private final int[] textureIndex = new int[PARTICLE_COUNT];
+        private final float[] particleScale = new float[PARTICLE_COUNT];
+        private final float[] spin = new float[PARTICLE_COUNT];
 
         private TotemFx(Vec3 position, double height, Random random) {
             this.position = position;
@@ -185,10 +218,13 @@ public class TotemPop extends Module {
             this.seed = random.nextDouble() * 6.28D;
             for (int i = 0; i < PARTICLE_COUNT; i++) {
                 double angle = (i + random.nextDouble() * 0.8D) * Math.PI * 2.0D / PARTICLE_COUNT;
-                double speed = 0.55D + random.nextDouble() * 0.75D;
+                double speed = 0.55D + random.nextDouble() * 0.95D;
                 vx[i] = Math.cos(angle) * speed;
                 vz[i] = Math.sin(angle) * speed;
-                vy[i] = 0.25D + random.nextDouble() * 1.25D;
+                vy[i] = 0.3D + random.nextDouble() * 1.5D;
+                textureIndex[i] = i < PARTICLE_TEXTURES.length ? i : random.nextInt(PARTICLE_TEXTURES.length);
+                particleScale[i] = 0.7f + random.nextFloat() * 0.7f;
+                spin[i] = (random.nextBoolean() ? 1f : -1f) * (0.5f + random.nextFloat());
             }
         }
     }

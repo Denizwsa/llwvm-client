@@ -1,19 +1,19 @@
 package wsa.llwvm.hacks.features.render;
 
-import wsa.llwvm.Client;
 import wsa.llwvm.events.features.Render3DEvent;
-import wsa.llwvm.events.features.RenderHudEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.utils.input.Keys;
-import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderColors;
 import wsa.llwvm.utils.render.WorldFx;
+import wsa.llwvm.utils.render.WorldNanoRenderer;
+import wsa.llwvm.utils.render.WorldNanoRenderer.Blend;
 import wsa.llwvm.utils.value.BooleanValue;
 import wsa.llwvm.utils.value.ColorValue;
 import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.IntValue;
 import wsa.llwvm.utils.value.ListValue;
+import net.minecraft.resources.Identifier;
 
 import java.awt.Color;
 
@@ -39,8 +39,8 @@ public class WorldCubes extends Module {
     @Setting
     private final FloatValue glowBright = new FloatValue("Glow brightness", 1.8f, 0.5f, 4f).step(0.1f);
 
-    private final WorldFx fx = new WorldFx();
-    private boolean projected;
+    private static final Identifier GLOW = WorldNanoRenderer.texture("particles/glow.png");
+    private static final Identifier CIRCLE = WorldNanoRenderer.texture("particles/circle.png");
 
     public WorldCubes() {
         super("World Cubes", ModuleCategory.Render, Keys.KEY_UNKNOWN, false, true);
@@ -62,8 +62,6 @@ public class WorldCubes extends Module {
     }
 
     private void clear() {
-        fx.reset();
-        projected = false;
     }
 
     private Color gridColor(double seconds) {
@@ -76,50 +74,57 @@ public class WorldCubes extends Module {
 
     @Override
     public void onRender3D(Render3DEvent event) {
-        fx.reset();
-        projected = false;
         if (mc.player == null || mc.level == null)
             return;
-        float sw = NanoVGManager.getScaledScreenWidth();
-        float sh = NanoVGManager.getScaledScreenHeight();
+        if (!WorldNanoRenderer.ready())
+            return;
         double seconds = System.nanoTime() * 1.0E-9D;
         Color color = gridColor(seconds);
+        int rgb = color.getRGB() & 0xFFFFFF;
         float alpha = lineAlpha.get();
-        int radius = range.get();
-        int height = vRange.get();
+        int radius = Math.min(range.get(), 8);
+        int height = Math.min(vRange.get(), 4);
         int baseX = mc.player.blockPosition().getX();
         int baseY = mc.player.blockPosition().getY();
         int baseZ = mc.player.blockPosition().getZ();
-        float width = 1.05f;
+        float lineWidth = 0.035f;
         double pulse = 0.75D + 0.25D * Math.sin(seconds * 2.0D);
-
+        int lineColor = argb(rgb, alpha);
+        int verticalColor = argb(rgb, alpha * 0.85f);
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
-                double wx = baseX + x, wz = baseZ + z;
+                double wx = baseX + x;
+                double wz = baseZ + z;
                 for (int y = 0; y <= height; y++) {
                     double wy = baseY + y;
-                    fx.line3D(wx, wy, wz, wx + 1.0D, wy, wz, width, color, alpha, sw, sh);
-                    fx.line3D(wx, wy, wz, wx, wy, wz + 1.0D, width, color, alpha, sw, sh);
-                    fx.line3D(wx + 1.0D, wy, wz, wx + 1.0D, wy, wz + 1.0D, width, color, alpha, sw, sh);
-                    fx.line3D(wx, wy, wz + 1.0D, wx + 1.0D, wy, wz + 1.0D, width, color, alpha, sw, sh);
+                    WorldNanoRenderer.beam(GLOW, wx, wy, wz, wx + 1.0D, wy, wz,
+                            lineWidth, lineColor, Blend.ADDITIVE, false);
+                    WorldNanoRenderer.beam(GLOW, wx, wy, wz, wx, wy, wz + 1.0D,
+                            lineWidth, lineColor, Blend.ADDITIVE, false);
+                    WorldNanoRenderer.beam(GLOW, wx + 1.0D, wy, wz, wx + 1.0D, wy, wz + 1.0D,
+                            lineWidth, lineColor, Blend.ADDITIVE, false);
+                    WorldNanoRenderer.beam(GLOW, wx, wy, wz + 1.0D, wx + 1.0D, wy, wz + 1.0D,
+                            lineWidth, lineColor, Blend.ADDITIVE, false);
                 }
                 for (int y = 0; y <= height; y++) {
                     double wy = baseY + y;
-                    fx.line3D(wx, wy, wz, wx, wy + 1.0D, wz, width, color, alpha, sw, sh);
+                    WorldNanoRenderer.beam(GLOW, wx, wy, wz, wx, wy + 1.0D, wz,
+                            lineWidth, verticalColor, Blend.ADDITIVE, false);
                     if (showGlow.get() && ((x + z + y) & 1) == 0) {
-                        float dotRadius = (float) (2.0D + glowSize.get() * 9.0D);
-                        fx.dot3D(wx, wy, wz, dotRadius, color,
-                                (float) Math.min(0.55D, alpha * glowBright.get() * 0.5D * pulse), sw, sh);
+                        float dotSize = (float) (0.12D + glowSize.get() * 0.85D);
+                        float dotAlpha = (float) Math.min(0.75D, alpha * glowBright.get() * 0.65D * pulse);
+                        WorldNanoRenderer.billboard(GLOW, wx, wy, wz, dotSize, dotSize, 0f,
+                                argb(rgb, dotAlpha), Blend.ADDITIVE, false);
+                        WorldNanoRenderer.billboard(CIRCLE, wx, wy, wz, dotSize * 0.55f, dotSize * 0.55f, 0f,
+                                argb(0xFFFFFF, dotAlpha * 0.45f), Blend.ADDITIVE, false);
                     }
                 }
             }
         }
-        projected = fx.hasPrimitives();
     }
 
-    @Override
-    public void onRenderHud(RenderHudEvent event) {
-        if (projected && fx.hasPrimitives())
-            Client.nanoVgManager.loadWorldAnchored(fx::draw);
+    private static int argb(int rgb, float alpha) {
+        int a = Math.clamp((int) (alpha * 255f), 0, 255);
+        return (a << 24) | (rgb & 0xFFFFFF);
     }
 }
