@@ -1,20 +1,20 @@
 package wsa.llwvm.hacks.features.render;
 
-import wsa.llwvm.Client;
 import wsa.llwvm.events.features.AttackEvent;
 import wsa.llwvm.events.features.Render3DEvent;
-import wsa.llwvm.events.features.RenderHudEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.utils.input.Keys;
-import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderColors;
 import wsa.llwvm.utils.render.RenderUtil;
 import wsa.llwvm.utils.render.WorldFx;
+import wsa.llwvm.utils.render.shader.WorldShaderRenderer;
+import wsa.llwvm.utils.render.shader.WorldShaderRenderer.Blend;
 import wsa.llwvm.utils.value.ColorValue;
 import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.ListValue;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -40,9 +40,13 @@ public class CriticalHitEffect extends Module {
     @Setting
     private final ColorValue customColor = new ColorValue("Color", new Color(255, 215, 0));
 
+    private static final Identifier STAR = WorldShaderRenderer.texture("effects/star.png");
+    private static final Identifier SPARKLE = WorldShaderRenderer.texture("particles/sparkle.png");
+    private static final Identifier GLOW = WorldShaderRenderer.texture("particles/glow.png");
+    private static final Identifier RING = WorldShaderRenderer.texture("particles/circle.png");
+    private static final Identifier BURST = WorldShaderRenderer.texture("visuals/jumpcircle/circle_bold.png");
+
     private final List<Burst> bursts = new ArrayList<>();
-    private final WorldFx fx = new WorldFx();
-    private boolean projected;
 
     public CriticalHitEffect() {
         super("Critical Hit Effect", ModuleCategory.Render, Keys.KEY_UNKNOWN, false, true);
@@ -70,8 +74,6 @@ public class CriticalHitEffect extends Module {
 
     private void clear() {
         bursts.clear();
-        fx.reset();
-        projected = false;
     }
 
     @Override
@@ -106,16 +108,14 @@ public class CriticalHitEffect extends Module {
 
     @Override
     public void onRender3D(Render3DEvent event) {
-        fx.reset();
-        projected = false;
         if (mc.player == null || mc.level == null) {
             bursts.clear();
             return;
         }
+        if (!WorldShaderRenderer.ready())
+            return;
         long now = System.nanoTime();
         long lifetime = (long) (duration.get() * 1.0E9F);
-        float sw = NanoVGManager.getScaledScreenWidth();
-        float sh = NanoVGManager.getScaledScreenHeight();
         double seconds = now * 1.0E-9D;
         Iterator<Burst> iterator = bursts.iterator();
         while (iterator.hasNext()) {
@@ -133,45 +133,47 @@ public class CriticalHitEffect extends Module {
             Vec3 pos = RenderUtil.INSTANCE.getLerpedPos(entity, event.partialTicks);
             double centerY = pos.y + entity.getBbHeight() * 0.72D;
             Color color = burstColor(seconds);
+            int rgb = color.getRGB() & 0xFFFFFF;
             float fade = 1f - progress;
             float ease = 1f - fade * fade;
             float scale = size.get() * intensity.get();
-            double ringRadius = (0.25D + ease * 1.1D) * scale * 0.5D;
-            fx.ring3D(pos.x, centerY, pos.z,
-                    ringRadius, 0, 0,
-                    0, 0, ringRadius,
-                    28, 1.2f + fade * 2.6f, color, fade * 0.85f, sw, sh);
+            double radius = (0.25D + ease * 1.1D) * scale * 0.5D;
+            float ringSize = (float) (radius * 2.9D);
+            WorldShaderRenderer.billboard(RING, pos.x, centerY, pos.z, ringSize, ringSize,
+                    (float) Math.toDegrees(seconds), argb(rgb, fade * 0.85f), Blend.ADDITIVE);
             for (int i = 0; i < 3; i++) {
                 double y = pos.y + entity.getBbHeight() * (0.35D + i * 0.22D);
-                fx.ring3D(pos.x, y, pos.z,
-                        ringRadius * (0.8D + i * 0.15D), 0, 0,
-                        0, 0, ringRadius * (0.8D + i * 0.15D),
-                        24, 1.0f + fade * 1.4f, color, fade * 0.35f, sw, sh);
+                float layerSize = ringSize * (0.8f + i * 0.15f);
+                WorldShaderRenderer.billboard(RING, pos.x, y, pos.z, layerSize, layerSize,
+                        (float) Math.toDegrees(-seconds * 0.8D + i), argb(rgb, fade * 0.35f), Blend.ADDITIVE);
             }
-            float[] out = new float[2];
-            if (fx.project(pos.x, centerY, pos.z, sw, sh, out)) {
-                int spikes = 8;
-                float outer = (14f + ease * 30f) * scale;
-                float inner = outer * 0.28f;
-                float rotation = (float) (seconds * 1.4D);
-                for (int i = 0; i < spikes; i++) {
-                    double angle = rotation + i * Math.PI * 2.0D / spikes;
-                    float ox = (float) Math.cos(angle), oy = (float) Math.sin(angle);
-                    fx.segment(out[0] + ox * inner, out[1] + oy * inner,
-                            out[0] + ox * outer, out[1] + oy * outer,
-                            1.3f + fade * 2.6f, i % 2 == 0 ? Color.WHITE : color, fade * 0.95f);
-                }
-                fx.dot(out[0], out[1], 4f * scale * (0.6f + fade * 0.5f), color, fade * 0.9f);
-                fx.dot(out[0], out[1], 1.8f * scale, Color.WHITE, fade * 0.9f);
+            float starSize = (float) (0.85D + ease * 1.35D) * scale * 0.55f;
+            WorldShaderRenderer.billboard(STAR, pos.x, centerY, pos.z, starSize, starSize,
+                    (float) Math.toDegrees(seconds * 1.4D), argb(rgb, fade * 0.95f), Blend.ADDITIVE);
+            WorldShaderRenderer.billboard(SPARKLE, pos.x, centerY, pos.z, starSize * 0.75f, starSize * 0.75f,
+                    (float) Math.toDegrees(-seconds * 2.0D), argb(0xFFFFFF, fade * 0.85f), Blend.ADDITIVE);
+            WorldShaderRenderer.billboard(BURST, pos.x, centerY, pos.z, starSize * 1.5f, starSize * 1.5f,
+                    (float) Math.toDegrees(seconds * 0.9D), argb(rgb, fade * 0.6f), Blend.ADDITIVE);
+            WorldShaderRenderer.billboard(GLOW, pos.x, centerY, pos.z, starSize * 1.9f, starSize * 1.9f,
+                    0f, argb(rgb, fade * 0.45f), Blend.ADDITIVE);
+            int sparks = 8;
+            float outer = (0.5f + ease * 1.15f) * scale * 0.55f;
+            float rotation = (float) (seconds * 1.4D);
+            for (int i = 0; i < sparks; i++) {
+                double angle = rotation + i * Math.PI * 2.0D / sparks;
+                double px = pos.x + Math.cos(angle) * outer;
+                double py = centerY + Math.sin(angle) * outer;
+                float sparkSize = (0.22f + fade * 0.18f) * scale * 0.55f;
+                WorldShaderRenderer.billboard(i % 2 == 0 ? SPARKLE : STAR, px, py, pos.z + Math.sin(angle + 1.0D) * outer * 0.15D,
+                        sparkSize, sparkSize, (float) Math.toDegrees(seconds * 3.0D + i * 0.8D),
+                        argb(i % 2 == 0 ? 0xFFFFFF : rgb, fade * 0.95f), Blend.ADDITIVE);
             }
         }
-        projected = fx.hasPrimitives();
     }
 
-    @Override
-    public void onRenderHud(RenderHudEvent event) {
-        if (projected && fx.hasPrimitives())
-            Client.nanoVgManager.loadWorldAnchored(fx::draw);
+    private static int argb(int rgb, float alpha) {
+        int a = Math.clamp((int) (alpha * 255f), 0, 255);
+        return (a << 24) | (rgb & 0xFFFFFF);
     }
 
     private static final class Burst {

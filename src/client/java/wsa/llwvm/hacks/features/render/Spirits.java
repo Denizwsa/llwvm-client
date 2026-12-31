@@ -141,7 +141,7 @@ public class Spirits extends Module {
             int tailColor = argb(rgb, 0f);
             int headColor = argb(rgb, 0.72f);
             float ribbonWidth = (float) (0.075D * trailWidth.get() * scale);
-            WorldShaderRenderer.ribbon(GLOW, trail, ribbonWidth * 2.2f, tailColor, headColor, Blend.ADDITIVE);
+            WorldShaderRenderer.ribbon(GLOW, trail, ribbonWidth * 2.2f, tailColor, headColor, Blend.GLOW);
             WorldShaderRenderer.ribbon(SPARKLE, trail, ribbonWidth, tailColor,
                     argb(rgb, 0.85f), Blend.ADDITIVE);
             float headSize = (float) (0.34D * scale);

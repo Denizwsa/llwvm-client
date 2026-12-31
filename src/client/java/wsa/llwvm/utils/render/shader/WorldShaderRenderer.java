@@ -52,7 +52,8 @@ import java.util.Optional;
 public final class WorldShaderRenderer {
     public enum Blend {
         ADDITIVE,
-        ALPHA
+        ALPHA,
+        GLOW
     }
 
     private static final int FLOATS_PER_VERTEX = 9;
@@ -82,8 +83,10 @@ public final class WorldShaderRenderer {
 
     private static final RenderPipeline ADDITIVE_PIPELINE = pipeline("pipeline/world_fx_additive", ADDITIVE_BLEND, false);
     private static final RenderPipeline ALPHA_PIPELINE = pipeline("pipeline/world_fx_alpha", ALPHA_BLEND, false);
+    private static final RenderPipeline GLOW_PIPELINE = pipeline("pipeline/world_fx_glow", ADDITIVE_BLEND, false, "core/krs_world_glow");
     private static final RenderPipeline ADDITIVE_DEPTH_PIPELINE = pipeline("pipeline/world_fx_additive_depth", ADDITIVE_BLEND, true);
     private static final RenderPipeline ALPHA_DEPTH_PIPELINE = pipeline("pipeline/world_fx_alpha_depth", ALPHA_BLEND, true);
+    private static final RenderPipeline GLOW_DEPTH_PIPELINE = pipeline("pipeline/world_fx_glow_depth", ADDITIVE_BLEND, true, "core/krs_world_glow");
 
     private static final Map<BatchKey, Batch> BATCHES = new LinkedHashMap<>();
     private static final Map<Identifier, TextureEntry> TEXTURES = new HashMap<>();
@@ -109,10 +112,14 @@ public final class WorldShaderRenderer {
     }
 
     private static RenderPipeline pipeline(String path, BlendFunction blend, boolean depthTested) {
+        return pipeline(path, blend, depthTested, "core/krs_world_sprite");
+    }
+
+    private static RenderPipeline pipeline(String path, BlendFunction blend, boolean depthTested, String fragmentShader) {
         RenderPipeline.Builder builder = RenderPipeline.builder()
                 .withLocation(llwvm(path))
                 .withVertexShader(llwvm("core/krs_world_sprite"))
-                .withFragmentShader(llwvm("core/krs_world_sprite"))
+                .withFragmentShader(llwvm(fragmentShader))
                 .withBindGroupLayout(WORLD_GROUP)
                 .withVertexBinding(0, VERTEX_FORMAT)
                 .withColorTargetState(new ColorTargetState(blend))
@@ -158,6 +165,14 @@ public final class WorldShaderRenderer {
 
     public static void clear() {
         BATCHES.clear();
+    }
+
+    public static boolean hasQueued() {
+        for (Batch batch : BATCHES.values()) {
+            if (batch.size > 0)
+                return true;
+        }
+        return false;
     }
 
     private static Batch batch(Identifier texture, Blend blend, boolean depthTested) {
@@ -584,10 +599,19 @@ public final class WorldShaderRenderer {
                 if (texture == null)
                     continue;
                 RenderPipeline pipeline;
-                if (depthTested)
-                    pipeline = key.blend() == Blend.ADDITIVE ? ADDITIVE_DEPTH_PIPELINE : ALPHA_DEPTH_PIPELINE;
-                else
-                    pipeline = key.blend() == Blend.ADDITIVE ? ADDITIVE_PIPELINE : ALPHA_PIPELINE;
+                if (depthTested) {
+                    pipeline = switch (key.blend()) {
+                        case ADDITIVE -> ADDITIVE_DEPTH_PIPELINE;
+                        case ALPHA -> ALPHA_DEPTH_PIPELINE;
+                        case GLOW -> GLOW_DEPTH_PIPELINE;
+                    };
+                } else {
+                    pipeline = switch (key.blend()) {
+                        case ADDITIVE -> ADDITIVE_PIPELINE;
+                        case ALPHA -> ALPHA_PIPELINE;
+                        case GLOW -> GLOW_PIPELINE;
+                    };
+                }
                 pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
                 pass.setUniform("KrsWorld", uniformSlice);
                 pass.setUniform("Sampler0", texture.view(), linear);

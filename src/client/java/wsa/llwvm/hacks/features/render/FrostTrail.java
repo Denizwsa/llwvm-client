@@ -1,20 +1,20 @@
 package wsa.llwvm.hacks.features.render;
 
-import wsa.llwvm.Client;
 import wsa.llwvm.events.features.Render3DEvent;
-import wsa.llwvm.events.features.RenderHudEvent;
 import wsa.llwvm.events.features.TickEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
 import wsa.llwvm.utils.input.Keys;
-import wsa.llwvm.utils.nanovg.NanoVGManager;
 import wsa.llwvm.utils.render.RenderColors;
 import wsa.llwvm.utils.render.WorldFx;
+import wsa.llwvm.utils.render.shader.WorldShaderRenderer;
+import wsa.llwvm.utils.render.shader.WorldShaderRenderer.Blend;
 import wsa.llwvm.utils.value.BooleanValue;
 import wsa.llwvm.utils.value.ColorValue;
 import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.ListValue;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
 import java.awt.Color;
@@ -38,9 +38,11 @@ public class FrostTrail extends Module {
     @Setting
     private final BooleanValue glow = new BooleanValue("Glow", true);
 
+    private static final Identifier SNOWFLAKE = WorldShaderRenderer.texture("particles/snowflake.png");
+    private static final Identifier GLOW = WorldShaderRenderer.texture("particles/glow.png");
+    private static final Identifier SNOW = WorldShaderRenderer.texture("effects/snow.png");
+
     private final ArrayDeque<Footprint> footprints = new ArrayDeque<>();
-    private final WorldFx fx = new WorldFx();
-    private boolean projected;
     private Vec3 lastPos;
     private double distanceSinceStep;
     private boolean leftFoot;
@@ -71,8 +73,6 @@ public class FrostTrail extends Module {
 
     private void clear() {
         footprints.clear();
-        fx.reset();
-        projected = false;
         lastPos = null;
         distanceSinceStep = 0.0D;
         leftFoot = false;
@@ -122,18 +122,16 @@ public class FrostTrail extends Module {
 
     @Override
     public void onRender3D(Render3DEvent event) {
-        fx.reset();
-        projected = false;
         if (mc.player == null || mc.level == null) {
             footprints.clear();
             return;
         }
+        if (!WorldShaderRenderer.ready())
+            return;
         long now = System.nanoTime();
         long life = (long) (lifetime.get() * 1.0E9F);
         while (!footprints.isEmpty() && now - footprints.peekFirst().startNanos > life)
             footprints.removeFirst();
-        float sw = NanoVGManager.getScaledScreenWidth();
-        float sh = NanoVGManager.getScaledScreenHeight();
         double seconds = now * 1.0E-9D;
         Iterator<Footprint> iterator = footprints.iterator();
         while (iterator.hasNext()) {
@@ -145,30 +143,23 @@ public class FrostTrail extends Module {
             }
             float fade = 1f - progress;
             Color color = footprintColor(footprint, seconds);
-            double s = 0.16D * size.get() * (0.75D + 0.25D * fade);
-            double sin = Math.sin(footprint.yaw), cos = Math.cos(footprint.yaw);
-            double ux = cos * s, uz = sin * s;
-            double vx = -sin * s, vz = cos * s;
-            double y = footprint.y + 0.01D;
-            // Simple six-armed snowflake on the ground plane.
-            for (int i = 0; i < 3; i++) {
-                double angle = i * Math.PI / 3.0D;
-                double ax = (cos * Math.cos(angle) - sin * Math.sin(angle)) * s * 1.7D;
-                double az = (sin * Math.cos(angle) + cos * Math.sin(angle)) * s * 1.7D;
-                fx.line3D(footprint.x - ax, y, footprint.z - az, footprint.x + ax, y, footprint.z + az,
-                        1.1f + fade, color, fade * 0.85f, sw, sh);
+            int rgb = color.getRGB() & 0xFFFFFF;
+            float footSize = (float) (0.42D * size.get() * (0.75D + 0.25D * fade));
+            WorldShaderRenderer.ground(SNOWFLAKE, footprint.x, footprint.y + 0.012D, footprint.z,
+                    footSize, footSize, footprint.yaw, argb(rgb, fade * 0.9f), Blend.ADDITIVE, true);
+            WorldShaderRenderer.ground(SNOW, footprint.x, footprint.y + 0.008D, footprint.z,
+                    footSize * 1.6f, footSize * 1.6f, footprint.yaw + 0.5f, argb(rgb, fade * 0.35f),
+                    Blend.ADDITIVE, true);
+            if (glow.get()) {
+                WorldShaderRenderer.billboard(GLOW, footprint.x, footprint.y + 0.06D, footprint.z,
+                        footSize * 1.9f, footSize * 1.9f, 0f, argb(rgb, fade * 0.22f), Blend.ADDITIVE, true);
             }
-            fx.dot3D(footprint.x, y + 0.01D, footprint.z, 2.0f + fade * 1.8f, color, fade * 0.9f, sw, sh);
-            if (glow.get())
-                fx.dot3D(footprint.x, y, footprint.z, 4.6f * Math.max(0.5f, size.get()), color, fade * 0.16f, sw, sh);
         }
-        projected = fx.hasPrimitives();
     }
 
-    @Override
-    public void onRenderHud(RenderHudEvent event) {
-        if (projected && fx.hasPrimitives())
-            Client.nanoVgManager.loadWorldAnchored(fx::draw);
+    private static int argb(int rgb, float alpha) {
+        int a = Math.clamp((int) (alpha * 255f), 0, 255);
+        return (a << 24) | (rgb & 0xFFFFFF);
     }
 
     private record Footprint(double x, double y, double z, float yaw, long startNanos) {
