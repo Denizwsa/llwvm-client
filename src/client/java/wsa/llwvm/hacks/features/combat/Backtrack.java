@@ -70,7 +70,7 @@ public class Backtrack extends Module {
     private float simulatedPitch = 0.0F;
     private volatile boolean needFreeze = false;
     private long lastAttackMillis;
-    private boolean attackedWhileFrozen;
+    private boolean targetAttacked;
 
     public Backtrack() {
         super("Backtrack", ModuleCategory.Combat, Keys.KEY_UNKNOWN, false, true);
@@ -87,6 +87,7 @@ public class Backtrack extends Module {
 
     @Override
     public void onEnable() {
+        clearTracking();
     }
 
     @Override
@@ -101,7 +102,9 @@ public class Backtrack extends Module {
     @Override
     public void onRender3D(Render3DEvent event) {
         Entity target = lastAttackedEntity;
-        Vec3 serverTarget = needFreeze && target != null ? getTrackedPosition(target) : null;
+        boolean tracking = target != null && (needFreeze || targetAttacked)
+                && target.isAlive() && !target.isRemoved();
+        Vec3 serverTarget = tracking ? getTrackedPosition(target) : null;
         if (mc.player == null || mc.level == null) {
             BacktrackEsp.hide(this);
             PathLines.hide(this, TARGET_LINE);
@@ -191,10 +194,9 @@ public class Backtrack extends Module {
     public void onAttack(AttackEvent event) {
         Entity target = event.entity;
         if (target != null && target != mc.player && !(target instanceof FakePlayerEntity)) {
-            if (needFreeze && isTarget(target))
-                attackedWhileFrozen = true;
             setTarget(target);
             lastAttackMillis = System.currentTimeMillis();
+            targetAttacked = true;
         }
     }
 
@@ -235,8 +237,7 @@ public class Backtrack extends Module {
 
             Entity target = lastAttackedEntity;
             Vec3 position = getTrackedPosition(target);
-            if (target == null || position == null || attackedWhileFrozen || shouldRelease(target, position)) {
-                attackedWhileFrozen = false;
+            if (target == null || position == null || shouldRelease(target, position)) {
                 releasePackets();
             }
         } catch (Exception ignored) {
@@ -250,27 +251,15 @@ public class Backtrack extends Module {
             return;
 
         ensureSimulationInitialized(entity);
-
-        AABB beforeBox = entity.getBoundingBox();
         Vec3 afterPosition = simulateMovePacket(entity, packet);
-        AABB afterBox = makeBoundingBox(entity, afterPosition);
-        double beforeRange = Math.sqrt(beforeBox.distanceToSqr(mc.player.getEyePosition()));
-        double afterRange = Math.sqrt(afterBox.distanceToSqr(mc.player.getEyePosition()));
 
-        if (!needFreeze && packet.hasPosition() && shouldStartFreeze(entity, beforeRange, afterRange)) {
+        if (!needFreeze) {
+            if (!packet.hasPosition() || !shouldStartFreeze(entity, afterPosition))
+                return;
             startFreeze();
-            storePacket(event, packet, entity, afterPosition);
-            return;
         }
 
-        if (needFreeze && beforeRange > 8.0D && afterRange <= beforeRange) {
-            releasePackets();
-            return;
-        }
-
-        if (needFreeze) {
-            storePacket(event, packet, entity, afterPosition);
-        }
+        storePacket(event, packet, entity, afterPosition);
     }
 
     private void handleTeleportPacket(ReceivedPacketEvent event, ClientboundTeleportEntityPacket packet) {
@@ -283,9 +272,13 @@ public class Backtrack extends Module {
         PositionMoveRotation next = PositionMoveRotation.calculateAbsolute(current, packet.change(), packet.relatives());
         updateSimulation(next.position(), next.deltaMovement(), next.yRot(), next.xRot());
 
-        if (needFreeze) {
-            storePacket(event, packet, entity, next.position());
+        if (!needFreeze) {
+            if (!shouldStartFreeze(entity, next.position()))
+                return;
+            startFreeze();
         }
+
+        storePacket(event, packet, entity, next.position());
     }
 
     private void handlePositionSyncPacket(ReceivedPacketEvent event, ClientboundEntityPositionSyncPacket packet) {
@@ -297,9 +290,13 @@ public class Backtrack extends Module {
         Vec3 position = packet.position().endPosition();
         updateSimulation(position, simulatedDeltaMovement, packet.yRot(), packet.xRot());
 
-        if (needFreeze) {
-            storePacket(event, packet, entity, position);
+        if (!needFreeze) {
+            if (!shouldStartFreeze(entity, position))
+                return;
+            startFreeze();
         }
+
+        storePacket(event, packet, entity, position);
     }
 
     private Vec3 simulateMovePacket(Entity entity, ClientboundMoveEntityPacket packet) {
@@ -342,45 +339,26 @@ public class Backtrack extends Module {
             releasePackets();
     }
 
-    private boolean shouldStartFreeze(Entity entity, double beforeRange, double afterRange) {
+    private boolean shouldStartFreeze(Entity entity, Vec3 position) {
+        if (needFreeze || !targetAttacked)
+            return false;
         if (trackDelay.get() <= 0)
             return false;
-        double reach = mc.player.entityInteractionRange();
-        if (System.currentTimeMillis() - lastAttackMillis > COMBAT_WINDOW_MILLIS)
+        if (System.currentTimeMillis() - lastAttackMillis > COMBAT_WINDOW_MILLIS * 2L)
             return false;
-        if (beforeRange > reach + REACH_MARGIN || afterRange <= reach || afterRange > reach + MAX_DRIFT)
-            return false;
-        if (afterRange <= beforeRange + 0.02D)
-            return false;
-        if (entity instanceof Player player && player.hurtTime > getCalculatedMaxHurtTime())
-            return false;
-        return ticksUntilAttackReady() * 50L <= Math.clamp(trackDelay.get(), 0, 2000);
+        return position.distanceToSqr(mc.player.getEyePosition()) <= 10.0D * 10.0D;
     }
 
     private boolean shouldRelease(Entity target, Vec3 serverPosition) {
         if (timer.hasTimePassed(Math.clamp(trackDelay.get(), 0, 2000)))
             return true;
-
-        Vec3 eye = mc.player.getEyePosition();
-        double reach = mc.player.entityInteractionRange();
-        double realRange = Math.sqrt(makeBoundingBox(target, serverPosition).distanceToSqr(eye));
-        double shownRange = Math.sqrt(target.getBoundingBox().distanceToSqr(eye));
-        return realRange <= reach - 0.1D
-                || shownRange > reach + REACH_MARGIN
-                || serverPosition.distanceTo(target.position()) > MAX_DRIFT;
-    }
-
-    private int ticksUntilAttackReady() {
-        for (int ticks = 0; ticks <= 40; ticks++) {
-            if (mc.player.getAttackStrengthScale(ticks) >= READY_ATTACK_STRENGTH)
-                return ticks;
-        }
-        return 40;
+        if (serverPosition.distanceTo(target.position()) > MAX_DRIFT)
+            return true;
+        return serverPosition.distanceToSqr(mc.player.getEyePosition()) > 10.0D * 10.0D;
     }
 
     private void startFreeze() {
         timer.reset();
-        attackedWhileFrozen = false;
         needFreeze = true;
     }
 
@@ -395,7 +373,7 @@ public class Backtrack extends Module {
 
         while (!pendingPackets.isEmpty())
             PacketUtil.handlePacket(pendingPackets.removeFirst());
-        attackedWhileFrozen = false;
+        targetAttacked = false;
     }
 
     private void clearTracking() {
@@ -407,7 +385,7 @@ public class Backtrack extends Module {
         simulatedDeltaMovement = Vec3.ZERO;
         simulatedYaw = 0.0F;
         simulatedPitch = 0.0F;
-        attackedWhileFrozen = false;
+        targetAttacked = false;
         lastAttackMillis = 0L;
         needFreeze = false;
     }
@@ -438,6 +416,7 @@ public class Backtrack extends Module {
             if (needFreeze)
                 releasePackets();
             resetTarget();
+            targetAttacked = false;
             return false;
         }
 
@@ -449,6 +428,7 @@ public class Backtrack extends Module {
             if (needFreeze)
                 releasePackets();
             resetTarget();
+            targetAttacked = false;
             return false;
         }
 
