@@ -59,6 +59,9 @@ import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -81,7 +84,12 @@ public class KillAura extends Module {
     private static final int WURST_TP_REACH_ANGLE_STEPS = 12;
     private static final double WURST_TP_REACH_ANGLE_STEP = Math.PI / 12.0D;
     private static final int WURST_TP_PATH_ATTEMPTS = 4;
-    private static final int WURST_TP_MAX_DESTINATIONS = 24;
+    private static final int WURST_TP_MAX_DESTINATIONS = 40;
+    private static final int RANDOM_TP_PATH_ATTEMPTS = 10;
+    private static final int TELEPORT_SCORE_POOL = 4;
+    private static final double TELEPORT_SCORE_POOL_MARGIN = 10.0D;
+    private record TeleportCandidate(Vec3 position, double score) {
+    }
     private static final double[] SMART_ROTATION_OFFSETS = {
             0.0D, 0.03125D, 0.0625D, 0.09375D,
             0.125D, 0.15625D, 0.1875D, 0.21875D,
@@ -2456,6 +2464,25 @@ public class KillAura extends Module {
 
     private ResolvedTeleportPath resolveTeleportPath(Vec3 from, Entity target, boolean randomize) {
         if (!randomize) {
+            double attackReach = attackRange.get();
+            if (Double.isFinite(attackReach) && attackReach > 0.0D) {
+                double attackReachSquared = square(attackReach);
+                ArrayList<Vec3> destinations = collectReachDestinations(target, from, attackReach,
+                        attackReachSquared, !throughWalls.get());
+                int attempts = 0;
+                for (Vec3 destination : destinations) {
+                    if (attempts++ >= RANDOM_TP_PATH_ATTEMPTS)
+                        break;
+                    ArrayList<Vec3> paths = MainPathFinder.computePath(from, destination);
+                    if (paths == null || paths.isEmpty())
+                        continue;
+                    Vec3 arrival = paths.getLast();
+                    if (isSameBlockPosition(from, arrival)
+                            || !isValidRandomTeleportPosition(target, arrival, attackReachSquared))
+                        continue;
+                    return new ResolvedTeleportPath(arrival, paths);
+                }
+            }
             ArrayList<Vec3> paths = MainPathFinder.computePath(from, target.position());
             if (paths == null || paths.isEmpty())
                 return null;
@@ -2556,7 +2583,8 @@ public class KillAura extends Module {
             return null;
 
         Vec3 from = mc.player.position();
-        ArrayList<Vec3> destinations = collectWurstReachDestinations(target, attackReach, attackReachSquared, needsSight);
+        ArrayList<Vec3> destinations = collectReachDestinations(target, from, attackReach,
+                attackReachSquared, needsSight);
 
         for (Vec3 destination : destinations)
             if (!isSameBlockPosition(from, destination) && isClearTeleportSegment(from, destination))
@@ -2587,15 +2615,15 @@ public class KillAura extends Module {
         return new ResolvedTeleportPath(partialStep, directWurstHop(partialStep));
     }
 
-    private ArrayList<Vec3> collectWurstReachDestinations(Entity target, double attackReach, double attackReachSquared,
-                                                          boolean needsSight) {
-        ArrayList<Vec3> destinations = new ArrayList<>();
+    private ArrayList<Vec3> collectReachDestinations(Entity target, Vec3 from, double attackReach,
+                                                     double attackReachSquared, boolean needsSight) {
+        ArrayList<TeleportCandidate> candidates = new ArrayList<>();
         double minimumRadius = (target.getBbWidth() + mc.player.getBbWidth()) * 0.5D
                 + RANDOM_TP_COLLISION_MARGIN;
         double maximumRadius = attackReach + target.getBbWidth() * 0.5D
                 - RANDOM_TP_COLLISION_MARGIN;
         if (maximumRadius < minimumRadius)
-            return destinations;
+            return new ArrayList<>();
 
         double outerRadius = Math.max(minimumRadius, maximumRadius - WURST_TP_REACH_RADIUS_MARGIN);
         double innerRadius = Math.max(minimumRadius, (outerRadius + minimumRadius) * 0.5D);
@@ -2622,18 +2650,126 @@ public class KillAura extends Module {
                     Vec3 candidate = Vec3.atBottomCenterOf(blockPos);
                     if (!isValidRandomTeleportPosition(target, candidate, attackReachSquared))
                         continue;
-                    if (needsSight && !canSeeTargetFrom(target, candidate.add(0.0D, mc.player.getEyeHeight(), 0.0D)))
-                        continue;
 
-                    destinations.add(candidate);
-                    if (destinations.size() >= WURST_TP_MAX_DESTINATIONS)
-                        return destinations;
+                    candidates.add(new TeleportCandidate(candidate,
+                            scoreTeleportDestination(target, from, candidate, needsSight, attackReach)));
+                    if (candidates.size() >= WURST_TP_MAX_DESTINATIONS)
+                        return rankTeleportCandidates(candidates);
                     break;
                 }
             }
         }
 
-        return destinations;
+        return rankTeleportCandidates(candidates);
+    }
+
+    private ArrayList<Vec3> rankTeleportCandidates(ArrayList<TeleportCandidate> candidates) {
+        ArrayList<Vec3> ranked = new ArrayList<>(candidates.size());
+        if (candidates.isEmpty())
+            return ranked;
+        candidates.sort(Comparator.comparingDouble(TeleportCandidate::score).reversed());
+        int pool = 1;
+        double best = candidates.getFirst().score();
+        while (pool < candidates.size() && pool < TELEPORT_SCORE_POOL
+                && candidates.get(pool).score() >= best - TELEPORT_SCORE_POOL_MARGIN)
+            pool++;
+        int start = pool > 1 ? RandomUtil.nextInt(0, pool) : 0;
+        ranked.add(candidates.get(start).position());
+        for (int i = 0; i < candidates.size(); i++) {
+            if (i != start)
+                ranked.add(candidates.get(i).position());
+        }
+        return ranked;
+    }
+
+    private double scoreTeleportDestination(Entity target, Vec3 from, Vec3 candidate,
+                                            boolean needsSight, double attackReach) {
+        if (mc.level == null || mc.player == null)
+            return -1.0E9D;
+        BlockPos pos = new BlockPos(Mth.floor(candidate.x), Mth.floor(candidate.y), Mth.floor(candidate.z));
+        BlockState feet = mc.level.getBlockState(pos);
+        BlockState head = mc.level.getBlockState(pos.above());
+        BlockState below = mc.level.getBlockState(pos.below());
+        double score = 0.0D;
+        if (isTeleportHazard(feet) || isTeleportHazard(head))
+            score -= 260.0D;
+        boolean solidGround = below.getFluidState().isEmpty() && !below.isAir()
+                && !isTeleportHazard(below)
+                && !below.getCollisionShape(mc.level, pos.below()).isEmpty();
+        score += solidGround ? 50.0D : -110.0D;
+        if (candidate.y <= mc.level.getMinY() + 2.0D)
+            score -= 500.0D;
+        BlockPos aboveHead = pos.above(2);
+        if (mc.level.getBlockState(aboveHead).getCollisionShape(mc.level, aboveHead).isEmpty())
+            score += 8.0D;
+
+        int hazards = 0;
+        int openSides = 0;
+        BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0)
+                    continue;
+                probe.set(pos.getX() + dx, pos.getY(), pos.getZ() + dz);
+                BlockState side = mc.level.getBlockState(probe);
+                if (isTeleportHazard(side))
+                    hazards++;
+                probe.setY(pos.getY() - 1);
+                if (isTeleportHazard(mc.level.getBlockState(probe)))
+                    hazards++;
+                probe.setY(pos.getY());
+                if (Math.abs(dx) + Math.abs(dz) == 1) {
+                    boolean feetOpen = side.getCollisionShape(mc.level, probe).isEmpty()
+                            && !isTeleportHazard(side);
+                    BlockState sideHead = mc.level.getBlockState(probe.above());
+                    boolean headOpen = sideHead.getCollisionShape(mc.level, probe.above()).isEmpty()
+                            && !isTeleportHazard(sideHead);
+                    BlockState sideBelow = mc.level.getBlockState(probe.below());
+                    boolean floor = !sideBelow.getCollisionShape(mc.level, probe.below()).isEmpty();
+                    if (feetOpen && headOpen && floor)
+                        openSides++;
+                }
+            }
+        }
+        score += openSides * 6.0D;
+        score -= Math.min(hazards, 8) * 32.0D;
+
+        Vec3 eye = candidate.add(0.0D, mc.player.getEyeHeight(), 0.0D);
+        boolean sight = canSeeTargetFrom(target, eye);
+        if (sight)
+            score += 95.0D;
+        else if (needsSight)
+            score -= 160.0D;
+
+        double distance = candidate.distanceTo(target.getBoundingBox().getCenter());
+        double minimumRadius = (target.getBbWidth() + mc.player.getBbWidth()) * 0.5D
+                + RANDOM_TP_COLLISION_MARGIN;
+        double ideal = Math.min(attackReach * 0.72D,
+                Math.max(minimumRadius + 0.35D, attackReach - 0.75D));
+        score -= Math.abs(distance - ideal) * 4.0D;
+        if (distance < minimumRadius + 0.5D)
+            score -= 12.0D;
+
+        double dy = candidate.y - target.getBoundingBox().minY;
+        score -= Math.abs(dy) * 9.0D;
+        if (Math.abs(dy) > 1.5D)
+            score -= 18.0D;
+        score -= Math.abs(candidate.y - from.y) * 2.5D;
+        score -= from.distanceTo(candidate) * 1.1D;
+        return score;
+    }
+
+    private static boolean isTeleportHazard(BlockState state) {
+        if (state == null)
+            return true;
+        if (!state.getFluidState().isEmpty())
+            return true;
+        Block block = state.getBlock();
+        return block == Blocks.LAVA || block == Blocks.WATER || block == Blocks.FIRE
+                || block == Blocks.SOUL_FIRE || block == Blocks.CACTUS || block == Blocks.MAGMA_BLOCK
+                || block == Blocks.CAMPFIRE || block == Blocks.SOUL_CAMPFIRE || block == Blocks.POWDER_SNOW
+                || block == Blocks.SWEET_BERRY_BUSH || block == Blocks.WITHER_ROSE
+                || block == Blocks.COBWEB || block == Blocks.POINTED_DRIPSTONE;
     }
 
     private boolean canSeeTargetFrom(Entity target, Vec3 eyePosition) {
@@ -2726,6 +2862,9 @@ public class KillAura extends Module {
         double maximumRadiusSquared = square(maximumRadius);
         double attackReachSquared = square(attackReach);
         int baseY = Mth.floor(target.getBoundingBox().minY);
+        boolean needsSight = !throughWalls.get();
+        ArrayList<TeleportCandidate> candidates = new ArrayList<>();
+        HashSet<Long> visited = new HashSet<>();
 
         for (int attempt = 0; attempt < RANDOM_TP_ATTEMPTS; attempt++) {
             double angle = RandomUtil.nextDouble(0.0D, Math.PI * 2.0D);
@@ -2738,30 +2877,41 @@ public class KillAura extends Module {
                 int verticalOffset = RANDOM_TP_VERTICAL_OFFSETS[
                         (verticalOffsetStart + index) % RANDOM_TP_VERTICAL_OFFSETS.length
                 ];
-                Vec3 candidate = Vec3.atBottomCenterOf(new BlockPos(blockX, baseY + verticalOffset, blockZ));
+                BlockPos blockPos = new BlockPos(blockX, baseY + verticalOffset, blockZ);
+                if (!visited.add(blockPos.asLong()))
+                    continue;
+                Vec3 candidate = Vec3.atBottomCenterOf(blockPos);
                 if (isSameBlockPosition(from, candidate)
                         || !isValidRandomTeleportPosition(target, candidate, attackReachSquared))
                     continue;
-
-                if (wurst) {
-                    if (from.distanceToSqr(candidate) > square(WURST_TP_MAX_SEGMENT))
-                        continue;
-                    if (isClearTeleportSegment(from, candidate))
-                        return new ResolvedTeleportPath(candidate, directWurstHop(candidate));
-                    continue;
-                }
-
-                ArrayList<Vec3> paths = MainPathFinder.computePath(from, candidate);
-                if (paths == null || paths.isEmpty())
-                    continue;
-
-                Vec3 arrivalPosition = paths.getLast();
-                if (isSameBlockPosition(from, arrivalPosition)
-                        || !isValidRandomTeleportPosition(target, arrivalPosition, attackReachSquared))
-                    continue;
-
-                return new ResolvedTeleportPath(arrivalPosition, paths);
+                candidates.add(new TeleportCandidate(candidate,
+                        scoreTeleportDestination(target, from, candidate, needsSight, attackReach)));
+                break;
             }
+        }
+
+        ArrayList<Vec3> ranked = rankTeleportCandidates(candidates);
+        int pathAttempts = 0;
+        for (Vec3 candidate : ranked) {
+            if (wurst) {
+                if (from.distanceToSqr(candidate) > square(WURST_TP_MAX_SEGMENT))
+                    continue;
+                if (isClearTeleportSegment(from, candidate))
+                    return new ResolvedTeleportPath(candidate, directWurstHop(candidate));
+                continue;
+            }
+            if (pathAttempts++ >= RANDOM_TP_PATH_ATTEMPTS)
+                break;
+            ArrayList<Vec3> paths = MainPathFinder.computePath(from, candidate);
+            if (paths == null || paths.isEmpty())
+                continue;
+
+            Vec3 arrivalPosition = paths.getLast();
+            if (isSameBlockPosition(from, arrivalPosition)
+                    || !isValidRandomTeleportPosition(target, arrivalPosition, attackReachSquared))
+                continue;
+
+            return new ResolvedTeleportPath(arrivalPosition, paths);
         }
 
         return null;

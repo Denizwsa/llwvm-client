@@ -171,6 +171,7 @@ public final class ClickGui extends Screen {
         draggingMusicSeek = false;
         draggingMusicVolume = false;
         musicPendingSeek = -1f;
+        musicPendingVolume = -1f;
         musicBrowserOpen = false;
         musicBrowserHits.clear();
         spotifyDialogOpen = false;
@@ -339,6 +340,7 @@ public final class ClickGui extends Screen {
     private boolean draggingMusicSeek;
     private boolean draggingMusicVolume;
     private float musicPendingSeek = -1f;
+    private float musicPendingVolume = -1f;
     private String musicFeedback = "";
     private boolean musicBrowserOpen;
     private Path musicBrowserDir;
@@ -1835,6 +1837,7 @@ public final class ClickGui extends Screen {
 
     private void renderMusic(NVGU vg) {
         musicHits.clear();
+        if (SpotifyService.connected()) SpotifyService.ensureDevicesLoaded();
         boolean wide = contentW >= 560f;
         float gap = 12f;
         if (wide) {
@@ -1983,22 +1986,23 @@ public final class ClickGui extends Screen {
 
         float ccx = x + w / 2f;
         boolean noTracks = !hasTrack && !spotifyConnected;
+        String repeatState = MusicPlayer.activeRepeatState();
+        String repeatGlyph = "track".equals(repeatState)
+                ? MaterialIcon.REPEAT_ONE : MaterialIcon.REPEAT;
         musicCircleButton(vg, x + 32f, controlsCy, 28f, MaterialIcon.SHUFFLE,
-                false, MusicPlayer.shuffle(), "SHUFFLE", noTracks || spotify);
+                false, MusicPlayer.activeShuffle(), "SHUFFLE", noTracks);
         musicCircleButton(vg, ccx - 58f, controlsCy, 34f, MaterialIcon.SKIP_PREVIOUS,
                 false, false, "PREV", noTracks);
         musicCircleButton(vg, ccx, controlsCy, 44f, playing ? MaterialIcon.PAUSE : MaterialIcon.PLAY_ARROW,
                 true, false, "PLAY", noTracks);
         musicCircleButton(vg, ccx + 58f, controlsCy, 34f, MaterialIcon.SKIP_NEXT,
                 false, false, "NEXT", noTracks);
-        String repeatGlyph = MusicPlayer.repeatMode() == MusicPlayer.Repeat.ONE
-                ? MaterialIcon.REPEAT_ONE : MaterialIcon.REPEAT;
         musicCircleButton(vg, x + w - 32f, controlsCy, 28f, repeatGlyph,
-                false, MusicPlayer.repeatMode() != MusicPlayer.Repeat.OFF, "REPEAT", noTracks || spotify);
+                false, !"off".equals(repeatState), "REPEAT", noTracks);
 
         float vx = x + 42f;
         float vw = Math.max(16f, w - 92f);
-        float vol = MusicPlayer.volume();
+        float vol = MusicPlayer.activeVolume();
         musicVolumeX = vx;
         musicVolumeW = vw;
         boolean volHover = contains(vx - 4f, volumeCy - 10f, vw + 8f, 26f, lastMouseX, lastMouseY);
@@ -2220,7 +2224,8 @@ public final class ClickGui extends Screen {
 
         GuiKit.hairline(vg, x + 14f, x + w - 14f, y + 38f, 155);
 
-        String error = MusicPlayer.errorMessage();
+        String spotifyError = SpotifyService.connected() ? SpotifyService.errorMessage() : "";
+        String error = !spotifyError.isBlank() ? spotifyError : MusicPlayer.errorMessage();
         String note = !error.isBlank() ? error : musicFeedback;
         float footerH = note.isBlank() ? 8f : 24f;
         musicListX = x;
@@ -2344,6 +2349,10 @@ public final class ClickGui extends Screen {
                 SpotifyService.disconnect();
                 spotifyFeedback = wasConnecting ? "Spotify login cancelled" : "Disconnected from Spotify";
             }
+            case "SP_DEVICE" -> {
+                SpotifyService.cycleDevice();
+                spotifyFeedback = "Device: " + SpotifyService.deviceLabel();
+            }
             default -> {
             }
         }
@@ -2408,10 +2417,13 @@ public final class ClickGui extends Screen {
         WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED
                         ? "Spotify is ready" : "Direct Connect",
                 mx + 58f, ty + 16f, TEXT, 240, 10.5f, true, Alignment.LEFT_MIDDLE);
-        WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED
-                        ? "Open the Music Player to browse playlists and search"
+        WsaTheme.text(vg, GuiKit.fit(vg, status == SpotifyService.Status.CONNECTED
+                        ? "Device: " + SpotifyService.deviceLabel() + " · tap to switch"
                         : "Uses the built-in public Spotify client with PKCE",
+                        NVGFonts.INTER.getIdentifier(), 8.8f, mw - 90f),
                 mx + 58f, ty + 31f, MUTED, 195, 8.8f, false, Alignment.LEFT_MIDDLE);
+        if (status == SpotifyService.Status.CONNECTED)
+            spotifyDialogHits.add(new RectHit(mx + 18f, ty, mw - 36f, 46f, "SP_DEVICE"));
         ty += 60f;
         boolean busy = status == SpotifyService.Status.CONNECTING;
         float btnH = 34f;
@@ -2723,7 +2735,9 @@ public final class ClickGui extends Screen {
 
     private void setMusicVolumeAt(float mx) {
         if (musicVolumeW <= 0f) return;
-        MusicPlayer.setVolume(Math.clamp((mx - musicVolumeX) / musicVolumeW, 0f, 1f));
+        float value = Math.clamp((mx - musicVolumeX) / musicVolumeW, 0f, 1f);
+        musicPendingVolume = value;
+        MusicPlayer.previewActiveVolume(value);
     }
 
     private float musicSeekRatioAt(float mx) {
@@ -3220,9 +3234,9 @@ public final class ClickGui extends Screen {
                 } else if (id.equals("NEXT")) {
                     MusicPlayer.nextActive();
                 } else if (id.equals("SHUFFLE")) {
-                    MusicPlayer.toggleShuffle();
+                    MusicPlayer.toggleShuffleActive();
                 } else if (id.equals("REPEAT")) {
-                    MusicPlayer.cycleRepeat();
+                    MusicPlayer.cycleRepeatActive();
                 } else if (id.equals("IMPORT")) {
                     openMusicBrowser();
                 } else if (id.equals("SPOTIFY_OPEN")) {
@@ -3641,7 +3655,11 @@ public final class ClickGui extends Screen {
             musicPendingSeek = -1f;
             draggingMusicSeek = false;
         }
-        draggingMusicVolume = false;
+        if (draggingMusicVolume) {
+            if (musicPendingVolume >= 0f) MusicPlayer.commitActiveVolume(musicPendingVolume);
+            musicPendingVolume = -1f;
+            draggingMusicVolume = false;
+        }
         if (pendingHudSetting != null) {
             if ("EDITOR".equals(pendingHudSetting)) {
                 pendingHudSetting = null;

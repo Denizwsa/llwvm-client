@@ -136,7 +136,10 @@ public final class MusicScreen extends Screen {
         shownArtists.clear();
         shownLocal.clear();
         maxScroll = 0f;
-        if (SpotifyService.connected()) SpotifyService.loadLibrary();
+        if (SpotifyService.connected()) {
+            SpotifyService.loadLibrary();
+            SpotifyService.ensureDevicesLoaded();
+        }
         long now = System.currentTimeMillis();
         if (searchDueAt > 0L && now >= searchDueAt) {
             searchDueAt = 0L;
@@ -225,15 +228,16 @@ public final class MusicScreen extends Screen {
             iy += 42f;
         }
 
-        float cardH = 72f;
+        SpotifyService.Status st = SpotifyService.status();
+        boolean connected = st == SpotifyService.Status.CONNECTED;
+        boolean busy = st == SpotifyService.Status.CONNECTING;
+        String spotifyError = connected ? SpotifyService.errorMessage() : "";
+        float cardH = spotifyError.isBlank() ? 72f : 90f;
         float cy = sy + sh - cardH - 18f;
         float cx = sx + 14f;
         float cw = sw - 26f;
         vg.roundedRectangle(cx, cy, cw, cardH, 16f,
                 GuiKit.surface(Theme.surfaceContainerHigh(), 165));
-        SpotifyService.Status st = SpotifyService.status();
-        boolean connected = st == SpotifyService.Status.CONNECTED;
-        boolean busy = st == SpotifyService.Status.CONNECTING;
         if (connected) {
             SpotifyService.Profile profile = SpotifyService.profile();
             String name = profile != null && profile.name() != null && !profile.name().isBlank()
@@ -242,6 +246,11 @@ public final class MusicScreen extends Screen {
             WsaTheme.label(vg, "SPOTIFY", cx + 42f, cy + 16f, WsaTheme.ok(), 225);
             WsaTheme.text(vg, GuiKit.fit(vg, name, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10.2f, cw - 50f),
                     cx + 42f, cy + 30f, WsaTheme.text(), 240, 10.2f, true, Alignment.LEFT_MIDDLE);
+            if (!spotifyError.isBlank()) {
+                WsaTheme.text(vg, GuiKit.fit(vg, spotifyError, NVGFonts.INTER.getIdentifier(), 8.2f, cw - 20f),
+                        cx + 10f, cy + 46f, WsaTheme.danger(), 225, 8.2f, false,
+                        Alignment.LEFT_MIDDLE);
+            }
         } else {
             GuiKit.icon(vg, busy ? MaterialIcon.RELOAD : MaterialIcon.MUSIC_NOTE,
                     cx + 22f, cy + 24f, 14f, busy ? WsaTheme.accent() : WsaTheme.muted(), 230,
@@ -295,11 +304,31 @@ public final class MusicScreen extends Screen {
             case LOCAL -> "MP3 and WAV files in llwvm/music";
             default -> "Spotify";
         };
-        WsaTheme.text(vg, GuiKit.fit(vg, sub, NVGFonts.INTER.getIdentifier(), 9.6f, contentW - 120f),
+        boolean showDevice = SpotifyService.connected();
+        float devicePillW = showDevice ? Math.min(146f, Math.max(86f, contentW * 0.26f)) : 0f;
+        float subMax = Math.max(80f, contentW - 120f - (showDevice ? devicePillW + 12f : 0f));
+        WsaTheme.text(vg, GuiKit.fit(vg, sub, NVGFonts.INTER.getIdentifier(), 9.6f, subMax),
                 tx, ty + 24f, WsaTheme.muted(), 210, 9.6f, false, Alignment.LEFT_TOP);
         float closeS = 36f;
         float cx = winX + winW - 18f - closeS;
         float cy = winY + 16f;
+        if (showDevice) {
+            float pillH = 26f;
+            float pillX = cx - 10f - devicePillW;
+            float pillY = cy + (closeS - pillH) / 2f;
+            boolean pillHover = contains(pillX, pillY, devicePillW, pillH, mouseX, mouseY);
+            vg.roundedRectangle(pillX, pillY, devicePillW, pillH, pillH / 2f,
+                    pillHover ? Theme.onSurface(24)
+                            : GuiKit.surface(Theme.surfaceContainerHighest(), 180));
+            vg.roundedRectangleBorder(pillX, pillY, devicePillW, pillH, pillH / 2f, 1f,
+                    pillHover ? Theme.primary(150) : Theme.outlineVariant(120), Border.INSIDE);
+            String deviceText = "Device: " + SpotifyService.deviceLabel();
+            WsaTheme.text(vg, GuiKit.fit(vg, deviceText, NVGFonts.INTER.getIdentifier(), 8.6f,
+                            devicePillW - 16f), pillX + devicePillW / 2f, pillY + pillH / 2f,
+                    pillHover ? WsaTheme.text() : WsaTheme.muted(), 235, 8.6f, true,
+                    Alignment.CENTER_MIDDLE);
+            hits.add(new Hit(pillX, pillY, devicePillW, pillH, "DEVICE"));
+        }
         boolean closeHover = contains(cx, cy, closeS, closeS, mouseX, mouseY);
         GuiKit.iconButton(vg, cx + closeS / 2f, cy + closeS / 2f, closeS, MaterialIcon.CLOSE,
                 false, closeHover, false);
@@ -814,7 +843,7 @@ public final class MusicScreen extends Screen {
         GuiKit.card(vg, x, y, w, h, 20f, Theme.input(), 185, 170);
         boolean hasTrack = MusicPlayer.activeTitle() != null && !MusicPlayer.activeTitle().isBlank();
         boolean playing = MusicPlayer.activePlaying();
-        boolean spotify = MusicPlayer.activeSpotify();
+        boolean spotify = MusicPlayer.controlsSpotify();
         MusicPlayer.ensureActiveLyrics();
         float art = h - 30f;
         if (art > 76f) art = 76f;
@@ -858,20 +887,11 @@ public final class MusicScreen extends Screen {
 
         float cy = y + 32f;
         float shuffleX = controlsCx - 112f;
-        boolean spotifyNpShuffle = spotify && SpotifyService.nowPlaying() != null
-                && SpotifyService.nowPlaying().shuffle();
-        boolean shuffleOn = spotify ? spotifyNpShuffle : MusicPlayer.shuffle();
-        String repeatGlyph;
-        boolean repeatOn;
-        if (spotify && SpotifyService.nowPlaying() != null) {
-            String rs = SpotifyService.nowPlaying().repeatState();
-            repeatOn = rs != null && !rs.isBlank() && !"off".equals(rs);
-            repeatGlyph = "track".equals(rs) ? MaterialIcon.REPEAT_ONE : MaterialIcon.REPEAT;
-        } else {
-            repeatOn = MusicPlayer.repeatMode() != MusicPlayer.Repeat.OFF;
-            repeatGlyph = MusicPlayer.repeatMode() == MusicPlayer.Repeat.ONE
-                    ? MaterialIcon.REPEAT_ONE : MaterialIcon.REPEAT;
-        }
+        boolean shuffleOn = MusicPlayer.activeShuffle();
+        String repeatState = MusicPlayer.activeRepeatState();
+        boolean repeatOn = !"off".equals(repeatState);
+        String repeatGlyph = "track".equals(repeatState)
+                ? MaterialIcon.REPEAT_ONE : MaterialIcon.REPEAT;
         boolean noTracks = !hasTrack && !SpotifyService.connected();
         barButton(vg, shuffleX, cy, 28f, MaterialIcon.SHUFFLE, false, shuffleOn, "SHUFFLE", noTracks);
         barButton(vg, controlsCx - 58f, cy, 32f, MaterialIcon.SKIP_PREVIOUS, false, false, "PREV", noTracks);
@@ -894,9 +914,7 @@ public final class MusicScreen extends Screen {
             float vx = rx - 74f - 12f - vwMax - 22f;
             if (vx > controlsCx + 130f) {
                 float vol = draggingVolume && lastVolume >= 0f ? lastVolume
-                        : (spotify && SpotifyService.nowPlaying() != null
-                        && SpotifyService.nowPlaying().volumePercent() >= 0
-                        ? SpotifyService.nowPlaying().volumePercent() / 100f : MusicPlayer.volume());
+                        : MusicPlayer.activeVolume();
                 vol = Math.clamp(vol, 0f, 1f);
                 volX = vx;
                 volW = vwMax;
@@ -1082,27 +1100,15 @@ public final class MusicScreen extends Screen {
             return;
         }
         if (id.equals("SHUFFLE")) {
-            if (MusicPlayer.activeSpotify()) {
-                SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
-                SpotifyService.setShuffle(np == null || !np.shuffle());
-            } else {
-                MusicPlayer.toggleShuffle();
-            }
+            MusicPlayer.toggleShuffleActive();
             return;
         }
         if (id.equals("REPEAT")) {
-            if (MusicPlayer.activeSpotify()) {
-                SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
-                String cur = np == null || np.repeatState() == null ? "off" : np.repeatState();
-                String next = switch (cur) {
-                    case "off" -> "context";
-                    case "context" -> "track";
-                    default -> "off";
-                };
-                SpotifyService.setRepeat(next);
-            } else {
-                MusicPlayer.cycleRepeat();
-            }
+            MusicPlayer.cycleRepeatActive();
+            return;
+        }
+        if (id.equals("DEVICE")) {
+            SpotifyService.cycleDevice();
             return;
         }
         if (id.equals("LYRICS")) {
@@ -1230,7 +1236,7 @@ public final class MusicScreen extends Screen {
         }
         if (draggingVolume) {
             lastVolume = volW > 0f ? Math.clamp((mx - volX) / volW, 0f, 1f) : 0f;
-            if (!MusicPlayer.activeSpotify()) MusicPlayer.setVolume(lastVolume);
+            MusicPlayer.previewActiveVolume(lastVolume);
             return true;
         }
         return super.mouseDragged(event, dx, dy);
@@ -1249,13 +1255,8 @@ public final class MusicScreen extends Screen {
         }
         if (draggingVolume) {
             draggingVolume = false;
-            if (lastVolume >= 0f) {
-                if (MusicPlayer.activeSpotify()) {
-                    SpotifyService.setVolume(Math.round(lastVolume * 100f));
-                } else {
-                    MusicPlayer.setVolume(lastVolume);
-                }
-            }
+            if (lastVolume >= 0f)
+                MusicPlayer.commitActiveVolume(lastVolume);
             lastVolume = -1f;
         }
         return super.mouseReleased(event);

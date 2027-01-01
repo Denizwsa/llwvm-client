@@ -87,6 +87,8 @@ public final class SpotifyService {
 
     public record Profile(String id, String name, String imageUrl) {
     }
+    public record Device(String id, String name, boolean active) {
+    }
 
     public record SearchResults(String query, List<Track> tracks, List<Playlist> playlists,
                                 List<Album> albums, List<Artist> artists) {
@@ -147,7 +149,11 @@ public final class SpotifyService {
     private static volatile boolean recentLoading;
     private static final List<Track> likedTracks = new ArrayList<>();
     private static final Set<String> likedIds = ConcurrentHashMap.newKeySet();
-    private static final List<String> deviceList = new ArrayList<>();
+    private static final List<Device> deviceList = new ArrayList<>();
+    private static volatile String selectedDeviceId = "";
+    private static volatile long devicesFetchedAtMs;
+    private static volatile boolean devicesLoading;
+    private static volatile int volumePercent = -1;
     private static volatile int likedTotal;
     private static volatile boolean likedLoading;
     private static volatile boolean libraryStarted;
@@ -290,6 +296,10 @@ public final class SpotifyService {
             pendingState = "";
             rateLimitedUntilMs = 0L;
             rateLimitBackoffSeconds = 0L;
+            selectedDeviceId = "";
+            volumePercent = -1;
+            devicesFetchedAtMs = 0L;
+            devicesLoading = false;
             cancelPollLocked();
             persistLocked();
             clearLibraryLocked();
@@ -317,13 +327,12 @@ public final class SpotifyService {
             }
         }
         IO.execute(() -> {
-            int code = sendAuthorized("PUT", "https://api.spotify.com/v1/me/player/" + endpoint, null);
-            if (code == 204 || code == 200) {
+            ApiResponse response = runPlayerCommand("Spotify playback control failed", "PUT",
+                    "https://api.spotify.com/v1/me/player/" + endpoint, null, null, !shouldPause);
+            if (commandSucceeded(response.code()))
                 queuePoll(450L);
-            } else {
-                setError(apiFailure("Spotify playback control failed", code));
+            else
                 queuePoll(1500L);
-            }
         });
     }
 
@@ -331,12 +340,10 @@ public final class SpotifyService {
         if (!connected())
             return;
         IO.execute(() -> {
-            int code = sendAuthorized("POST", "https://api.spotify.com/v1/me/player/next", "");
-            if (code == 204 || code == 200) {
+            ApiResponse response = runPlayerCommand("Spotify skip failed", "POST",
+                    "https://api.spotify.com/v1/me/player/next", "", null, false);
+            if (commandSucceeded(response.code()))
                 queuePoll(700L);
-            } else {
-                setError(apiFailure("Spotify skip failed", code));
-            }
         });
     }
 
@@ -344,12 +351,10 @@ public final class SpotifyService {
         if (!connected())
             return;
         IO.execute(() -> {
-            int code = sendAuthorized("POST", "https://api.spotify.com/v1/me/player/previous", "");
-            if (code == 204 || code == 200) {
+            ApiResponse response = runPlayerCommand("Spotify previous failed", "POST",
+                    "https://api.spotify.com/v1/me/player/previous", "", null, false);
+            if (commandSucceeded(response.code()))
                 queuePoll(700L);
-            } else {
-                setError(apiFailure("Spotify previous failed", code));
-            }
         });
     }
 
@@ -367,14 +372,13 @@ public final class SpotifyService {
             }
         }
         IO.execute(() -> {
-            int code = sendAuthorized("PUT",
-                    "https://api.spotify.com/v1/me/player/seek?position_ms=" + target, null);
-            if (code == 204 || code == 200) {
+            ApiResponse response = runPlayerCommand("Spotify seek failed", "PUT",
+                    "https://api.spotify.com/v1/me/player/seek?position_ms=" + target,
+                    null, null, false);
+            if (commandSucceeded(response.code()))
                 queuePoll(900L);
-            } else {
-                setError(apiFailure("Spotify seek failed", code));
+            else
                 queuePoll(1500L);
-            }
         });
     }
 
@@ -459,8 +463,90 @@ public final class SpotifyService {
         return detailError;
     }
 
-    public static List<String> devices() {
-        return List.copyOf(deviceList);
+    public static List<Device> devices() {
+        synchronized (LOCK) {
+            return List.copyOf(deviceList);
+        }
+    }
+    public static Device activeDevice() {
+        synchronized (LOCK) {
+            for (Device device : deviceList) {
+                if (!selectedDeviceId.isBlank() && device.id().equals(selectedDeviceId))
+                    return device;
+            }
+            for (Device device : deviceList) {
+                if (device.active())
+                    return device;
+            }
+            return deviceList.isEmpty() ? null : deviceList.getFirst();
+        }
+    }
+    public static String deviceLabel() {
+        Device device = activeDevice();
+        return device == null ? "No device" : device.name();
+    }
+    public static void ensureDevicesLoaded() {
+        if (!connected() || devicesLoading)
+            return;
+        if (!deviceList.isEmpty() && System.currentTimeMillis() - devicesFetchedAtMs < 15_000L)
+            return;
+        if (System.currentTimeMillis() - devicesFetchedAtMs < 5_000L)
+            return;
+        loadDevices();
+    }
+    /** Cycles through available Spotify Connect devices and transfers playback there. */
+    public static void cycleDevice() {
+        if (!connected())
+            return;
+        synchronized (LOCK) {
+            if (deviceList.isEmpty()) {
+                loadDevices();
+                return;
+            }
+            int current = 0;
+            Device active = activeDeviceLocked();
+            if (active != null) {
+                for (int i = 0; i < deviceList.size(); i++) {
+                    if (deviceList.get(i).id().equals(active.id())) {
+                        current = i;
+                        break;
+                    }
+                }
+            }
+            Device next = deviceList.get((current + 1) % deviceList.size());
+            selectedDeviceId = next.id();
+        }
+        transferPlayback(selectedDeviceId, nowPlaying() != null && nowPlaying().playing());
+    }
+    public static void selectDevice(String deviceId) {
+        if (!connected() || deviceId == null || deviceId.isBlank())
+            return;
+        synchronized (LOCK) {
+            selectedDeviceId = deviceId;
+        }
+        transferPlayback(deviceId, nowPlaying() != null && nowPlaying().playing());
+    }
+    public static int volumePercent() {
+        synchronized (LOCK) {
+            return volumePercent;
+        }
+    }
+    /** Local optimistic update while dragging the volume slider; sends nothing. */
+    public static void previewVolume(int percent) {
+        synchronized (LOCK) {
+            volumePercent = Math.clamp(percent, 0, 100);
+        }
+    }
+    private static Device activeDeviceLocked() {
+        for (Device device : deviceList) {
+            if (!selectedDeviceId.isBlank() && device.id().equals(selectedDeviceId))
+                return device;
+        }
+        for (Device device : deviceList) {
+            if (device.active())
+                return device;
+        }
+        return deviceList.isEmpty() ? null : deviceList.getFirst();
     }
 
     /** Loads the user profile, playlists, liked songs and recently played once. */
@@ -475,6 +561,7 @@ public final class SpotifyService {
         refreshPlaylists();
         refreshLiked();
         refreshRecent();
+        loadDevices();
     }
 
     public static void refreshLibrary() {
@@ -485,6 +572,7 @@ public final class SpotifyService {
         refreshPlaylists();
         refreshLiked();
         refreshRecent();
+        loadDevices();
     }
 
     public static void refreshProfile() {
@@ -894,14 +982,10 @@ public final class SpotifyService {
     }
 
     private static void sendPlay(String jsonBody) {
-        ApiResponse response = apiSend("PUT", "https://api.spotify.com/v1/me/player/play", jsonBody);
-        if (response.code() == 204 || response.code() == 200 || response.code() == 202) {
+        ApiResponse response = runPlayerCommand("Spotify play failed", "PUT",
+                "https://api.spotify.com/v1/me/player/play", jsonBody, "application/json", true);
+        if (commandSucceeded(response.code()))
             queuePoll(700L);
-        } else if (response.code() == 404) {
-            setError("Start playback in Spotify first so a device is active");
-        } else {
-            setError("Spotify play failed (" + response.code() + ")");
-        }
     }
 
     public static void setShuffle(boolean enabled) {
@@ -919,9 +1003,10 @@ public final class SpotifyService {
             }
         }
         IO.execute(() -> {
-            apiSend("PUT", "https://api.spotify.com/v1/me/player/shuffle?state=" + enabled,
-                    null);
-            queuePoll(700L);
+            ApiResponse response = runPlayerCommand("Spotify shuffle failed", "PUT",
+                    "https://api.spotify.com/v1/me/player/shuffle?state=" + enabled, null, null, false);
+            if (commandSucceeded(response.code()))
+                queuePoll(700L);
         });
     }
 
@@ -944,8 +1029,10 @@ public final class SpotifyService {
             }
         }
         IO.execute(() -> {
-            apiSend("PUT", "https://api.spotify.com/v1/me/player/repeat?state=" + chosen, null);
-            queuePoll(700L);
+            ApiResponse response = runPlayerCommand("Spotify repeat failed", "PUT",
+                    "https://api.spotify.com/v1/me/player/repeat?state=" + chosen, null, null, false);
+            if (commandSucceeded(response.code()))
+                queuePoll(700L);
         });
     }
 
@@ -953,16 +1040,18 @@ public final class SpotifyService {
         if (!connected())
             return;
         int volume = Math.clamp(percent, 0, 100);
-        IO.execute(() -> apiSend("PUT",
-                "https://api.spotify.com/v1/me/player/volume?volume_percent=" + volume, null));
+        previewVolume(volume);
+        IO.execute(() -> runPlayerCommand("Spotify volume failed", "PUT",
+                "https://api.spotify.com/v1/me/player/volume?volume_percent=" + volume,
+                null, null, false));
     }
 
     public static void addToQueue(String trackUri) {
         if (!connected() || trackUri == null || trackUri.isBlank())
             return;
-        IO.execute(() -> apiSend("POST",
+        IO.execute(() -> runPlayerCommand("Spotify queue failed", "POST",
                 "https://api.spotify.com/v1/me/player/queue?uri="
-                        + URLEncoder.encode(trackUri, StandardCharsets.UTF_8), null));
+                        + URLEncoder.encode(trackUri, StandardCharsets.UTF_8), null, null, false));
     }
 
     public static void toggleLiked(String trackId) {
@@ -991,31 +1080,22 @@ public final class SpotifyService {
     }
 
     public static void loadDevices() {
-        if (!connected())
+        if (!connected() || devicesLoading)
             return;
+        devicesLoading = true;
+        devicesFetchedAtMs = System.currentTimeMillis();
         IO.execute(() -> {
-            ApiResponse response = apiGet("https://api.spotify.com/v1/me/player/devices");
-            if (response.code() != 200)
-                return;
-            List<String> next = new ArrayList<>();
             try {
-                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
-                for (JsonElement element : array(json, "devices")) {
-                    if (!element.isJsonObject())
-                        continue;
-                    JsonObject device = element.getAsJsonObject();
-                    String id = string(device, "id");
-                    if (id.isBlank())
-                        continue;
-                    String name = string(device, "name");
-                    boolean active = device.has("is_active") && device.get("is_active").getAsBoolean();
-                    next.add((active ? "* " : "") + (name.isBlank() ? "Device" : name) + "\t" + id);
+                ApiResponse response = apiGet("https://api.spotify.com/v1/me/player/devices");
+                if (response.code() != 200) {
+                    if (response.code() > 0)
+                        setError(apiFailure("Spotify devices failed", response.code()));
+                    return;
                 }
-            } catch (Exception ignored) {
-            }
-            synchronized (LOCK) {
-                deviceList.clear();
-                deviceList.addAll(next);
+                applyDevices(response.body());
+                devicesFetchedAtMs = System.currentTimeMillis();
+            } finally {
+                devicesLoading = false;
             }
         });
     }
@@ -1023,11 +1103,136 @@ public final class SpotifyService {
     public static void transferPlayback(String deviceId, boolean play) {
         if (!connected() || deviceId == null || deviceId.isBlank())
             return;
+        synchronized (LOCK) {
+            selectedDeviceId = deviceId;
+        }
         String body = "{\"device_ids\":[\"" + escape(deviceId) + "\"],\"play\":" + play + "}";
         IO.execute(() -> {
-            apiSend("PUT", "https://api.spotify.com/v1/me/player", body);
-            queuePoll(900L);
+            ApiResponse response = apiRequest("PUT", "https://api.spotify.com/v1/me/player",
+                    body, "application/json", 0);
+            if (commandSucceeded(response.code())) {
+                clearCommandError();
+                queuePoll(900L);
+            } else {
+                reportCommandError("Spotify device transfer failed", response.code());
+            }
         });
+    }
+
+    private static void applyDevices(String body) {
+        List<Device> next = new ArrayList<>();
+        try {
+            JsonObject json = JsonParser.parseString(body).getAsJsonObject();
+            for (JsonElement element : array(json, "devices")) {
+                if (!element.isJsonObject())
+                    continue;
+                JsonObject device = element.getAsJsonObject();
+                String id = string(device, "id");
+                if (id.isBlank())
+                    continue;
+                String name = string(device, "name");
+                boolean active = device.has("is_active") && device.get("is_active").getAsBoolean();
+                next.add(new Device(id, name.isBlank() ? "Device" : name, active));
+            }
+        } catch (Exception ignored) {
+        }
+        synchronized (LOCK) {
+            deviceList.clear();
+            deviceList.addAll(next);
+            boolean selectedValid = false;
+            if (!selectedDeviceId.isBlank()) {
+                for (Device device : next) {
+                    if (device.id().equals(selectedDeviceId)) {
+                        selectedValid = true;
+                        break;
+                    }
+                }
+            }
+            if (!selectedValid) {
+                selectedDeviceId = "";
+                for (Device device : next) {
+                    if (device.active()) {
+                        selectedDeviceId = device.id();
+                        break;
+                    }
+                }
+                if (selectedDeviceId.isBlank() && !next.isEmpty())
+                    selectedDeviceId = next.getFirst().id();
+            }
+        }
+    }
+
+    private static void fetchDevicesNow() {
+        ApiResponse response = apiGet("https://api.spotify.com/v1/me/player/devices");
+        if (response.code() != 200)
+            return;
+        applyDevices(response.body());
+        devicesFetchedAtMs = System.currentTimeMillis();
+    }
+
+    /** Transfers playback to the preferred/active device when a command reports 404. */
+    private static boolean prepareDeviceForCommand(boolean activatePlayback) {
+        fetchDevicesNow();
+        Device device;
+        synchronized (LOCK) {
+            device = activeDeviceLocked();
+        }
+        if (device == null) {
+            setError("No Spotify device found. Open Spotify on a phone or computer, then try again.");
+            return false;
+        }
+        boolean keepPlaying = activatePlayback || (nowPlaying() != null && nowPlaying().playing());
+        ApiResponse transfer = apiRequest("PUT", "https://api.spotify.com/v1/me/player",
+                "{\"device_ids\":[\"" + escape(device.id()) + "\"],\"play\":" + keepPlaying + "}",
+                "application/json", 0);
+        if (!commandSucceeded(transfer.code())) {
+            reportCommandError("Spotify device transfer failed", transfer.code());
+            return false;
+        }
+        try {
+            Thread.sleep(350L);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        queuePoll(900L);
+        return true;
+    }
+
+    private static ApiResponse runPlayerCommand(String label, String method, String url, String body,
+                                                String contentType, boolean activatePlayback) {
+        ApiResponse response = apiRequest(method, url, body, contentType, 0);
+        if (response.code() == 404) {
+            if (!prepareDeviceForCommand(activatePlayback))
+                return response;
+            response = apiRequest(method, url, body, contentType, 0);
+        }
+        if (commandSucceeded(response.code()))
+            clearCommandError();
+        else if (response.code() > 0)
+            reportCommandError(label, response.code());
+        return response;
+    }
+
+    private static boolean commandSucceeded(int code) {
+        return code >= 200 && code < 300;
+    }
+
+    private static void clearCommandError() {
+        synchronized (LOCK) {
+            if (status == Status.CONNECTED)
+                errorMessage = "";
+        }
+    }
+
+    private static void reportCommandError(String label, int code) {
+        if (code == 429)
+            setError("Spotify rate limited, wait a moment");
+        else if (code == 403)
+            setError("Spotify Premium is required to control playback");
+        else if (code == 404)
+            setError("No active Spotify device. Open Spotify on a phone or computer.");
+        else if (code > 0)
+            setError(label + " (" + code + ")");
     }
 
     // ------------------------------------------------------------------ images
@@ -1214,6 +1419,10 @@ public final class SpotifyService {
         detailLoading = false;
         detailError = "";
         deviceList.clear();
+        selectedDeviceId = "";
+        devicesFetchedAtMs = 0L;
+        devicesLoading = false;
+        volumePercent = -1;
         IMAGE_CACHE.clear();
         IMAGE_IN_FLIGHT.clear();
         IMAGE_FAILED.clear();
@@ -1597,6 +1806,8 @@ public final class SpotifyService {
                 if (device.has("volume_percent") && !device.get("volume_percent").isJsonNull())
                     volume = device.get("volume_percent").getAsInt();
             }
+            if (volume >= 0)
+                volumePercent = Math.clamp(volume, 0, 100);
             NowPlaying next = new NowPlaying(
                     track.id(),
                     track.title(),

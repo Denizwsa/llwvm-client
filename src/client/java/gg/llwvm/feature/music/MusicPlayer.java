@@ -221,7 +221,7 @@ public final class MusicPlayer {
     }
 
     /** True when transport controls should be sent to Spotify rather than the local engine. */
-    private static boolean spotifyControlTarget() {
+    public static boolean controlsSpotify() {
         return spotifyPreferred && (SpotifyService.hasTrack() || SpotifyService.connected());
     }
 
@@ -245,16 +245,19 @@ public final class MusicPlayer {
     }
 
     public static String activeTitle() {
-        SpotifyService.NowPlaying np = spotifyNow();
-        if (np != null)
-            return np.title();
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            return np == null ? null : np.title();
+        }
         Track track = current();
         return track == null ? null : track.displayName();
     }
 
     public static String activeArtist() {
-        SpotifyService.NowPlaying np = spotifyNow();
-        if (np != null) {
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            if (np == null)
+                return "";
             String artists = np.artists();
             return artists == null ? "" : artists;
         }
@@ -267,8 +270,10 @@ public final class MusicPlayer {
     }
 
     public static String activeAlbum() {
-        SpotifyService.NowPlaying np = spotifyNow();
-        if (np != null) {
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            if (np == null)
+                return "";
             String album = np.album();
             return album == null ? "" : album;
         }
@@ -276,40 +281,47 @@ public final class MusicPlayer {
     }
 
     public static String activeImageUrl() {
-        SpotifyService.NowPlaying np = spotifyNow();
+        if (!controlsSpotify())
+            return "";
+        SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
         return np != null && np.hasArt() ? np.imageUrl() : "";
     }
 
     public static byte[] activeArtworkBytes() {
-        SpotifyService.NowPlaying np = spotifyNow();
+        if (!controlsSpotify())
+            return null;
+        SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
         return np != null && np.hasArt() ? SpotifyService.artworkBytes() : null;
     }
 
     public static long activeDurationMs() {
-        SpotifyService.NowPlaying np = spotifyNow();
-        if (np != null)
-            return np.durationMs();
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            return np == null ? 0L : np.durationMs();
+        }
         Track track = current();
         return track == null ? 0L : track.durationMs;
     }
 
     public static long activePositionMs() {
-        if (spotifyNow() != null)
-            return SpotifyService.positionMs();
+        if (controlsSpotify())
+            return SpotifyService.nowPlaying() == null ? 0L : SpotifyService.positionMs();
         return positionMs();
     }
 
     public static boolean activePlaying() {
-        SpotifyService.NowPlaying np = spotifyNow();
-        if (np != null)
-            return np.playing();
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            return np != null && np.playing();
+        }
         return isPlaying();
     }
 
     public static String activeKey() {
-        SpotifyService.NowPlaying np = spotifyNow();
-        if (np != null)
-            return "spotify:" + np.id() + ":" + np.durationMs() + ":" + np.title();
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            return np == null ? "" : "spotify:" + np.id() + ":" + np.durationMs() + ":" + np.title();
+        }
         Track track = current();
         if (track == null)
             return "";
@@ -317,8 +329,12 @@ public final class MusicPlayer {
     }
 
     public static void ensureActiveLyrics() {
-        SpotifyService.NowPlaying np = spotifyNow();
-        if (np != null) {
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            if (np == null) {
+                LyricsService.clear();
+                return;
+            }
             LyricsService.request("spotify:" + np.id() + ":" + np.durationMs() + ":" + np.title(),
                     np.title(), np.artists(), np.album(), np.durationMs());
             return;
@@ -336,7 +352,7 @@ public final class MusicPlayer {
     }
 
     public static void toggleActive() {
-        if (spotifyControlTarget()) {
+        if (controlsSpotify()) {
             spotifyPreferred = true;
             SpotifyService.togglePlayback();
         } else {
@@ -345,7 +361,7 @@ public final class MusicPlayer {
     }
 
     public static void nextActive() {
-        if (spotifyControlTarget()) {
+        if (controlsSpotify()) {
             spotifyPreferred = true;
             SpotifyService.next();
         } else {
@@ -354,7 +370,7 @@ public final class MusicPlayer {
     }
 
     public static void previousActive() {
-        if (spotifyControlTarget()) {
+        if (controlsSpotify()) {
             spotifyPreferred = true;
             SpotifyService.previous();
         } else {
@@ -363,12 +379,89 @@ public final class MusicPlayer {
     }
 
     public static void seekActiveMs(long ms) {
-        if (spotifyControlTarget()) {
+        if (controlsSpotify()) {
             spotifyPreferred = true;
             SpotifyService.seekMs(ms);
         } else {
             seekMs(ms);
         }
+    }
+
+    public static boolean activeShuffle() {
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            return np != null && np.shuffle();
+        }
+        return shuffle();
+    }
+
+    public static String activeRepeatState() {
+        if (controlsSpotify()) {
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            String state = np == null ? null : np.repeatState();
+            return state == null || state.isBlank() ? "off" : state;
+        }
+        return switch (repeatMode()) {
+            case OFF -> "off";
+            case ALL -> "context";
+            case ONE -> "track";
+        };
+    }
+
+    public static void toggleShuffleActive() {
+        if (controlsSpotify()) {
+            spotifyPreferred = true;
+            SpotifyService.setShuffle(!activeShuffle());
+        } else {
+            toggleShuffle();
+        }
+    }
+
+    public static void cycleRepeatActive() {
+        if (controlsSpotify()) {
+            spotifyPreferred = true;
+            String next = switch (activeRepeatState()) {
+                case "off" -> "context";
+                case "context" -> "track";
+                default -> "off";
+            };
+            SpotifyService.setRepeat(next);
+        } else {
+            cycleRepeat();
+        }
+    }
+
+    public static float activeVolume() {
+        if (controlsSpotify()) {
+            int percent = SpotifyService.volumePercent();
+            if (percent >= 0)
+                return percent / 100f;
+            SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+            if (np != null && np.volumePercent() >= 0)
+                return np.volumePercent() / 100f;
+            return volume();
+        }
+        return volume();
+    }
+
+    public static void previewActiveVolume(float value) {
+        if (Float.isNaN(value))
+            return;
+        float clamped = Math.clamp(value, 0f, 1f);
+        if (controlsSpotify())
+            SpotifyService.previewVolume(Math.round(clamped * 100f));
+        else
+            setVolume(clamped);
+    }
+
+    public static void commitActiveVolume(float value) {
+        if (Float.isNaN(value))
+            return;
+        float clamped = Math.clamp(value, 0f, 1f);
+        if (controlsSpotify())
+            SpotifyService.setVolume(Math.round(clamped * 100f));
+        else
+            setVolume(clamped);
     }
 
     public static void toggle() {
