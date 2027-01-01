@@ -1,6 +1,9 @@
 package wsa.llwvm.hacks.features.render;
 
 import gg.llwvm.gui.Theme;
+import gg.llwvm.feature.music.MusicPlayer;
+import gg.llwvm.feature.music.SpotifyService;
+import java.io.ByteArrayInputStream;
 import wsa.llwvm.Client;
 import wsa.llwvm.events.features.KeyboardEvent;
 import wsa.llwvm.events.features.Render3DEvent;
@@ -324,6 +327,8 @@ public class Interface extends Module {
 
     private static float[] moduleListRows = new float[96];
     private static int moduleListRowCount;
+    private static String spotifyHudArtUrl = "";
+    private static String spotifyHudArtTexture = "";
 
     public static float moduleListLeftEdge(float top, float bottom) {
         if (!ModuleManager.getModuleState(Interface.class))
@@ -3384,11 +3389,125 @@ public class Interface extends Module {
                     renderTabGuiBody(vg, tabGuiCategories, tabGuiModules);
 
                 DynamicIsland.render(vg);
+                if (gg.llwvm.gui.Hud.SPOTIFY_HUD.get())
+                    renderSpotifyHud(vg);
 
             });
         });
     }
 
+
+    private static String ensureSpotifyHudArtTexture(NVGU vg) {
+        SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+        byte[] bytes = SpotifyService.artworkBytes();
+        if (np == null || !np.hasArt() || bytes == null || bytes.length == 0) {
+            spotifyHudArtUrl = "";
+            spotifyHudArtTexture = "";
+            return null;
+        }
+        String url = np.imageUrl();
+        if (!url.equals(spotifyHudArtUrl)) {
+            spotifyHudArtUrl = url;
+            spotifyHudArtTexture = "llwvm-art-" + Integer.toHexString(url.hashCode());
+        }
+        String key = spotifyHudArtTexture;
+        if (key.isBlank()) return null;
+        if (vg.hasTexture(key)) return key;
+        try {
+            vg.createTexture(key, new ByteArrayInputStream(bytes));
+        } catch (Exception ignored) {
+            return null;
+        }
+        return vg.hasTexture(key) ? key : null;
+    }
+
+    private static String formatSpotifyTime(long ms) {
+        long total = Math.max(0L, ms) / 1000L;
+        long minutes = total / 60L;
+        long seconds = total % 60L;
+        return (minutes < 10 ? "0" : "") + minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+    }
+
+    private static void renderSpotifyHud(NVGU vg) {
+        boolean connected = SpotifyService.connected();
+        SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+        if (!connected && np == null)
+            return;
+        float screenH = NanoVGManager.getScaledScreenHeight();
+        float w = 268f;
+        float h = 78f;
+        float x = 12f;
+        float y = Math.max(12f, screenH - h - 42f);
+        HudLayout.begin(vg, HudLayout.SPOTIFY, x, y, w, h);
+        try {
+            boolean hasTrack = np != null;
+            boolean playing = hasTrack && np.playing();
+            Color card = Theme.surfaceContainerHigh(232);
+            vg.roundedRectangle(x, y, w, h, 18f, card);
+            vg.roundedRectangleBorder(x, y, w, h, 18f, 1f,
+                    Theme.outlineVariant(145), org.nvgu.util.Border.INSIDE);
+            float art = h - 18f;
+            float artX = x + 9f;
+            float artY = y + 9f;
+            boolean artDrawn = false;
+            String tex = ensureSpotifyHudArtTexture(vg);
+            if (tex != null) {
+                try {
+                    vg.texturedRoundedRectangle(artX, artY, art, art, 13f, tex);
+                    artDrawn = true;
+                } catch (Exception ignored) {
+                }
+            }
+            if (!artDrawn) {
+                vg.roundedRectangle(artX, artY, art, art, 13f,
+                        hasTrack ? Theme.primaryContainer(235) : Theme.surfaceContainerHighest(235));
+                Color glyphColor = hasTrack ? Theme.onPrimaryContainer() : Theme.muted();
+                vg.text(playing ? MaterialIcon.GRAPHIC_EQ : MaterialIcon.MUSIC_NOTE,
+                        artX + art / 2f, artY + art / 2f, WsaTheme.withAlpha(glyphColor, 235),
+                        NVGFonts.ICON.getIdentifier(), art * 0.42f, Alignment.CENTER_MIDDLE);
+            }
+            vg.roundedRectangleBorder(artX, artY, art, art, 13f, 1f,
+                    Theme.outlineVariant(120), org.nvgu.util.Border.INSIDE);
+            float tx = artX + art + 11f;
+            float tw = Math.max(40f, x + w - 12f - tx);
+            String title = hasTrack && np.title() != null && !np.title().isBlank()
+                    ? np.title() : (connected ? "Spotify" : "Spotify not connected");
+            String artist = hasTrack && np.artists() != null && !np.artists().isBlank()
+                    ? np.artists()
+                    : (connected ? "Nothing playing" : "Click Connect to start");
+            WsaTheme.text(vg, fitSpotifyHud(vg, title, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 11.2f, tw),
+                    tx, y + 21f, Theme.text(), 248, 11.2f, true, Alignment.LEFT_MIDDLE);
+            WsaTheme.text(vg, fitSpotifyHud(vg, artist, NVGFonts.INTER.getIdentifier(), 9.2f, tw),
+                    tx, y + 37f, Theme.muted(), 220, 9.2f, false, Alignment.LEFT_MIDDLE);
+            float barX = tx;
+            float barY = y + 53f;
+            float barW = tw;
+            long duration = hasTrack ? np.durationMs() : 0L;
+            long pos = hasTrack ? SpotifyService.positionMs() : 0L;
+            float ratio = duration > 0L ? Math.clamp((float) pos / (float) duration, 0f, 1f) : 0f;
+            vg.roundedRectangle(barX, barY, barW, 4f, 2f, Theme.surfaceContainerHighest(210));
+            if (ratio > 0f)
+                vg.roundedRectangle(barX, barY, Math.max(4f, barW * ratio), 4f, 2f, Theme.accent());
+            String left = hasTrack ? formatSpotifyTime(pos) : "--:--";
+            String right = hasTrack ? formatSpotifyTime(duration) : "";
+            WsaTheme.text(vg, left, barX, y + 65f, Theme.muted(), 200, 8.2f, true,
+                    Alignment.LEFT_MIDDLE);
+            WsaTheme.text(vg, right, barX + barW, y + 65f, Theme.muted(), 200, 8.2f, true,
+                    Alignment.RIGHT_MIDDLE);
+        } finally {
+            HudLayout.end(vg);
+        }
+    }
+
+    private static String fitSpotifyHud(NVGU vg, String text, String font, float size, float maxWidth) {
+        if (text == null) return "";
+        if (vg.textWidth(text, font, size) <= maxWidth) return text;
+        String ellipsis = "…";
+        int end = text.length();
+        while (end > 0 && vg.textWidth(text.substring(0, end) + ellipsis, font, size) > maxWidth)
+            end--;
+        return end <= 0 ? ellipsis : text.substring(0, end) + ellipsis;
+    }
 
     private static float[] arraylistBounds(List<ModuleListRenderEntry> entries) {
         float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxR = 0f, maxB = 0f;

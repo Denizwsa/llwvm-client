@@ -174,7 +174,6 @@ public final class ClickGui extends Screen {
         musicBrowserOpen = false;
         musicBrowserHits.clear();
         spotifyDialogOpen = false;
-        spotifyInputFocused = false;
         spotifyDialogHits.clear();
         if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
     }
@@ -349,8 +348,7 @@ public final class ClickGui extends Screen {
     private final List<RectHit> spotifyDialogHits = new ArrayList<>();
     private boolean spotifyDialogOpen;
     private long spotifyDialogOpenedAt;
-    private String spotifyClientInput = "";
-    private boolean spotifyInputFocused;
+
     private String musicArtUrl = "";
     private String musicArtTexture = "";
     private String spotifyFeedback = "";
@@ -2200,11 +2198,26 @@ public final class ClickGui extends Screen {
         }
         musicHits.add(new RectHit(spX, y + 8f, spW, btnH, "SPOTIFY_OPEN"));
 
-        if (w >= 330f) {
-            String count = tracks.size() + (tracks.size() == 1 ? " TRACK" : " TRACKS");
-            WsaTheme.text(vg, count, spX - 8f, y + 20f, MUTED, 195, 8.8f, true,
-                    Alignment.RIGHT_MIDDLE);
+        float playerW = 82f;
+        float playerX = spX - 6f - playerW;
+        if (playerX < x + 84f) {
+            playerW = 30f;
+            playerX = spX - 6f - playerW;
         }
+        boolean playerHover = contains(playerX, y + 8f, playerW, btnH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(playerX, y + 8f, playerW, btnH, btnH / 2f,
+                playerHover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f)
+                        : GuiKit.surface(Theme.primaryContainer(), 185));
+        vg.roundedRectangleBorder(playerX, y + 8f, playerW, btnH, btnH / 2f, 1f,
+                Theme.primary(110), Border.INSIDE);
+        GuiKit.icon(vg, MaterialIcon.PLAY_ARROW, playerX + (playerW <= 32f ? playerW / 2f : 15f),
+                y + 8f + btnH / 2f, 12f, Theme.onPrimaryContainer(), 240, Alignment.CENTER_MIDDLE);
+        if (playerW > 32f) {
+            WsaTheme.text(vg, "Player", playerX + 26f, y + 8f + btnH / 2f,
+                    Theme.onPrimaryContainer(), 240, 9.2f, true, Alignment.LEFT_MIDDLE);
+        }
+        musicHits.add(new RectHit(playerX, y + 8f, playerW, btnH, "MUSIC_PLAYER"));
+
         GuiKit.hairline(vg, x + 14f, x + w - 14f, y + 38f, 155);
 
         String error = MusicPlayer.errorMessage();
@@ -2302,40 +2315,27 @@ public final class ClickGui extends Screen {
         if (SpotifyService.connected()) MusicPlayer.useSpotifySource();
         spotifyDialogOpen = true;
         spotifyDialogOpenedAt = System.currentTimeMillis();
-        if (spotifyClientInput == null || spotifyClientInput.isBlank()) {
-            spotifyClientInput = SpotifyService.clientId();
-        }
         spotifyFeedback = "";
-        spotifyInputFocused = true;
-        if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
     }
 
     private void closeSpotifyDialog() {
         spotifyDialogOpen = false;
         spotifyDialogHits.clear();
-        spotifyInputFocused = false;
         if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
     }
 
     private void handleSpotifyDialogHit(String id) {
         switch (id) {
             case "SP_CLOSE", "SP_CANCEL" -> closeSpotifyDialog();
-            case "SP_FIELD" -> {
-                spotifyInputFocused = true;
-                if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
-            }
-            case "SP_COPY" -> {
-                if (minecraft != null) minecraft.keyboardHandler.setClipboard(SpotifyService.redirectUri());
-                spotifyFeedback = "Redirect URI copied to clipboard";
-            }
             case "SP_CONNECT" -> {
-                spotifyInputFocused = false;
-                if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
-                String idInput = spotifyClientInput == null ? "" : spotifyClientInput.trim();
-                if (idInput.isEmpty()) {
-                    spotifyFeedback = "Paste your Spotify app Client ID first";
+                SpotifyService.Status st = SpotifyService.status();
+                if (st == SpotifyService.Status.CONNECTING) {
+                    spotifyFeedback = "Waiting for browser approval…";
+                } else if (st == SpotifyService.Status.CONNECTED) {
+                    SpotifyService.disconnect();
+                    spotifyFeedback = "Disconnected from Spotify";
                 } else {
-                    SpotifyService.connect(idInput);
+                    SpotifyService.connect();
                     spotifyFeedback = "Opening Spotify login in your browser…";
                 }
             }
@@ -2348,7 +2348,6 @@ public final class ClickGui extends Screen {
             }
         }
     }
-
     private void renderSpotifyDialog(NVGU vg) {
         spotifyDialogHits.clear();
         float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
@@ -2358,13 +2357,12 @@ public final class ClickGui extends Screen {
     }
 
     private void renderSpotifyDialogBody(NVGU vg, float open) {
-        float mw = Math.min(guiW - 40f, 462f);
-        float mh = Math.min(guiH - 40f, 322f);
+        float mw = Math.min(guiW - 40f, 454f);
+        float mh = Math.min(guiH - 40f, 286f);
         float mx = (guiW - mw) * 0.5f;
         float my = (guiH - mh) * 0.5f + (1f - open) * 14f;
         GuiKit.panel(vg, mx, my, mw, mh, 28f, 252);
         WsaTheme.label(vg, "SPOTIFY", mx + 18f, my + 14f, ACCENT, 235);
-
         float closeS = 36f;
         float closeX = mx + mw - 10f - closeS;
         float closeY = my + 8f;
@@ -2372,7 +2370,6 @@ public final class ClickGui extends Screen {
         GuiKit.iconButton(vg, closeX + closeS / 2f, closeY + closeS / 2f, closeS,
                 MaterialIcon.CLOSE, false, closeHover, false);
         spotifyDialogHits.add(new RectHit(closeX, closeY, closeS, closeS, "SP_CLOSE"));
-
         SpotifyService.Status status = SpotifyService.status();
         String statusLabel = switch (status) {
             case CONNECTED -> "CONNECTED";
@@ -2389,85 +2386,56 @@ public final class ClickGui extends Screen {
         vg.circle(mx + 21f, my + 37f, 3f, statusColor);
         WsaTheme.text(vg, statusLabel, mx + 30f, my + 37f, statusColor, 235, 8.8f, true,
                 Alignment.LEFT_MIDDLE);
-
-        float ty = my + 56f;
-        String[] instructions = {
-                "Show Spotify playback, album art and synced lyrics in Llwvm.",
-                "1. Create an app at developer.spotify.com/dashboard",
-                "2. Add this Redirect URI to the app settings:"
+        float ty = my + 62f;
+        String[] lines = {
+                "Connect with one click. Your browser opens Spotify login, then returns here.",
+                "No Client ID or secret needed. Album art, playlists, search and synced lyrics",
+                "work inside the native Llwvm music player."
         };
-        for (String line : instructions) {
-            WsaTheme.text(vg, GuiKit.fit(vg, line, NVGFonts.INTER.getIdentifier(), 9.4f, mw - 36f),
-                    mx + 18f, ty, MUTED, 215, 9.4f, false, Alignment.LEFT_MIDDLE);
-            ty += 16f;
+        for (String line : lines) {
+            WsaTheme.text(vg, GuiKit.fit(vg, line, NVGFonts.INTER.getIdentifier(), 9.5f, mw - 36f),
+                    mx + 18f, ty, MUTED, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+            ty += 17f;
         }
-
-        float uriY = ty + 1f;
-        float uriH = 30f;
-        float copyW = 34f;
-        vg.roundedRectangle(mx + 18f, uriY, mw - 36f, uriH, 12f,
-                GuiKit.surface(Theme.surfaceContainerHighest(), 170));
-        WsaTheme.text(vg, SpotifyService.redirectUri(), mx + 28f, uriY + uriH / 2f, TEXT, 235,
-                9.2f, true, Alignment.LEFT_MIDDLE);
-        float copyX = mx + mw - 18f - copyW;
-        boolean copyHover = contains(copyX, uriY + 2f, copyW, uriH - 4f, lastMouseX, lastMouseY);
-        if (copyHover) vg.roundedRectangle(copyX, uriY + 2f, copyW, uriH - 4f, 10f, Theme.primary(24));
-        GuiKit.icon(vg, MaterialIcon.OPEN_IN_BROWSER, copyX + copyW / 2f, uriY + uriH / 2f, 13f,
-                copyHover ? ACCENT : MUTED, 230, Alignment.CENTER_MIDDLE);
-        spotifyDialogHits.add(new RectHit(copyX, uriY + 2f, copyW, uriH - 4f, "SP_COPY"));
-        ty = uriY + uriH + 14f;
-
-        WsaTheme.text(vg, "3. Paste your app Client ID (no client secret needed):",
-                mx + 18f, ty, MUTED, 215, 9.4f, false, Alignment.LEFT_MIDDLE);
-        ty += 12f;
-        float fieldH = 36f;
-        boolean fieldHover = contains(mx + 18f, ty, mw - 36f, fieldH, lastMouseX, lastMouseY);
-        vg.roundedRectangle(mx + 18f, ty, mw - 36f, fieldH, 14f,
-                GuiKit.surface(Theme.surfaceContainerHighest(), 190));
-        if (spotifyInputFocused) {
-            vg.roundedRectangleBorder(mx + 18f, ty, mw - 36f, fieldH, 14f, 1.4f, ACCENT, Border.INSIDE);
-        } else if (fieldHover) {
-            vg.roundedRectangleBorder(mx + 18f, ty, mw - 36f, fieldH, 14f, 1f,
-                    Theme.outlineVariant(190), Border.INSIDE);
-        }
-        String shown = spotifyClientInput == null ? "" : spotifyClientInput;
-        String fieldFont = NVGFonts.INTER_MEDIUM.getIdentifier();
-        if (shown.isBlank()) {
-            WsaTheme.text(vg, "Spotify Client ID", mx + 30f, ty + fieldH / 2f, MUTED, 170, 10f,
-                    false, Alignment.LEFT_MIDDLE);
-        } else {
-            String fitted = fitTail(vg, shown + (spotifyInputFocused ? "|" : ""), fieldFont, 10.2f, mw - 58f);
-            WsaTheme.text(vg, fitted, mx + 30f, ty + fieldH / 2f, TEXT, 240, 10.2f, true,
-                    Alignment.LEFT_MIDDLE);
-        }
-        spotifyDialogHits.add(new RectHit(mx + 18f, ty, mw - 36f, fieldH, "SP_FIELD"));
-        ty += fieldH + 14f;
-
+        ty += 10f;
+        vg.roundedRectangle(mx + 18f, ty, mw - 36f, 46f, 16f,
+                GuiKit.surface(Theme.surfaceContainerHighest(), 155));
+        GuiKit.icon(vg, status == SpotifyService.Status.CONNECTED
+                        ? MaterialIcon.CHECK : MaterialIcon.MUSIC_NOTE,
+                mx + 40f, ty + 23f, 16f,
+                status == SpotifyService.Status.CONNECTED ? OK : ACCENT, 235,
+                Alignment.CENTER_MIDDLE);
+        WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED
+                        ? "Spotify is ready" : "Direct Connect",
+                mx + 58f, ty + 16f, TEXT, 240, 10.5f, true, Alignment.LEFT_MIDDLE);
+        WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED
+                        ? "Open the Music Player to browse playlists and search"
+                        : "Uses the built-in public Spotify client with PKCE",
+                mx + 58f, ty + 31f, MUTED, 195, 8.8f, false, Alignment.LEFT_MIDDLE);
+        ty += 60f;
         boolean busy = status == SpotifyService.Status.CONNECTING;
-        float btnH = 32f;
-        float connectW = status == SpotifyService.Status.CONNECTED ? 116f : 122f;
+        float btnH = 34f;
+        float connectW = status == SpotifyService.Status.CONNECTED ? 104f : 120f;
         boolean connectHover = contains(mx + 18f, ty, connectW, btnH, lastMouseX, lastMouseY);
-        vg.roundedRectangle(mx + 18f, ty, connectW, btnH, btnH / 2f,
-                busy ? GuiKit.surface(Theme.primary(), 120)
-                        : (connectHover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f)
-                        : Theme.primary()));
-        WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED ? "Reconnect" : "Connect",
+        Color fill = busy ? GuiKit.surface(Theme.primary(), 120)
+                : (connectHover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f)
+                : Theme.primary());
+        vg.roundedRectangle(mx + 18f, ty, connectW, btnH, btnH / 2f, fill);
+        WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED ? "Disconnect"
+                        : (busy ? "Connecting…" : "Connect"),
                 mx + 18f + connectW / 2f, ty + btnH / 2f,
-                busy ? Theme.onPrimary(170) : Theme.onAccent(), 245, 9.6f, true,
+                busy ? Theme.onPrimary(180) : Theme.onAccent(), 245, 9.6f, true,
                 Alignment.CENTER_MIDDLE);
         spotifyDialogHits.add(new RectHit(mx + 18f, ty, connectW, btnH, "SP_CONNECT"));
-
-        if (status != SpotifyService.Status.DISCONNECTED) {
-            float dx = mx + 18f + connectW + 8f;
-            float dw = 96f;
-            boolean dHover = contains(dx, ty, dw, btnH, lastMouseX, lastMouseY);
-            vg.roundedRectangle(dx, ty, dw, btnH, btnH / 2f,
-                    dHover ? Theme.danger(34) : Theme.onSurface(14));
-            WsaTheme.text(vg, busy ? "Cancel" : "Disconnect", dx + dw / 2f, ty + btnH / 2f,
-                    dHover ? DANGER : TEXT, 230, 9.4f, true, Alignment.CENTER_MIDDLE);
-            spotifyDialogHits.add(new RectHit(dx, ty, dw, btnH, "SP_DISCONNECT"));
+        if (status == SpotifyService.Status.CONNECTING) {
+            float cx = mx + 18f + connectW + 10f;
+            float cw = 80f;
+            boolean cHover = contains(cx, ty, cw, btnH, lastMouseX, lastMouseY);
+            if (cHover) vg.roundedRectangle(cx, ty, cw, btnH, btnH / 2f, Theme.danger(30));
+            WsaTheme.text(vg, "Cancel", cx + cw / 2f, ty + btnH / 2f,
+                    cHover ? DANGER : MUTED, 230, 9.4f, true, Alignment.CENTER_MIDDLE);
+            spotifyDialogHits.add(new RectHit(cx, ty, cw, btnH, "SP_DISCONNECT"));
         }
-
         float cancelW = 74f;
         float cancelX = mx + mw - 18f - cancelW;
         boolean cancelHover = contains(cancelX, ty, cancelW, btnH, lastMouseX, lastMouseY);
@@ -2475,14 +2443,12 @@ public final class ClickGui extends Screen {
         WsaTheme.text(vg, "Close", cancelX + cancelW / 2f, ty + btnH / 2f,
                 cancelHover ? TEXT : MUTED, 235, 9.4f, true, Alignment.CENTER_MIDDLE);
         spotifyDialogHits.add(new RectHit(cancelX, ty, cancelW, btnH, "SP_CANCEL"));
-
         String error = SpotifyService.errorMessage();
         String note = !error.isBlank() ? error : spotifyFeedback;
         note = GuiKit.fit(vg, note, NVGFonts.INTER.getIdentifier(), 9f, mw - 36f);
         WsaTheme.text(vg, note, mx + 18f, my + mh - 18f,
                 !error.isBlank() ? DANGER : MUTED, 210, 9f, false, Alignment.LEFT_MIDDLE);
     }
-
     private void openMusicBrowser() {
         Path home = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
         Path start = firstExistingDir(home.resolve("Music"), home.resolve("Müzik"),
@@ -3210,9 +3176,10 @@ public final class ClickGui extends Screen {
         if (spotifyDialogOpen) {
             for (int i = spotifyDialogHits.size() - 1; i >= 0; i--) {
                 RectHit r = spotifyDialogHits.get(i);
-                if (!contains(r, mx, my)) continue;
-                handleSpotifyDialogHit(r.id());
-                return true;
+                if (contains(r, mx, my)) {
+                    handleSpotifyDialogHit(r.id());
+                    return true;
+                }
             }
             return true;
         }
@@ -3260,6 +3227,8 @@ public final class ClickGui extends Screen {
                     openMusicBrowser();
                 } else if (id.equals("SPOTIFY_OPEN")) {
                     openSpotifyDialog();
+                } else if (id.equals("MUSIC_PLAYER")) {
+                    if (minecraft != null) minecraft.gui.setScreen(new MusicScreen(this));
                 } else if (id.equals("RESCAN")) {
                     MusicPlayer.rescan();
                     musicFeedback = "Rescanned llwvm/music";
@@ -3725,29 +3694,7 @@ public final class ClickGui extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (spotifyDialogOpen) {
-            if (event.key() == InputConstants.KEY_ESCAPE) {
-                closeSpotifyDialog();
-                return true;
-            }
-            if (spotifyInputFocused) {
-                if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
-                    handleSpotifyDialogHit("SP_CONNECT");
-                } else if (event.key() == InputConstants.KEY_BACKSPACE && spotifyClientInput != null
-                        && !spotifyClientInput.isEmpty()) {
-                    spotifyClientInput = spotifyClientInput.substring(0, spotifyClientInput.length() - 1);
-                } else if (event.key() == InputConstants.KEY_V
-                        && (event.modifiers() & InputConstants.MOD_CONTROL) != 0 && minecraft != null) {
-                    String clip = minecraft.keyboardHandler.getClipboard();
-                    if (clip != null) {
-                        clip = clip.replaceAll("[\\r\\n\\s]+", "").trim();
-                        if (spotifyClientInput == null) spotifyClientInput = "";
-                        if (spotifyClientInput.length() + clip.length() <= 64)
-                            spotifyClientInput += clip;
-                        else if (spotifyClientInput.length() < 64)
-                            spotifyClientInput += clip.substring(0, 64 - spotifyClientInput.length());
-                    }
-                }
-            }
+            if (event.key() == InputConstants.KEY_ESCAPE) closeSpotifyDialog();
             return true;
         }
         if (musicBrowserOpen) {
@@ -3886,11 +3833,6 @@ public final class ClickGui extends Screen {
     public boolean charTyped(CharacterEvent event) {
         int c = event.codepoint();
         if (spotifyDialogOpen) {
-            if (spotifyInputFocused && c >= 32 && c != 127) {
-                if (spotifyClientInput == null) spotifyClientInput = "";
-                if (spotifyClientInput.length() < 64)
-                    spotifyClientInput += new String(Character.toChars(c));
-            }
             return true;
         }
         if (profileFocus != 0 && c >= 32 && c != 127) {

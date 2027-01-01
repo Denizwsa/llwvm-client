@@ -3,6 +3,7 @@ package wsa.llwvm.screen;
 import wsa.llwvm.Client;
 import wsa.llwvm.feature.hud.HudLayout;
 import wsa.llwvm.utils.input.Keys;
+import wsa.llwvm.utils.nanovg.MaterialIcon;
 import wsa.llwvm.utils.nanovg.NanoVGManager;
 import gg.llwvm.gui.Theme;
 import wsa.llwvm.utils.render.WsaTheme;
@@ -76,6 +77,7 @@ public final class HudEditorScreen extends Screen {
          Color accent = isSelected ? Theme.accent() : Theme.muted();
          int alpha = isSelected ? 220 : isHovered ? 165 : 95;
 
+         this.renderPreview(vg, id, b, isSelected || isHovered);
          vg.roundedRectangleBorder(b[0] - 2f, b[1] - 2f, b[2] + 4f, b[3] + 4f, 3f, 1f,
                WsaTheme.withAlpha(accent, alpha), Border.INSIDE);
          if (isSelected)
@@ -100,6 +102,60 @@ public final class HudEditorScreen extends Screen {
       float resetX = 8f + Math.min(sw - 16f, 640f) - 74f;
       vg.roundedRectangle(resetX, barY + 3f, 68f, 16f, 2f, WsaTheme.withAlpha(Theme.danger(), 55));
       WsaTheme.label(vg, "RESET ALL", resetX + 8f, barY + 7f, Theme.danger(), 235);
+   }
+
+   /** Live-looking preview inside each widget box so the editor never shows empty outlines. */
+   private void renderPreview(NVGU vg, String id, float[] b, boolean emphasized) {
+      if (b[2] < 8f || b[3] < 8f)
+         return;
+      float x = b[0];
+      float y = b[1];
+      float w = b[2];
+      float h = b[3];
+      float s = Math.max(0.45f, Math.min(2.2f, h / 86f));
+      int a = emphasized ? 235 : 205;
+      if (HudLayout.SCOREBOARD.equals(id)) {
+         vg.roundedRectangle(x, y, w, h, 8f, WsaTheme.withAlpha(Theme.panel(), a));
+         WsaTheme.text(vg, "SCOREBOARD", x + w * 0.5f, y + 7f * s, Theme.text(), 230,
+               7.4f * s, true, Alignment.CENTER_MIDDLE);
+         float rowH = Math.max(5f, (h - 18f * s) / 5f);
+         for (int i = 0; i < 5; i++) {
+            float ry = y + 14f * s + i * rowH;
+            float lineW = Math.max(8f, (i % 3 == 0 ? 0.78f : 0.62f) * (w - 14f));
+            vg.roundedRectangle(x + 7f, ry, lineW, Math.max(2f, rowH * 0.34f), 1.5f,
+                  WsaTheme.withAlpha(i == 0 ? Theme.accent() : Theme.muted(), 200 - i * 18));
+         }
+      } else if (HudLayout.SPOTIFY.equals(id)) {
+         vg.roundedRectangle(x, y, w, h, 14f, WsaTheme.withAlpha(Theme.panel(), a));
+         float art = Math.max(8f, h - 14f);
+         vg.roundedRectangle(x + 7f, y + 7f, art, art, 9f,
+               WsaTheme.withAlpha(Theme.primaryContainer(), 230));
+         WsaTheme.text(vg, MaterialIcon.MUSIC_NOTE, x + 7f + art * 0.5f, y + 7f + art * 0.5f,
+               Theme.onPrimaryContainer(), 230, art * 0.4f, false, Alignment.CENTER_MIDDLE);
+         float tx = x + 7f + art + 9f;
+         float tw = Math.max(10f, x + w - 10f - tx);
+         vg.roundedRectangle(tx, y + 17f * Math.max(0.7f, s * 0.5f), tw * 0.86f, Math.max(3f, 5f * s),
+               2f, WsaTheme.withAlpha(Theme.text(), 220));
+         vg.roundedRectangle(tx, y + 30f * Math.max(0.7f, s * 0.5f), tw * 0.58f, Math.max(2f, 3.4f * s),
+               2f, WsaTheme.withAlpha(Theme.muted(), 200));
+         vg.roundedRectangle(tx, y + h - 23f, tw, 3.2f, 1.6f,
+               WsaTheme.withAlpha(Theme.track(), 230));
+         vg.roundedRectangle(tx, y + h - 23f, tw * 0.42f, 3.2f, 1.6f, Theme.accent());
+      } else if (HudLayout.WATERMARK.equals(id) || HudLayout.ARRAYLIST.equals(id)
+            || HudLayout.INFO.equals(id) || HudLayout.TARGET_HUD.equals(id)) {
+         vg.roundedRectangle(x, y, w, h, Math.min(10f, h * 0.35f),
+               WsaTheme.withAlpha(Theme.panel(), a));
+         float rows = Math.max(1f, Math.min(4f, h / 16f));
+         for (int i = 0; i < rows; i++) {
+            float ry = y + 7f + i * ((h - 12f) / Math.max(1f, rows));
+            float rw = Math.max(8f, w * (i == 0 ? 0.62f : 0.4f + (i % 3) * 0.1f));
+            vg.roundedRectangle(x + 7f, ry, rw, 3.4f, 1.7f,
+                  WsaTheme.withAlpha(i == 0 ? Theme.accent() : Theme.muted(), 195 - i * 14));
+         }
+      } else {
+         vg.roundedRectangle(x, y, w, h, Math.min(12f, h * 0.4f),
+               WsaTheme.withAlpha(Theme.panel(), a));
+      }
    }
 
    private void renderHandles(NVGU vg, float[] b) {
@@ -128,6 +184,7 @@ public final class HudEditorScreen extends Screen {
          case HudLayout.TARGET_HUD -> new float[]{24f, 120f, 188f, 52f};
          case HudLayout.INFO -> new float[]{sw - 156f, 180f, 144f, 72f};
          case HudLayout.DYNAMIC_ISLAND -> new float[]{(sw - 108f) * 0.5f, 8f, 108f, 28f};
+         case HudLayout.SPOTIFY -> new float[]{12f, Math.max(12f, sh - 120f), 268f, 78f};
          default -> new float[]{sw * 0.5f - 60f, sh * 0.5f - 20f, 120f, 40f};
       };
       HudLayout.Placement p = HudLayout.get(id);

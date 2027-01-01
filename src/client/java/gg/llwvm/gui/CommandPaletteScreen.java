@@ -85,6 +85,10 @@ public final class CommandPaletteScreen extends Screen {
                 mc.gui.setScreen(LlwvmClient.clickGui());
             }
         }));
+        items.add(new Item("Open Music Player", "Spotify Connect, playlists, search and lyrics", "Screens", () -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) MusicScreen.open(mc.gui.screen());
+        }));
         items.add(new Item("Open Alt Manager", "Accounts, sessions and proxy binding", "Screens", () -> {
             Minecraft mc = Minecraft.getInstance();
             if (mc != null) mc.gui.setScreen(new AltManagerScreen());

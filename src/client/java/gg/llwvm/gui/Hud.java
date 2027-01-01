@@ -63,6 +63,7 @@ public final class Hud {
     public static final Setting.Bool TPS = new Setting.Bool("TPS", false);
     public static final Setting.Bool PING = new Setting.Bool("Ping", true);
     public static final Setting.Bool TARGET_HUD = new Setting.Bool("Target HUD", true);
+    public static final Setting.Bool SPOTIFY_HUD = new Setting.Bool("Spotify HUD", true);
     public static final Setting.Bool POTION_HUD = new Setting.Bool("Potion HUD", true);
     public static final Setting.Bool NOTIFICATIONS = new Setting.Bool("Notifications", true);
     public static final Setting.Bool STATS_GRAPH = new Setting.Bool("Stats Graph", false);
@@ -91,7 +92,7 @@ public final class Hud {
     private static final Setting.Number TARGET_SCALE = new Setting.Number("Target HUD Scale", 1.0, 0.6, 1.8, 0.05);
 
     private static final List<Setting<?>> UI_SETTINGS = List.of(
-            HUD_ENABLED, WATERMARK, ARRAY_LIST, COORDS, FPS, TPS, PING, TARGET_HUD, POTION_HUD, NOTIFICATIONS, STATS_GRAPH, GRIM_HUD,
+            HUD_ENABLED, WATERMARK, ARRAY_LIST, COORDS, FPS, TPS, PING, TARGET_HUD, SPOTIFY_HUD, POTION_HUD, NOTIFICATIONS, STATS_GRAPH, GRIM_HUD,
             ARRAY_X, ARRAY_Y, ARRAY_SCALE, INFO_X, INFO_Y, INFO_SCALE,
             TARGET_X, TARGET_Y, TARGET_SCALE,
             STYLE_SCOREBOARD, STYLE_CHAT, STYLE_TABLIST, STYLE_BOSSBAR,

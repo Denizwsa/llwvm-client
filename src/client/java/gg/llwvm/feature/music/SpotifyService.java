@@ -24,10 +24,14 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -38,23 +42,65 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Spotify Web API integration using Authorization Code with PKCE.
  * Uses only JDK {@link HttpClient} and Gson (no extra dependencies).
- * Requires a user-supplied Spotify application Client ID; tokens are stored
- * locally in {@code llwvm/spotify.json} and never logged.
+ * Connects with the public librespot client ID so a single Connect press opens
+ * the browser login and returns to the game; tokens are stored locally in
+ * {@code llwvm/spotify.json} and never logged.
  */
 public final class SpotifyService {
     public enum Status { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
 
     public record NowPlaying(String id, String title, String artists, String album,
                              String imageUrl, long durationMs, long progressMs,
-                             boolean playing, long fetchedAtNanos) {
+                             boolean playing, long fetchedAtNanos,
+                             String contextUri, boolean shuffle, String repeatState,
+                             int volumePercent) {
+        public NowPlaying(String id, String title, String artists, String album,
+                          String imageUrl, long durationMs, long progressMs,
+                          boolean playing, long fetchedAtNanos) {
+            this(id, title, artists, album, imageUrl, durationMs, progressMs, playing,
+                    fetchedAtNanos, "", false, "off", -1);
+        }
+
         public boolean hasArt() {
             return imageUrl != null && !imageUrl.isBlank();
         }
     }
 
-    public static final int REDIRECT_PORT = 24816;
-    public static final String REDIRECT_URI = "http://127.0.0.1:" + REDIRECT_PORT + "/callback";
-    private static final String SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing";
+    public record Track(String id, String uri, String title, String artists, String album,
+                        String imageUrl, long durationMs) {
+    }
+
+    public record Playlist(String id, String uri, String name, String description,
+                           String owner, int trackCount, String imageUrl) {
+    }
+
+    public record Album(String id, String uri, String name, String artists,
+                        String imageUrl, String releaseDate) {
+    }
+
+    public record Artist(String id, String uri, String name, String imageUrl) {
+    }
+
+    public record Profile(String id, String name, String imageUrl) {
+    }
+
+    public record SearchResults(String query, List<Track> tracks, List<Playlist> playlists,
+                                List<Album> albums, List<Artist> artists) {
+    }
+
+    public record Detail(String kind, String id, String title, String subtitle,
+                         String imageUrl, String contextUri, List<Track> tracks) {
+    }
+
+    // Public librespot desktop client ID; its registered loopback redirect is
+    // http://127.0.0.1:8898/login. PKCE protects the flow, no secret is shipped.
+    public static final String PUBLIC_CLIENT_ID = "65b708073fc0480ea92a077233ca87bd";
+    public static final int REDIRECT_PORT = 8898;
+    public static final String REDIRECT_URI = "http://127.0.0.1:" + REDIRECT_PORT + "/login";
+    private static final String SCOPES = "user-read-playback-state user-modify-playback-state"
+            + " user-read-currently-playing user-read-private user-read-recently-played"
+            + " user-library-read user-library-modify playlist-read-private"
+            + " playlist-read-collaborative user-follow-read";
     private static final Path CONFIG_FILE = Path.of("llwvm", "spotify.json");
 
     private static final Object LOCK = new Object();
@@ -76,7 +122,7 @@ public final class SpotifyService {
 
     private static boolean loaded;
     private static Status status = Status.DISCONNECTED;
-    private static String clientId = "";
+    private static String clientId = PUBLIC_CLIENT_ID;
     private static String accessToken = "";
     private static String refreshToken = "";
     private static long expiresAtMs;
@@ -85,6 +131,31 @@ public final class SpotifyService {
     private static volatile String artworkUrl = "";
     private static volatile byte[] artworkBytes;
     private static final AtomicLong ARTWORK_GENERATION = new AtomicLong();
+    private static final Map<String, byte[]> IMAGE_CACHE = new ConcurrentHashMap<>();
+    private static final Set<String> IMAGE_IN_FLIGHT = ConcurrentHashMap.newKeySet();
+    private static final Set<String> IMAGE_FAILED = ConcurrentHashMap.newKeySet();
+
+    private static volatile Profile profile;
+    private static final List<Playlist> playlists = new ArrayList<>();
+    private static volatile boolean playlistsLoading;
+    private static volatile String playlistsError = "";
+    private static final List<Track> recentTracks = new ArrayList<>();
+    private static volatile boolean recentLoading;
+    private static final List<Track> likedTracks = new ArrayList<>();
+    private static final Set<String> likedIds = ConcurrentHashMap.newKeySet();
+    private static final List<String> deviceList = new ArrayList<>();
+    private static volatile int likedTotal;
+    private static volatile boolean likedLoading;
+    private static volatile boolean libraryStarted;
+    private static volatile SearchResults searchResults;
+    private static volatile String searchQuery = "";
+    private static volatile boolean searchLoading;
+    private static volatile String searchError = "";
+    private static long searchGeneration;
+    private static volatile Detail detail;
+    private static volatile boolean detailLoading;
+    private static volatile String detailError = "";
+    private static long detailGeneration;
 
     private static ServerSocket callbackServer;
     private static volatile String pendingState = "";
@@ -112,10 +183,7 @@ public final class SpotifyService {
     }
 
     public static String clientId() {
-        ensureLoaded();
-        synchronized (LOCK) {
-            return clientId;
-        }
+        return PUBLIC_CLIENT_ID;
     }
 
     public static String errorMessage() {
@@ -188,24 +256,17 @@ public final class SpotifyService {
         IO.execute(() -> downloadArtwork(url, generation));
     }
 
-    public static void connect(String rawClientId) {
+    public static void connect() {
         ensureLoaded();
-        String id = rawClientId == null ? "" : rawClientId.trim();
-        if (id.isEmpty()) {
-            synchronized (LOCK) {
-                status = Status.ERROR;
-                errorMessage = "Paste your Spotify app Client ID first";
-            }
-            return;
-        }
         long generation;
         synchronized (LOCK) {
-            clientId = id;
+            if (status == Status.CONNECTED || status == Status.CONNECTING)
+                return;
+            clientId = PUBLIC_CLIENT_ID;
             errorMessage = "";
             status = Status.CONNECTING;
             cancelPollLocked();
             generation = ++authGeneration;
-            persistLocked();
         }
         final long authGen = generation;
         IO.execute(() -> beginAuth(authGen));
@@ -225,6 +286,7 @@ public final class SpotifyService {
             rateLimitedUntilMs = 0L;
             cancelPollLocked();
             persistLocked();
+            clearLibraryLocked();
         }
         closeCallbackServer();
         clearArtwork();
@@ -243,7 +305,8 @@ public final class SpotifyService {
                 NowPlaying c = nowPlaying;
                 if (c != null) {
                     nowPlaying = new NowPlaying(c.id(), c.title(), c.artists(), c.album(),
-                            c.imageUrl(), c.durationMs(), pos, !shouldPause, now);
+                            c.imageUrl(), c.durationMs(), pos, !shouldPause, now,
+                            c.contextUri(), c.shuffle(), c.repeatState(), c.volumePercent());
                 }
             }
         }
@@ -293,7 +356,8 @@ public final class SpotifyService {
             if (c != null) {
                 long clamped = c.durationMs() > 0 ? Math.min(target, c.durationMs()) : target;
                 nowPlaying = new NowPlaying(c.id(), c.title(), c.artists(), c.album(),
-                        c.imageUrl(), c.durationMs(), clamped, c.playing(), System.nanoTime());
+                        c.imageUrl(), c.durationMs(), clamped, c.playing(), System.nanoTime(),
+                        c.contextUri(), c.shuffle(), c.repeatState(), c.volumePercent());
             }
         }
         IO.execute(() -> {
@@ -308,6 +372,847 @@ public final class SpotifyService {
         });
     }
 
+    // ------------------------------------------------------------------ library & browsing
+    public static Profile profile() {
+        ensureLoaded();
+        return profile;
+    }
+
+    public static List<Playlist> playlists() {
+        ensureLoaded();
+        synchronized (LOCK) {
+            return List.copyOf(playlists);
+        }
+    }
+
+    public static boolean playlistsLoading() {
+        return playlistsLoading;
+    }
+
+    public static String playlistsError() {
+        return playlistsError;
+    }
+
+    public static List<Track> recentTracks() {
+        ensureLoaded();
+        synchronized (LOCK) {
+            return List.copyOf(recentTracks);
+        }
+    }
+
+    public static boolean recentLoading() {
+        return recentLoading;
+    }
+
+    public static List<Track> likedTracks() {
+        ensureLoaded();
+        synchronized (LOCK) {
+            return List.copyOf(likedTracks);
+        }
+    }
+
+    public static int likedTotal() {
+        return likedTotal;
+    }
+
+    public static boolean likedLoading() {
+        return likedLoading;
+    }
+
+    public static boolean isLiked(String trackId) {
+        if (trackId == null || trackId.isBlank())
+            return false;
+        return likedIds.contains(trackId);
+    }
+
+    public static SearchResults searchResults() {
+        return searchResults;
+    }
+
+    public static String searchQuery() {
+        return searchQuery;
+    }
+
+    public static boolean searchLoading() {
+        return searchLoading;
+    }
+
+    public static String searchError() {
+        return searchError;
+    }
+
+    public static Detail detail() {
+        return detail;
+    }
+
+    public static boolean detailLoading() {
+        return detailLoading;
+    }
+
+    public static String detailError() {
+        return detailError;
+    }
+
+    public static List<String> devices() {
+        return List.copyOf(deviceList);
+    }
+
+    /** Loads the user profile, playlists, liked songs and recently played once. */
+    public static void loadLibrary() {
+        ensureLoaded();
+        if (!connected())
+            return;
+        if (libraryStarted)
+            return;
+        libraryStarted = true;
+        refreshProfile();
+        refreshPlaylists();
+        refreshLiked();
+        refreshRecent();
+    }
+
+    public static void refreshLibrary() {
+        if (!connected())
+            return;
+        libraryStarted = true;
+        refreshProfile();
+        refreshPlaylists();
+        refreshLiked();
+        refreshRecent();
+    }
+
+    public static void refreshProfile() {
+        if (!connected())
+            return;
+        IO.execute(() -> {
+            ApiResponse response = apiGet("https://api.spotify.com/v1/me");
+            if (response.code() != 200)
+                return;
+            try {
+                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+                profile = new Profile(string(json, "id"), string(json, "display_name"),
+                        largestImage(json));
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    public static void refreshPlaylists() {
+        if (!connected())
+            return;
+        playlistsLoading = true;
+        playlistsError = "";
+        IO.execute(() -> {
+            ApiResponse response = apiGet("https://api.spotify.com/v1/me/playlists?limit=50");
+            if (response.code() != 200) {
+                playlistsLoading = false;
+                playlistsError = apiError(response, "Could not load playlists");
+                return;
+            }
+            List<Playlist> next = new ArrayList<>();
+            try {
+                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+                for (JsonElement element : array(json, "items")) {
+                    if (!element.isJsonObject())
+                        continue;
+                    JsonObject item = element.getAsJsonObject();
+                    String id = string(item, "id");
+                    int count = 0;
+                    if (item.has("tracks") && item.get("tracks").isJsonObject()) {
+                        JsonObject tracks = item.getAsJsonObject("tracks");
+                        if (tracks.has("total") && !tracks.get("total").isJsonNull())
+                            count = tracks.get("total").getAsInt();
+                    }
+                    next.add(new Playlist(id, string(item, "uri"), string(item, "name"),
+                            string(item, "description"), ownerName(item), count, largestImage(item)));
+                }
+            } catch (Exception error) {
+                playlistsError = "Could not parse playlists";
+            }
+            synchronized (LOCK) {
+                playlists.clear();
+                playlists.addAll(next);
+            }
+            playlistsLoading = false;
+        });
+    }
+
+    public static void refreshLiked() {
+        if (!connected())
+            return;
+        likedLoading = true;
+        IO.execute(() -> {
+            ApiResponse response = apiGet("https://api.spotify.com/v1/me/tracks?limit=100");
+            if (response.code() != 200) {
+                likedLoading = false;
+                return;
+            }
+            List<Track> next = new ArrayList<>();
+            int total = 0;
+            try {
+                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+                if (json.has("total") && !json.get("total").isJsonNull())
+                    total = json.get("total").getAsInt();
+                for (JsonElement element : array(json, "items")) {
+                    if (!element.isJsonObject())
+                        continue;
+                    JsonObject item = element.getAsJsonObject();
+                    if (item.has("track") && item.get("track").isJsonObject()) {
+                        Track track = parseTrack(item.getAsJsonObject("track"));
+                        if (track != null)
+                            next.add(track);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            synchronized (LOCK) {
+                likedTracks.clear();
+                likedTracks.addAll(next);
+                likedIds.clear();
+                for (Track track : next)
+                    likedIds.add(track.id());
+            }
+            likedTotal = Math.max(total, next.size());
+            likedLoading = false;
+        });
+    }
+
+    public static void refreshRecent() {
+        if (!connected())
+            return;
+        recentLoading = true;
+        IO.execute(() -> {
+            ApiResponse response = apiGet("https://api.spotify.com/v1/me/player/recently-played?limit=30");
+            if (response.code() != 200) {
+                recentLoading = false;
+                return;
+            }
+            List<Track> next = new ArrayList<>();
+            try {
+                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+                for (JsonElement element : array(json, "items")) {
+                    if (!element.isJsonObject())
+                        continue;
+                    JsonObject item = element.getAsJsonObject();
+                    if (item.has("track") && item.get("track").isJsonObject()) {
+                        Track track = parseTrack(item.getAsJsonObject("track"));
+                        if (track != null)
+                            next.add(track);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            synchronized (LOCK) {
+                recentTracks.clear();
+                recentTracks.addAll(next);
+            }
+            recentLoading = false;
+        });
+    }
+
+    public static void search(String rawQuery) {
+        ensureLoaded();
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        long generation;
+        synchronized (LOCK) {
+            generation = ++searchGeneration;
+            searchQuery = query;
+            if (!connected() || query.isEmpty()) {
+                searchLoading = false;
+                searchError = "";
+                searchResults = null;
+                return;
+            }
+            searchLoading = true;
+            searchError = "";
+        }
+        final long gen = generation;
+        IO.execute(() -> {
+            String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
+            ApiResponse response = apiGet("https://api.spotify.com/v1/search?q=" + encoded
+                    + "&type=track,playlist,album,artist&limit=20");
+            if (gen != searchGeneration)
+                return;
+            if (response.code() != 200) {
+                searchLoading = false;
+                searchError = apiError(response, "Search failed");
+                return;
+            }
+            SearchResults results;
+            try {
+                JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
+                List<Track> tracks = parseTracks(root, "tracks");
+                List<Playlist> playlistList = new ArrayList<>();
+                List<Album> albums = new ArrayList<>();
+                List<Artist> artists = new ArrayList<>();
+                if (root.has("playlists") && root.get("playlists").isJsonObject()) {
+                    for (JsonElement element : array(root.getAsJsonObject("playlists"), "items")) {
+                        if (element.isJsonObject())
+                            playlistList.add(parsePlaylist(element.getAsJsonObject()));
+                    }
+                }
+                if (root.has("albums") && root.get("albums").isJsonObject()) {
+                    for (JsonElement element : array(root.getAsJsonObject("albums"), "items")) {
+                        if (element.isJsonObject())
+                            albums.add(parseAlbum(element.getAsJsonObject()));
+                    }
+                }
+                if (root.has("artists") && root.get("artists").isJsonObject()) {
+                    for (JsonElement element : array(root.getAsJsonObject("artists"), "items")) {
+                        if (element.isJsonObject()) {
+                            JsonObject item = element.getAsJsonObject();
+                            artists.add(new Artist(string(item, "id"), string(item, "uri"),
+                                    string(item, "name"), largestImage(item)));
+                        }
+                    }
+                }
+                results = new SearchResults(query, tracks, playlistList, albums, artists);
+            } catch (Exception error) {
+                searchLoading = false;
+                searchError = "Search failed";
+                return;
+            }
+            searchResults = results;
+            searchLoading = false;
+        });
+    }
+
+    public static void clearSearch() {
+        synchronized (LOCK) {
+            searchGeneration++;
+            searchQuery = "";
+            searchResults = null;
+            searchLoading = false;
+            searchError = "";
+        }
+    }
+
+    public static void openPlaylist(String playlistId) {
+        if (playlistId == null || playlistId.isBlank())
+            return;
+        long generation;
+        synchronized (LOCK) {
+            generation = ++detailGeneration;
+            detailLoading = true;
+            detailError = "";
+            detail = new Detail("playlist", playlistId, "Loading...", "", "", "", List.of());
+        }
+        final long gen = generation;
+        IO.execute(() -> {
+            ApiResponse response = apiGet("https://api.spotify.com/v1/playlists/" + playlistId);
+            if (gen != detailGeneration)
+                return;
+            if (response.code() != 200) {
+                detailLoading = false;
+                detailError = apiError(response, "Could not load playlist");
+                return;
+            }
+            try {
+                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+                List<Track> tracks = new ArrayList<>();
+                if (json.has("tracks") && json.get("tracks").isJsonObject()) {
+                    for (JsonElement element : array(json.getAsJsonObject("tracks"), "items")) {
+                        if (!element.isJsonObject())
+                            continue;
+                        JsonObject item = element.getAsJsonObject();
+                        if (item.has("track") && item.get("track").isJsonObject()) {
+                            Track track = parseTrack(item.getAsJsonObject("track"));
+                            if (track != null)
+                                tracks.add(track);
+                        }
+                    }
+                }
+                String image = largestImage(json);
+                if (image.isBlank()) {
+                    for (Track track : tracks) {
+                        if (!track.imageUrl().isBlank()) {
+                            image = track.imageUrl();
+                            break;
+                        }
+                    }
+                }
+                detail = new Detail("playlist", playlistId, string(json, "name"),
+                        string(json, "description"), image, string(json, "uri"), List.copyOf(tracks));
+            } catch (Exception error) {
+                detailError = "Could not parse playlist";
+            }
+            detailLoading = false;
+        });
+    }
+
+    public static void openAlbum(String albumId) {
+        if (albumId == null || albumId.isBlank())
+            return;
+        long generation;
+        synchronized (LOCK) {
+            generation = ++detailGeneration;
+            detailLoading = true;
+            detailError = "";
+            detail = new Detail("album", albumId, "Loading...", "", "", "", List.of());
+        }
+        final long gen = generation;
+        IO.execute(() -> {
+            ApiResponse response = apiGet("https://api.spotify.com/v1/albums/" + albumId + "?limit=50");
+            if (gen != detailGeneration)
+                return;
+            if (response.code() != 200) {
+                detailLoading = false;
+                detailError = apiError(response, "Could not load album");
+                return;
+            }
+            try {
+                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+                String image = largestImage(json);
+                String artists = artistsText(json);
+                String albumName = string(json, "name");
+                List<Track> tracks = new ArrayList<>();
+                if (json.has("tracks") && json.get("tracks").isJsonObject()) {
+                    for (JsonElement element : array(json.getAsJsonObject("tracks"), "items")) {
+                        if (!element.isJsonObject())
+                            continue;
+                        JsonObject item = element.getAsJsonObject();
+                        String id = string(item, "id");
+                        tracks.add(new Track(id, string(item, "uri"), string(item, "name"),
+                                artists, albumName, image,
+                                item.has("duration_ms") ? item.get("duration_ms").getAsLong() : 0L));
+                    }
+                }
+                detail = new Detail("album", albumId, albumName, artists, image,
+                        string(json, "uri"), List.copyOf(tracks));
+            } catch (Exception error) {
+                detailError = "Could not parse album";
+            }
+            detailLoading = false;
+        });
+    }
+
+    public static void openArtist(String artistId) {
+        if (artistId == null || artistId.isBlank())
+            return;
+        long generation;
+        synchronized (LOCK) {
+            generation = ++detailGeneration;
+            detailLoading = true;
+            detailError = "";
+            detail = new Detail("artist", artistId, "Loading...", "", "", "", List.of());
+        }
+        final long gen = generation;
+        IO.execute(() -> {
+            ApiResponse response = apiGet("https://api.spotify.com/v1/artists/" + artistId);
+            if (gen != detailGeneration)
+                return;
+            if (response.code() != 200) {
+                detailLoading = false;
+                detailError = apiError(response, "Could not load artist");
+                return;
+            }
+            String name = "";
+            String image = "";
+            try {
+                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+                name = string(json, "name");
+                image = largestImage(json);
+            } catch (Exception ignored) {
+            }
+            ApiResponse top = apiGet("https://api.spotify.com/v1/artists/" + artistId
+                    + "/top-tracks?market=from_token");
+            List<Track> tracks = List.of();
+            if (top.code() == 200) {
+                try {
+                    JsonObject json = JsonParser.parseString(top.body()).getAsJsonObject();
+                    List<Track> parsed = new ArrayList<>();
+                    for (JsonElement element : array(json, "tracks")) {
+                        if (!element.isJsonObject())
+                            continue;
+                        Track track = parseTrack(element.getAsJsonObject());
+                        if (track != null)
+                            parsed.add(track);
+                    }
+                    tracks = List.copyOf(parsed);
+                } catch (Exception ignored) {
+                }
+            }
+            if (gen != detailGeneration)
+                return;
+            detail = new Detail("artist", artistId, name, "Top tracks", image, "", tracks);
+            detailLoading = false;
+        });
+    }
+
+    public static void clearDetail() {
+        synchronized (LOCK) {
+            detailGeneration++;
+            detail = null;
+            detailLoading = false;
+            detailError = "";
+        }
+    }
+
+    // ------------------------------------------------------------------ playback actions
+    public static void playContext(String contextUri) {
+        if (!connected() || contextUri == null || contextUri.isBlank())
+            return;
+        IO.execute(() -> sendPlay("{\"context_uri\":\"" + escape(contextUri) + "\"}"));
+    }
+
+    public static void playContextAt(String contextUri, String offsetUri) {
+        if (!connected() || contextUri == null || contextUri.isBlank())
+            return;
+        String body = "{\"context_uri\":\"" + escape(contextUri) + "\"";
+        if (offsetUri != null && !offsetUri.isBlank())
+            body += ",\"offset\":{\"uri\":\"" + escape(offsetUri) + "\"}";
+        String payload = body + "}";
+        IO.execute(() -> sendPlay(payload));
+    }
+
+    public static void playUris(List<String> uris, int startIndex, String contextUri) {
+        if (!connected())
+            return;
+        if (uris == null || uris.isEmpty()) {
+            playContext(contextUri);
+            return;
+        }
+        int offset = Math.clamp(startIndex, 0, uris.size() - 1);
+        StringBuilder body = new StringBuilder("{\"uris\":[");
+        boolean first = true;
+        for (String uri : uris) {
+            if (uri == null || uri.isBlank())
+                continue;
+            if (!first)
+                body.append(',');
+            first = false;
+            body.append('"').append(escape(uri)).append('"');
+        }
+        body.append("],\"offset\":{\"position\":").append(offset).append("}}");
+        IO.execute(() -> sendPlay(body.toString()));
+    }
+
+    private static void sendPlay(String jsonBody) {
+        ApiResponse response = apiSend("PUT", "https://api.spotify.com/v1/me/player/play", jsonBody);
+        if (response.code() == 204 || response.code() == 200 || response.code() == 202) {
+            queuePoll(700L);
+        } else if (response.code() == 404) {
+            setError("Start playback in Spotify first so a device is active");
+        } else {
+            setError("Spotify play failed (" + response.code() + ")");
+        }
+    }
+
+    public static void setShuffle(boolean enabled) {
+        if (!connected())
+            return;
+        NowPlaying current = nowPlaying();
+        if (current != null) {
+            synchronized (LOCK) {
+                NowPlaying c = nowPlaying;
+                if (c != null) {
+                    nowPlaying = new NowPlaying(c.id(), c.title(), c.artists(), c.album(),
+                            c.imageUrl(), c.durationMs(), positionMs(), c.playing(), System.nanoTime(),
+                            c.contextUri(), enabled, c.repeatState(), c.volumePercent());
+                }
+            }
+        }
+        IO.execute(() -> {
+            apiSend("PUT", "https://api.spotify.com/v1/me/player/shuffle?state=" + enabled,
+                    null);
+            queuePoll(700L);
+        });
+    }
+
+    public static void setRepeat(String state) {
+        if (!connected())
+            return;
+        String repeat = state == null || state.isBlank() ? "off" : state;
+        if (!repeat.equals("track") && !repeat.equals("context"))
+            repeat = "off";
+        final String chosen = repeat;
+        NowPlaying current = nowPlaying();
+        if (current != null) {
+            synchronized (LOCK) {
+                NowPlaying c = nowPlaying;
+                if (c != null) {
+                    nowPlaying = new NowPlaying(c.id(), c.title(), c.artists(), c.album(),
+                            c.imageUrl(), c.durationMs(), positionMs(), c.playing(), System.nanoTime(),
+                            c.contextUri(), c.shuffle(), chosen, c.volumePercent());
+                }
+            }
+        }
+        IO.execute(() -> {
+            apiSend("PUT", "https://api.spotify.com/v1/me/player/repeat?state=" + chosen, null);
+            queuePoll(700L);
+        });
+    }
+
+    public static void setVolume(int percent) {
+        if (!connected())
+            return;
+        int volume = Math.clamp(percent, 0, 100);
+        IO.execute(() -> apiSend("PUT",
+                "https://api.spotify.com/v1/me/player/volume?volume_percent=" + volume, null));
+    }
+
+    public static void addToQueue(String trackUri) {
+        if (!connected() || trackUri == null || trackUri.isBlank())
+            return;
+        IO.execute(() -> apiSend("POST",
+                "https://api.spotify.com/v1/me/player/queue?uri="
+                        + URLEncoder.encode(trackUri, StandardCharsets.UTF_8), null));
+    }
+
+    public static void toggleLiked(String trackId) {
+        if (!connected() || trackId == null || trackId.isBlank())
+            return;
+        boolean nowLiked = !likedIds.contains(trackId);
+        if (nowLiked)
+            likedIds.add(trackId);
+        else
+            likedIds.remove(trackId);
+        IO.execute(() -> {
+            ApiResponse response = apiRequest(
+                    nowLiked ? "PUT" : "DELETE",
+                    "https://api.spotify.com/v1/me/tracks?ids="
+                            + URLEncoder.encode(trackId, StandardCharsets.UTF_8),
+                    null, null, 0);
+            if (response.code() >= 200 && response.code() < 300) {
+                refreshLiked();
+            } else {
+                if (nowLiked)
+                    likedIds.remove(trackId);
+                else
+                    likedIds.add(trackId);
+            }
+        });
+    }
+
+    public static void loadDevices() {
+        if (!connected())
+            return;
+        IO.execute(() -> {
+            ApiResponse response = apiGet("https://api.spotify.com/v1/me/player/devices");
+            if (response.code() != 200)
+                return;
+            List<String> next = new ArrayList<>();
+            try {
+                JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+                for (JsonElement element : array(json, "devices")) {
+                    if (!element.isJsonObject())
+                        continue;
+                    JsonObject device = element.getAsJsonObject();
+                    String id = string(device, "id");
+                    if (id.isBlank())
+                        continue;
+                    String name = string(device, "name");
+                    boolean active = device.has("is_active") && device.get("is_active").getAsBoolean();
+                    next.add((active ? "* " : "") + (name.isBlank() ? "Device" : name) + "\t" + id);
+                }
+            } catch (Exception ignored) {
+            }
+            synchronized (LOCK) {
+                deviceList.clear();
+                deviceList.addAll(next);
+            }
+        });
+    }
+
+    public static void transferPlayback(String deviceId, boolean play) {
+        if (!connected() || deviceId == null || deviceId.isBlank())
+            return;
+        String body = "{\"device_ids\":[\"" + escape(deviceId) + "\"],\"play\":" + play + "}";
+        IO.execute(() -> {
+            apiSend("PUT", "https://api.spotify.com/v1/me/player", body);
+            queuePoll(900L);
+        });
+    }
+
+    // ------------------------------------------------------------------ images
+    /** Cached image bytes; triggers an off-thread download on first request. */
+    public static byte[] imageBytes(String url) {
+        if (url == null || url.isBlank())
+            return null;
+        byte[] cached = IMAGE_CACHE.get(url);
+        if (cached != null)
+            return cached;
+        if (IMAGE_FAILED.contains(url) || IMAGE_IN_FLIGHT.contains(url))
+            return null;
+        if (IMAGE_IN_FLIGHT.add(url)) {
+            IO.execute(() -> {
+                try {
+                    HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                            .timeout(Duration.ofSeconds(12))
+                            .header("User-Agent", "LlwvmClient/1.0")
+                            .GET()
+                            .build();
+                    HttpResponse<byte[]> response = HTTP.send(request,
+                            HttpResponse.BodyHandlers.ofByteArray());
+                    byte[] body = response.body();
+                    if (response.statusCode() == 200 && body != null && body.length > 0
+                            && body.length < 8 * 1024 * 1024) {
+                        if (IMAGE_CACHE.size() > 160)
+                            IMAGE_CACHE.clear();
+                        IMAGE_CACHE.put(url, body);
+                    } else {
+                        IMAGE_FAILED.add(url);
+                    }
+                } catch (Exception ignored) {
+                    IMAGE_FAILED.add(url);
+                } finally {
+                    IMAGE_IN_FLIGHT.remove(url);
+                }
+            });
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ JSON parsing helpers
+    private static List<Track> parseTracks(JsonObject root, String key) {
+        List<Track> tracks = new ArrayList<>();
+        if (root == null || !root.has(key) || !root.get(key).isJsonObject())
+            return tracks;
+        for (JsonElement element : array(root.getAsJsonObject(key), "items")) {
+            if (!element.isJsonObject())
+                continue;
+            Track track = parseTrack(element.getAsJsonObject());
+            if (track != null)
+                tracks.add(track);
+        }
+        return tracks;
+    }
+
+    private static Track parseTrack(JsonObject item) {
+        if (item == null)
+            return null;
+        String id = string(item, "id");
+        String uri = string(item, "uri");
+        String title = string(item, "name");
+        if (title.isBlank() && uri.isBlank())
+            return null;
+        String album = "";
+        String image = "";
+        if (item.has("album") && item.get("album").isJsonObject()) {
+            JsonObject albumObj = item.getAsJsonObject("album");
+            album = string(albumObj, "name");
+            image = largestImage(albumObj);
+        }
+        long duration = 0L;
+        if (item.has("duration_ms") && !item.get("duration_ms").isJsonNull()) {
+            try {
+                duration = item.get("duration_ms").getAsLong();
+            } catch (Exception ignored) {
+            }
+        }
+        return new Track(id, uri, title, artistsText(item), album, image, duration);
+    }
+
+    private static Playlist parsePlaylist(JsonObject item) {
+        int count = 0;
+        if (item.has("tracks") && item.get("tracks").isJsonObject()) {
+            JsonObject tracks = item.getAsJsonObject("tracks");
+            if (tracks.has("total") && !tracks.get("total").isJsonNull())
+                count = tracks.get("total").getAsInt();
+        }
+        return new Playlist(string(item, "id"), string(item, "uri"), string(item, "name"),
+                string(item, "description"), ownerName(item), count, largestImage(item));
+    }
+
+    private static Album parseAlbum(JsonObject item) {
+        return new Album(string(item, "id"), string(item, "uri"), string(item, "name"),
+                artistsText(item), largestImage(item), string(item, "release_date"));
+    }
+
+    private static String ownerName(JsonObject item) {
+        if (item == null || !item.has("owner") || !item.get("owner").isJsonObject())
+            return "";
+        return string(item.getAsJsonObject("owner"), "display_name");
+    }
+
+    private static String artistsText(JsonObject item) {
+        if (item == null || !item.has("artists") || !item.get("artists").isJsonArray())
+            return "";
+        StringBuilder out = new StringBuilder();
+        for (JsonElement element : item.getAsJsonArray("artists")) {
+            if (!element.isJsonObject())
+                continue;
+            String name = string(element.getAsJsonObject(), "name");
+            if (name.isBlank())
+                continue;
+            if (out.length() > 0)
+                out.append(", ");
+            out.append(name);
+        }
+        return out.toString();
+    }
+
+    private static String largestImage(JsonObject item) {
+        if (item == null || !item.has("images") || !item.get("images").isJsonArray())
+            return "";
+        String best = "";
+        int bestWidth = -1;
+        for (JsonElement element : item.getAsJsonArray("images")) {
+            if (!element.isJsonObject())
+                continue;
+            JsonObject image = element.getAsJsonObject();
+            String url = string(image, "url");
+            if (url.isBlank())
+                continue;
+            int width = 0;
+            try {
+                if (image.has("width") && !image.get("width").isJsonNull())
+                    width = image.get("width").getAsInt();
+            } catch (Exception ignored) {
+            }
+            if (width > bestWidth) {
+                bestWidth = width;
+                best = url;
+            }
+        }
+        return best;
+    }
+
+    private static JsonArray array(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || !obj.get(key).isJsonArray())
+            return new JsonArray();
+        return obj.getAsJsonArray(key);
+    }
+
+    private static String apiError(ApiResponse response, String fallback) {
+        if (response != null && response.code() == 429)
+            return "Spotify rate limited, try again shortly";
+        if (response != null && (response.code() == 401 || response.code() == 403))
+            return "Spotify session needs reconnect or scope approval";
+        return fallback;
+    }
+
+    private static String escape(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private static void clearLibraryLocked() {
+        profile = null;
+        playlists.clear();
+        playlistsLoading = false;
+        playlistsError = "";
+        recentTracks.clear();
+        recentLoading = false;
+        likedTracks.clear();
+        likedTotal = 0;
+        likedLoading = false;
+        likedIds.clear();
+        libraryStarted = false;
+        searchGeneration++;
+        searchResults = null;
+        searchQuery = "";
+        searchLoading = false;
+        searchError = "";
+        detailGeneration++;
+        detail = null;
+        detailLoading = false;
+        detailError = "";
+        deviceList.clear();
+        IMAGE_CACHE.clear();
+        IMAGE_IN_FLIGHT.clear();
+        IMAGE_FAILED.clear();
+    }
+
     // ------------------------------------------------------------------ OAuth PKCE
 
     private static void ensureLoaded() {
@@ -316,7 +1221,8 @@ public final class SpotifyService {
                 return;
             loaded = true;
             loadConfigLocked();
-            if (!clientId.isBlank() && !refreshToken.isBlank()) {
+            clientId = PUBLIC_CLIENT_ID;
+            if (!refreshToken.isBlank()) {
                 status = Status.CONNECTING;
                 long generation = authGeneration;
                 IO.execute(() -> {
@@ -329,6 +1235,7 @@ public final class SpotifyService {
                         }
                         startPolling();
                         pollNow();
+                        loadLibrary();
                     } else {
                         synchronized (LOCK) {
                             if (generation == authGeneration)
@@ -399,7 +1306,6 @@ public final class SpotifyService {
         params.put("code_challenge", challenge);
         params.put("scope", SCOPES);
         params.put("state", state);
-        params.put("show_dialog", "true");
         String authorizeUrl = "https://accounts.spotify.com/authorize?" + formEncode(params);
         BrowserUtil.open(authorizeUrl);
 
@@ -498,6 +1404,7 @@ public final class SpotifyService {
             MusicPlayer.useSpotifySource();
             startPolling();
             pollNow();
+            loadLibrary();
         } catch (Exception error) {
             setAuthError(generation, "Spotify token exchange failed: " + message(error));
         }
@@ -661,73 +1568,43 @@ public final class SpotifyService {
                 setNowPlaying(null);
                 return;
             }
-            JsonObject item = itemEl.getAsJsonObject();
             String type = string(json, "currently_playing_type");
             if (!type.isBlank() && !type.equals("track")) {
                 setNowPlaying(null);
                 return;
             }
-            String id = string(item, "id");
-            String title = string(item, "name");
-            if (title.isBlank()) {
+            Track track = parseTrack(itemEl.getAsJsonObject());
+            if (track == null) {
                 setNowPlaying(null);
                 return;
             }
-            String artists = "";
-            if (item.has("artists") && item.get("artists").isJsonArray()) {
-                JsonArray arr = item.getAsJsonArray("artists");
-                StringBuilder sb = new StringBuilder();
-                for (JsonElement el : arr) {
-                    if (!el.isJsonObject())
-                        continue;
-                    String name = string(el.getAsJsonObject(), "name");
-                    if (name.isBlank())
-                        continue;
-                    if (!sb.isEmpty())
-                        sb.append(", ");
-                    sb.append(name);
-                }
-                artists = sb.toString();
+            String contextUri = "";
+            if (json.has("context") && json.get("context").isJsonObject())
+                contextUri = string(json.getAsJsonObject("context"), "uri");
+            boolean shuffle = json.has("shuffle_state") && json.get("shuffle_state").getAsBoolean();
+            String repeat = string(json, "repeat_state");
+            if (repeat.isBlank())
+                repeat = "off";
+            int volume = -1;
+            if (json.has("device") && json.get("device").isJsonObject()) {
+                JsonObject device = json.getAsJsonObject("device");
+                if (device.has("volume_percent") && !device.get("volume_percent").isJsonNull())
+                    volume = device.get("volume_percent").getAsInt();
             }
-            String album = "";
-            String image = "";
-            if (item.has("album") && item.get("album").isJsonObject()) {
-                JsonObject albumObj = item.getAsJsonObject("album");
-                album = string(albumObj, "name");
-                if (albumObj.has("images") && albumObj.get("images").isJsonArray()) {
-                    JsonArray images = albumObj.getAsJsonArray("images");
-                    String best = "";
-                    int bestScore = Integer.MAX_VALUE;
-                    for (JsonElement el : images) {
-                        if (!el.isJsonObject())
-                            continue;
-                        JsonObject img = el.getAsJsonObject();
-                        String url = string(img, "url");
-                        if (url.isBlank())
-                            continue;
-                        int w = img.has("width") && !img.get("width").isJsonNull()
-                                ? img.get("width").getAsInt() : 0;
-                        int score = Math.abs((w > 0 ? w : 640) - 320);
-                        if (image.isBlank() || score < bestScore) {
-                            best = url;
-                            bestScore = score;
-                        }
-                    }
-                    image = best;
-                }
-            }
-            long duration = item.has("duration_ms") && !item.get("duration_ms").isJsonNull()
-                    ? item.get("duration_ms").getAsLong() : 0L;
             NowPlaying next = new NowPlaying(
-                    id == null ? "" : id,
-                    title,
-                    artists,
-                    album,
-                    image == null ? "" : image,
-                    duration,
+                    track.id(),
+                    track.title(),
+                    track.artists(),
+                    track.album(),
+                    track.imageUrl(),
+                    track.durationMs(),
                     progress,
                     playing,
-                    System.nanoTime()
+                    System.nanoTime(),
+                    contextUri == null ? "" : contextUri,
+                    shuffle,
+                    repeat,
+                    volume
             );
             setNowPlaying(next);
             synchronized (LOCK) {
@@ -806,16 +1683,33 @@ public final class SpotifyService {
 
     // ------------------------------------------------------------------ HTTP helpers
 
-    private static int sendAuthorized(String method, String url, String body) {
-        return sendAuthorized(method, url, body, 0);
+    private record ApiResponse(int code, String body, long retryAfterSeconds) {
     }
 
-    private static int sendAuthorized(String method, String url, String body, int attempt) {
+    private static ApiResponse apiRequest(String method, String url, String body, String contentType) {
+        return apiRequest(method, url, body, contentType, 0);
+    }
+
+    private static ApiResponse apiGet(String url) {
+        return apiRequest("GET", url, null, null, 0);
+    }
+
+    private static ApiResponse apiSend(String method, String url, String body) {
+        return apiRequest(method, url, body,
+                body == null || body.isEmpty() ? null : "application/json", 0);
+    }
+
+    private static int sendAuthorized(String method, String url, String body) {
+        return apiRequest(method, url, body, null, 0).code();
+    }
+
+    private static ApiResponse apiRequest(String method, String url, String body,
+                                          String contentType, int attempt) {
         if (needsRefresh()) {
             if (!refreshAccessToken()) {
                 if (sessionRejected())
                     setFatalError("Spotify session expired, reconnect");
-                return 401;
+                return new ApiResponse(401, "", 0);
             }
         }
         String token;
@@ -823,29 +1717,45 @@ public final class SpotifyService {
             token = accessToken;
         }
         if (token.isBlank())
-            return 401;
+            return new ApiResponse(401, "", 0);
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Authorization", "Bearer " + token);
+                    .timeout(Duration.ofSeconds(12))
+                    .header("Authorization", "Bearer " + token)
+                    .header("Accept", "application/json");
+            if (contentType != null && !contentType.isBlank())
+                builder.header("Content-Type", contentType);
             if ("PUT".equals(method)) {
-                builder.PUT(HttpRequest.BodyPublishers.noBody());
+                builder.PUT(body == null || body.isEmpty()
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body));
             } else if ("POST".equals(method)) {
-                builder.POST(HttpRequest.BodyPublishers.noBody());
+                builder.POST(body == null || body.isEmpty()
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body));
+            } else if ("DELETE".equals(method)) {
+                builder.DELETE();
             } else {
                 builder.GET();
             }
             HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() == 401 && attempt == 0) {
+            int code = response.statusCode();
+            if (code == 401 && attempt == 0) {
                 if (refreshAccessToken())
-                    return sendAuthorized(method, url, body, 1);
+                    return apiRequest(method, url, body, contentType, 1);
                 if (sessionRejected())
                     setFatalError("Spotify session expired, reconnect");
             }
-            return response.statusCode();
+            long retryAfter = 0L;
+            if (code == 429) {
+                retryAfter = response.headers().firstValueAsLong("Retry-After").orElse(3L);
+                long delayMs = Math.clamp(retryAfter, 1L, 30L) * 1000L;
+                rateLimitedUntilMs = Math.max(rateLimitedUntilMs, System.currentTimeMillis() + delayMs);
+            }
+            return new ApiResponse(code, response.body() == null ? "" : response.body(), retryAfter);
         } catch (Exception error) {
             setError("Spotify request failed: " + message(error));
-            return -1;
+            return new ApiResponse(-1, "", 0);
         }
     }
 
@@ -989,8 +1899,6 @@ public final class SpotifyService {
             if (!Files.isRegularFile(CONFIG_FILE))
                 return;
             JsonObject json = JsonParser.parseString(Files.readString(CONFIG_FILE, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (json.has("clientId"))
-                clientId = json.get("clientId").getAsString();
             if (json.has("accessToken"))
                 accessToken = json.get("accessToken").getAsString();
             if (json.has("refreshToken"))
@@ -1004,7 +1912,6 @@ public final class SpotifyService {
     private static void persistLocked() {
         try {
             JsonObject json = new JsonObject();
-            json.addProperty("clientId", clientId);
             json.addProperty("accessToken", accessToken);
             json.addProperty("refreshToken", refreshToken);
             json.addProperty("expiresAtMs", expiresAtMs);
