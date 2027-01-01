@@ -1,5 +1,7 @@
 package wsa.llwvm.hacks.features.render;
 
+import gg.llwvm.feature.music.LyricsService;
+import gg.llwvm.feature.music.MusicPlayer;
 import gg.llwvm.gui.Theme;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -61,6 +63,12 @@ public class DynamicIsland extends Module {
     @Setting
     private static final BooleanValue targetHud = new BooleanValue("Target HUD", true);
     @Setting
+    private static final BooleanValue music = new BooleanValue("Music", true);
+    @Setting
+    private static final BooleanValue lyrics = new BooleanValue("Lyrics", true);
+    @Setting
+    private static final BooleanValue albumArt = new BooleanValue("Album Art", true);
+    @Setting
     private static final BooleanValue blockIcon = new BooleanValue("Block Icon", true);
     @Setting
     private static final BooleanValue healthText = new BooleanValue("Health Text", true);
@@ -71,16 +79,31 @@ public class DynamicIsland extends Module {
     private static final float CLOSED_H = 28f;
     private static final float SCAFFOLD_W = 142f;
     private static final float SCAFFOLD_H = 36f;
+    private static final float MUSIC_W = 300f;
+    private static final float MUSIC_H = 62f;
     private static final float TARGET_W = 228f;
     private static final float TARGET_H = 54f;
+    private static final int MODE_IDLE = 0;
+    private static final int MODE_SCAFFOLD = 1;
+    private static final int MODE_MUSIC = 2;
+    private static final int MODE_TARGET = 3;
 
-    private static float curW = CLOSED_W;
-    private static float curH = CLOSED_H;
-    private static float curR = CLOSED_H / 2f;
+    private static final Spring widthSpring = new Spring(CLOSED_W);
+    private static final Spring heightSpring = new Spring(CLOSED_H);
+    private static final Spring radiusSpring = new Spring(CLOSED_H / 2f);
     private static float appear;
     private static float contentAlpha;
+    private static float popScale = 1f;
+    private static float hurtShake;
     private static int lastMode = -1;
     private static long lastNanos;
+    private static String artUrl = "";
+    private static String artTexture = "";
+    private static int lastLyricIndex = -1;
+    private static float lyricReveal = 1f;
+    private static String shownMusicKey = "";
+    private static long musicKeySinceNanos;
+    private static float targetSwitch;
 
     private static UUID shownTargetId;
     private static float shownHealth = 20f;
@@ -104,7 +127,7 @@ public class DynamicIsland extends Module {
 
     @Override
     public String description() {
-        return "iPhone-style island with scaffold blocks and KillAura target HUD";
+        return "iPhone-style island with scaffold, music lyrics and KillAura target HUD";
     }
 
     @Override
@@ -112,26 +135,34 @@ public class DynamicIsland extends Module {
         float s = Math.max(0.5f, scale.get());
         appear = 0f;
         contentAlpha = 0f;
+        popScale = 1f;
         lastMode = -1;
         lastNanos = 0L;
-        curW = CLOSED_W * s;
-        curH = CLOSED_H * s;
-        curR = CLOSED_H * 0.5f * s;
+        widthSpring.reset(CLOSED_W * s);
+        heightSpring.reset(CLOSED_H * s);
+        radiusSpring.reset(CLOSED_H * 0.5f * s);
         resetTargetVisuals();
+        resetMusicVisuals();
     }
 
     @Override
     public void onDisable() {
         appear = 0f;
         contentAlpha = 0f;
+        popScale = 1f;
         lastMode = -1;
         lastNanos = 0L;
+        widthSpring.reset(CLOSED_W);
+        heightSpring.reset(CLOSED_H);
+        radiusSpring.reset(CLOSED_H * 0.5f);
         resetTargetVisuals();
+        resetMusicVisuals();
     }
 
     @Override
     public void onWorld(WorldEvent event) {
         resetTargetVisuals();
+        resetMusicVisuals();
     }
 
     /** True while KillAura's Target HUD is hosted inside the island. */
@@ -147,7 +178,43 @@ public class DynamicIsland extends Module {
         lastHealth = -1f;
         lastHurtTime = 0;
         hurtFlash = 0f;
+        hurtShake = 0f;
+        targetSwitch = 0f;
         resetHeadRequest();
+    }
+
+    private static void resetMusicVisuals() {
+        artUrl = "";
+        artTexture = "";
+        lastLyricIndex = -1;
+        lyricReveal = 1f;
+        shownMusicKey = "";
+        musicKeySinceNanos = 0L;
+    }
+
+    private static final class Spring {
+        float value;
+        float velocity;
+
+        Spring(float initial) {
+            this.value = initial;
+        }
+
+        void reset(float v) {
+            value = v;
+            velocity = 0f;
+        }
+
+        float update(float target, float dt, float stiffness, float damping) {
+            float force = (target - value) * stiffness;
+            velocity = (velocity + force * dt) * (float) Math.exp(-damping * dt);
+            value += velocity * dt;
+            if (Math.abs(target - value) < 0.01f && Math.abs(velocity) < 0.05f) {
+                value = target;
+                velocity = 0f;
+            }
+            return value;
+        }
     }
 
     private static void resetHeadRequest() {
@@ -192,20 +259,43 @@ public class DynamicIsland extends Module {
         boolean targetActive = target != null;
         if (targetActive) updateTargetState(target, now, dt);
 
-        int mode = targetActive ? 2 : scaffoldActive ? 1 : 0;
+        String musicTitle = null;
+        if (music.get()) {
+            String active = MusicPlayer.activeTitle();
+            if (active != null && !active.isBlank()) musicTitle = active;
+        }
+        boolean musicActive = musicTitle != null;
+        if (musicActive && lyrics.get()) {
+            MusicPlayer.ensureActiveLyrics();
+        }
+
+        boolean musicPlaying = musicActive && MusicPlayer.activePlaying();
+        int mode = targetActive ? MODE_TARGET
+                : musicActive && (musicPlaying || !scaffoldActive) ? MODE_MUSIC
+                : scaffoldActive ? MODE_SCAFFOLD : MODE_IDLE;
         if (mode != lastMode && lastMode != -1) {
             contentAlpha = Math.min(contentAlpha, 0.22f);
+            popScale = 0.55f;
         }
         lastMode = mode;
 
         float s = Math.max(0.5f, scale.get());
-        float targetW = (mode == 2 ? TARGET_W : mode == 1 ? SCAFFOLD_W : CLOSED_W) * s;
-        float targetH = (mode == 2 ? TARGET_H : mode == 1 ? SCAFFOLD_H : CLOSED_H) * s;
-        float targetR = (mode == 2 ? 21f : mode == 1 ? SCAFFOLD_H * 0.5f : CLOSED_H * 0.5f) * s;
-        curW = WsaTheme.approach(curW, targetW, dt, 16f);
-        curH = WsaTheme.approach(curH, targetH, dt, 16f);
-        curR = WsaTheme.approach(curR, targetR, dt, 15f);
-        contentAlpha = WsaTheme.approach(contentAlpha, mode == 0 ? 0f : 1f, dt, 15f);
+        float targetW = (mode == MODE_TARGET ? TARGET_W : mode == MODE_MUSIC ? MUSIC_W
+                : mode == MODE_SCAFFOLD ? SCAFFOLD_W : CLOSED_W) * s;
+        float targetH = (mode == MODE_TARGET ? TARGET_H : mode == MODE_MUSIC ? MUSIC_H
+                : mode == MODE_SCAFFOLD ? SCAFFOLD_H : CLOSED_H) * s;
+        float targetR = (mode == MODE_TARGET ? 21f : mode == MODE_MUSIC ? 22f
+                : mode == MODE_SCAFFOLD ? SCAFFOLD_H * 0.5f : CLOSED_H * 0.5f) * s;
+
+        float curW = widthSpring.update(targetW, dt, 170f, 19f);
+        float curH = heightSpring.update(targetH, dt, 170f, 19f);
+        float curR = radiusSpring.update(targetR, dt, 180f, 20f);
+        popScale = WsaTheme.approach(popScale, 1f, dt, 11f);
+        contentAlpha = WsaTheme.approach(contentAlpha, mode == MODE_IDLE ? 0f : 1f, dt, 15f);
+        hurtShake = WsaTheme.approach(hurtShake, 0f, dt, 6f);
+        targetSwitch = WsaTheme.approach(targetSwitch, 0f, dt, 13f);
+        if (Math.abs(popScale - 1f) < 0.002f) popScale = 1f;
+        if (targetSwitch < 0.002f) targetSwitch = 0f;
 
         float w = Math.max(24f, curW);
         float h = Math.max(18f, curH);
@@ -213,23 +303,28 @@ public class DynamicIsland extends Module {
         float screenW = NanoVGManager.getScaledScreenWidth();
         float x = (screenW - w) * 0.5f;
         float y = 8f * s;
+        float pop = 1f + (Math.clamp(popScale, 0f, 1f) - 1f) * 0.12f;
+        float pw = w * pop;
+        float ph = h * pop;
 
-        final float fx = x;
-        final float fy = y;
-        final float fw = w;
-        final float fh = h;
-        final float fr = r;
+        final float fx = x - (pw - w) * 0.5f
+                + (hurtShake > 0.02f ? (float) Math.sin(now / 12_000_000.0) * 2.2f * hurtShake : 0f);
+        final float fy = y - (ph - h) * 0.5f;
+        final float fw = pw;
+        final float fh = ph;
+        final float fr = Math.clamp(r * pop, 4f, Math.min(fw, fh) * 0.5f);
         final int currentMode = mode;
         final LivingEntity currentTarget = target;
+        final float fdt = dt;
 
         HudLayout.begin(vg, HudLayout.DYNAMIC_ISLAND, x, y, w, h);
         try {
             vg.globalAlpha(Math.clamp(appear, 0f, 1f), () -> {
                 boolean glass = WsaTheme.effectsEnabled();
-                if (targetActive && hurtFlash > 0.02f) {
+                if (currentMode == MODE_TARGET && hurtFlash > 0.02f) {
                     WsaTheme.glow(vg, fx - 1f, fy - 1f, fw + 2f, fh + 2f, fr, Theme.danger(),
                             Math.round(190f * hurtFlash));
-                } else if (currentMode != 0) {
+                } else if (currentMode != MODE_IDLE) {
                     WsaTheme.glow(vg, fx, fy, fw, fh, fr, Theme.accent(),
                             Math.round(26f + 26f * Math.clamp(contentAlpha, 0f, 1f)));
                 }
@@ -249,12 +344,16 @@ public class DynamicIsland extends Module {
                 vg.roundedRectangle(fx, fy, fw, fh, fr,
                         withAlpha(Theme.surfaceContainerHigh(), bodyAlpha));
 
-                if (targetActive && hurtFlash > 0.02f) {
+                if (currentMode == MODE_TARGET && hurtFlash > 0.02f) {
                     vg.roundedRectangleBorder(fx, fy, fw, fh, fr, 1.4f,
                             withAlpha(Theme.danger(), Math.round(225f * hurtFlash)), Border.INSIDE);
+                } else if (currentMode == MODE_MUSIC) {
+                    vg.roundedRectangleBorder(fx, fy, fw, fh, fr, 1f,
+                            withAlpha(Theme.accent(), Math.round(46f + 34f * Math.clamp(contentAlpha, 0f, 1f))),
+                            Border.INSIDE);
                 }
 
-                if (currentMode == 0) {
+                if (currentMode == MODE_IDLE) {
                     float pulse = 0.55f + 0.45f * (float) Math.sin(now / 1_000_000_000.0 * 1.8);
                     vg.circle(fx + fw * 0.5f, fy + fh * 0.5f, 2.6f * s,
                             withAlpha(Theme.accent(), Math.round(110f + 80f * pulse)));
@@ -262,10 +361,14 @@ public class DynamicIsland extends Module {
                 }
 
                 float alpha = Math.clamp(contentAlpha, 0f, 1f);
-                vg.globalAlpha(alpha, () -> {
-                    if (currentMode == 2 && currentTarget != null) {
-                        drawTarget(vg, mc, currentTarget, fx, fy, fw, fh, s);
-                    } else if (currentMode == 1) {
+                float switchFade = currentMode == MODE_TARGET ? Math.clamp(1f - targetSwitch, 0f, 1f) : 1f;
+                vg.globalAlpha(alpha * switchFade, () -> {
+                    if (currentMode == MODE_TARGET && currentTarget != null) {
+                        float slide = targetSwitch * 9f * s;
+                        drawTarget(vg, mc, currentTarget, fx + slide, fy, Math.max(20f, fw - slide), fh, s);
+                    } else if (currentMode == MODE_MUSIC) {
+                        drawMusic(vg, fx, fy, fw, fh, s, now, fdt);
+                    } else if (currentMode == MODE_SCAFFOLD) {
                         drawScaffold(vg, mc, fx, fy, fw, fh, s);
                     }
                 });
@@ -280,6 +383,8 @@ public class DynamicIsland extends Module {
         UUID id = target.getUUID();
         int hurtTime = target.hurtTime;
         if (!id.equals(shownTargetId) || lastHealth < 0f) {
+            if (shownTargetId != null && !id.equals(shownTargetId))
+                targetSwitch = 1f;
             resetHeadRequest();
             shownTargetId = id;
             shownHealth = health;
@@ -292,6 +397,7 @@ public class DynamicIsland extends Module {
                 || (hurtTime > lastHurtTime && hurtTime >= 8);
         if (damaged) {
             hurtFlash = 1f;
+            hurtShake = 1f;
             ghostHealth = Math.max(ghostHealth, lastHealth);
         }
         lastHealth = health;
@@ -369,6 +475,197 @@ public class DynamicIsland extends Module {
             WsaTheme.text(vg, String.format(Locale.ROOT, "%.1f m", dist), textX, y + 37f * s,
                     Theme.muted(), 185, 8.5f * s, false, Alignment.LEFT_TOP);
         }
+    }
+
+    private static void drawMusic(NVGU vg, float x, float y, float w, float h, float s,
+                                  long now, float dt) {
+        float pad = 8f * s;
+        float art = Math.max(20f, h - pad * 2f);
+        float artX = x + pad;
+        float artY = y + pad;
+        boolean artDrawn = false;
+        if (albumArt.get()) {
+            String tex = ensureArtTexture(vg);
+            if (tex != null) {
+                try {
+                    vg.texturedRoundedRectangle(artX, artY, art, art, 12f * s, tex);
+                    artDrawn = true;
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (!artDrawn) {
+            vg.roundedRectangle(artX, artY, art, art, 12f * s, Theme.primaryContainer());
+            drawMusicFallbackIcon(vg, artX + art * 0.5f, artY + art * 0.5f, art * 0.42f,
+                    MusicPlayer.activePlaying());
+        }
+        vg.roundedRectangleBorder(artX, artY, art, art, 12f * s, 1f,
+                withAlpha(Theme.line(), 190), Border.INSIDE);
+
+        boolean playing = MusicPlayer.activePlaying();
+        String musicKey = MusicPlayer.activeKey();
+        if (!musicKey.equals(shownMusicKey)) {
+            shownMusicKey = musicKey;
+            musicKeySinceNanos = now;
+            lastLyricIndex = -1;
+            lyricReveal = 1f;
+        }
+        float eqW = 20f * s;
+        float textX = artX + art + 10f * s;
+        float textRight = x + w - pad - eqW - 8f * s;
+        float textW = Math.max(24f, textRight - textX);
+        String title = MusicPlayer.activeTitle();
+        if (title == null) title = "";
+        String artist = MusicPlayer.activeArtist();
+        if (artist == null) artist = "";
+        drawMarqueeTitle(vg, title, textX, y + 9f * s, textW, 11.2f * s, now);
+        WsaTheme.text(vg, fit(vg, artist.isBlank() ? (MusicPlayer.activeSpotify() ? "Spotify" : "Local library") : artist,
+                        NVGFonts.INTER.getIdentifier(), 8.6f * s, textW),
+                textX, y + 25f * s, Theme.muted(), 215, 8.6f * s, false, Alignment.LEFT_TOP);
+
+        LyricsService.Lyrics currentLyrics = lyrics.get() ? LyricsService.current() : null;
+        String thirdLine = null;
+        boolean lyricLine = false;
+        if (currentLyrics != null && !currentLyrics.lines().isEmpty()) {
+            long pos = MusicPlayer.activePositionMs();
+            if (currentLyrics.synced()) {
+                int idx = currentLyrics.indexAt(pos);
+                if (idx >= 0 && idx < currentLyrics.lines().size()) {
+                    if (idx != lastLyricIndex) {
+                        lastLyricIndex = idx;
+                        lyricReveal = 0f;
+                    }
+                    thirdLine = currentLyrics.lines().get(idx).text();
+                    lyricLine = true;
+                } else {
+                    lastLyricIndex = -1;
+                    lyricReveal = 1f;
+                }
+            } else {
+                long dur = MusicPlayer.activeDurationMs();
+                float progress = dur > 0L
+                        ? Math.clamp((float) pos / (float) dur, 0f, 1f) : 0f;
+                int idx = Math.min(currentLyrics.lines().size() - 1,
+                        Math.max(0, (int) Math.floor(progress * currentLyrics.lines().size()) - 1));
+                if (idx != lastLyricIndex) {
+                    lastLyricIndex = idx;
+                    lyricReveal = 0f;
+                }
+                thirdLine = currentLyrics.lines().get(idx).text();
+                lyricLine = true;
+            }
+        } else {
+            lastLyricIndex = -1;
+            lyricReveal = 1f;
+        }
+        lyricReveal = WsaTheme.approach(lyricReveal, 1f, dt, 9f);
+        if (!lyricLine) {
+            String album = MusicPlayer.activeAlbum();
+            thirdLine = album == null || album.isBlank() ? "Now playing" : album;
+        }
+        if (thirdLine != null && !thirdLine.isBlank()) {
+            float reveal = Math.clamp(lyricReveal, 0f, 1f);
+            float slide = (1f - reveal) * 3.5f * s;
+            WsaTheme.text(vg, fit(vg, thirdLine,
+                            lyricLine ? NVGFonts.INTER_MEDIUM.getIdentifier() : NVGFonts.INTER.getIdentifier(),
+                            9.2f * s, textW),
+                    textX, y + 41f * s + slide,
+                    lyricLine ? Theme.accent() : Theme.muted(),
+                    lyricLine ? Math.round(110f + 140f * reveal) : 185,
+                    9.2f * s, lyricLine, Alignment.LEFT_TOP);
+        }
+
+        // Animated equalizer bars: four slim bars drifting only while playing.
+        float eqX = x + w - pad - eqW;
+        float eqCenter = y + h * 0.46f;
+        float barW = 2.6f * s;
+        float gap = (eqW - barW * 4f) / 3f;
+        float phase = (float) (now / 1_000_000_000.0);
+        for (int i = 0; i < 4; i++) {
+            float energy = playing
+                    ? 0.28f + 0.72f * Math.abs((float) Math.sin(phase * (4.4f + i * 0.7f) + i * 1.37f))
+                    : 0.16f;
+            float barH = Math.max(2.4f * s, h * 0.42f * energy);
+            float bx = eqX + i * (barW + gap);
+            vg.roundedRectangle(bx, eqCenter - barH * 0.5f, barW, barH, barW * 0.5f,
+                    withAlpha(playing ? Theme.accent() : Theme.muted(), playing ? 235 : 140));
+        }
+
+        long duration = MusicPlayer.activeDurationMs();
+        long position = MusicPlayer.activePositionMs();
+        float ratio = duration > 0L ? Math.clamp((float) position / (float) duration, 0f, 1f) : 0f;
+        float lineY = y + h - 6f * s;
+        float lineX = textX;
+        float lineW = Math.max(10f, x + w - pad - lineX);
+        vg.roundedRectangle(lineX, lineY, lineW, 2.4f * s, 1.2f * s,
+                withAlpha(Theme.track(), 210));
+        if (ratio > 0f) {
+            vg.roundedRectangle(lineX, lineY, Math.max(2.4f * s, lineW * ratio), 2.4f * s,
+                    1.2f * s, withAlpha(Theme.accent(), 235));
+        }
+    }
+
+    private static String ensureArtTexture(NVGU vg) {
+        String url = MusicPlayer.activeImageUrl();
+        byte[] bytes = MusicPlayer.activeArtworkBytes();
+        if (url == null || url.isBlank() || bytes == null || bytes.length == 0) {
+            artUrl = "";
+            artTexture = "";
+            return null;
+        }
+        if (!url.equals(artUrl)) {
+            artUrl = url;
+            artTexture = "llwvm-art-" + Integer.toHexString(url.hashCode());
+        }
+        if (artTexture.isBlank()) return null;
+        if (vg.hasTexture(artTexture)) return artTexture;
+        try {
+            vg.createTexture(artTexture, new ByteArrayInputStream(bytes));
+        } catch (Exception ignored) {
+            return null;
+        }
+        return vg.hasTexture(artTexture) ? artTexture : null;
+    }
+
+    private static void drawMusicFallbackIcon(NVGU vg, float cx, float cy, float size, boolean playing) {
+        float pulse = playing ? 0.7f : 0.45f;
+        vg.circle(cx, cy, size * 0.42f, withAlpha(Theme.onPrimaryContainer(), Math.round(60f * pulse)));
+        vg.roundedRectangle(cx - size * 0.36f, cy - size * 0.28f, size * 0.72f, size * 0.56f,
+                size * 0.18f, withAlpha(Theme.onPrimaryContainer(), 230));
+        vg.circle(cx - size * 0.17f, cy + size * 0.16f, size * 0.11f,
+                withAlpha(Theme.onPrimaryContainer(), 230));
+        vg.circle(cx + size * 0.17f, cy + size * 0.10f, size * 0.11f,
+                withAlpha(Theme.onPrimaryContainer(), 230));
+        vg.line(cx - size * 0.06f, cy + size * 0.16f, cx - size * 0.06f, cy - size * 0.14f,
+                size * 0.08f, withAlpha(Theme.onPrimaryContainer(), 230));
+        vg.line(cx + size * 0.28f, cy + size * 0.10f, cx + size * 0.28f, cy - size * 0.20f,
+                size * 0.08f, withAlpha(Theme.onPrimaryContainer(), 230));
+        vg.line(cx - size * 0.06f, cy - size * 0.14f, cx + size * 0.28f, cy - size * 0.20f,
+                size * 0.08f, withAlpha(Theme.onPrimaryContainer(), 230));
+    }
+
+    private static void drawMarqueeTitle(NVGU vg, String title, float x, float y, float maxW,
+                                         float size, long now) {
+        if (title == null || title.isEmpty()) return;
+        String font = NVGFonts.INTER_SEMIBOLD.getIdentifier();
+        float textW = vg.textWidth(title, font, size);
+        if (textW <= maxW) {
+            WsaTheme.text(vg, title, x, y, Theme.text(), 255, size, true, Alignment.LEFT_TOP);
+            return;
+        }
+        final float clipH = size * 1.75f;
+        float gap = size * 1.8f;
+        float span = textW + gap;
+        float elapsed = musicKeySinceNanos == 0L ? 0f
+                : Math.max(0f, (now - musicKeySinceNanos) / 1_000_000_000f);
+        float offset = elapsed > 1.1f ? ((elapsed - 1.1f) * 24f * Math.max(0.7f, size / 11.2f)) % span : 0f;
+        vg.scissor(x, y - 1f, maxW, clipH, () -> {
+            WsaTheme.text(vg, title, x - offset, y, Theme.text(), 255, size, true, Alignment.LEFT_TOP);
+            float second = span - offset;
+            if (second < maxW) {
+                WsaTheme.text(vg, title, x + second, y, Theme.text(), 255, size, true, Alignment.LEFT_TOP);
+            }
+        });
     }
 
     private static void drawFallbackHead(NVGU vg, LivingEntity target, float x, float y, float size, float s) {

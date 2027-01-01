@@ -955,11 +955,18 @@ public class KillAura extends Module {
 
         String hitSelectMode = hitSelect.get().toLowerCase(Locale.ROOT);
         boolean hitSelectEnabled = !hitSelectMode.equals("none");
-        if (hitSelectEnabled) {
-            if (hitSelectMode.equals("blatant") && hasHitSelectDueTarget(multiMode))
+        boolean hitSelectNormal = hitSelectMode.equals("normal");
+        boolean hitSelectBlatant = hitSelectMode.equals("blatant");
+        boolean hitSelectDue = false;
+        if (hitSelectBlatant) {
+            if (hasHitSelectDueTarget(multiMode)) {
                 attackReady = true;
-            if (!hasNonImmuneHitSelectTarget(multiMode))
+                hitSelectDue = true;
+            }
+            if (!hasNonImmuneHitSelectTarget(multiMode)) {
                 attackReady = false;
+                hitSelectDue = false;
+            }
         }
 
         if (autoBlock && canAutoBlock && (!attackReady || !canHitAtRotation)
@@ -1006,12 +1013,14 @@ public class KillAura extends Module {
                 else if (shieldBreaker.get())
                     attackTargets.sort(Comparator.comparing(this::canBreakShield));
 
-                if (hitSelectEnabled) {
+                if (hitSelectBlatant) {
                     attackTargets.removeIf(this::isHitSelectImmune);
-                    if (attackTargets.isEmpty()) {
-                        playVisualSwing(closestEntity);
+                    if (attackTargets.isEmpty())
                         return;
-                    }
+                }
+                if (hitSelectDue && apsMode.get().equalsIgnoreCase("randomized cps")) {
+                    lastAttackTime = System.currentTimeMillis();
+                    randomDelay = nextRandomizedCpsDelay();
                 }
 
                 if (startSpreadTeleportSequence(
@@ -1025,6 +1034,12 @@ public class KillAura extends Module {
                 )) return;
 
                 for (Entity target : attackTargets) {
+                    // Hydrogen's Normal HitSelect always swings first and only
+                    // skips the actual attack packet while the target is immune.
+                    if (hitSelectNormal && isHitSelectImmune(target)) {
+                        PlayerUtil.INSTANCE.swingHand(InteractionHand.MAIN_HAND);
+                        continue;
+                    }
                     double squaredDistance = EntityExtension.squaredBoxedDistanceTo(target, mc.player);
                     boolean needsExtendedTeleport = squaredDistance >= baseAttackReachSquared;
                     attackToEntity(target, needsExtendedTeleport);
@@ -1067,8 +1082,6 @@ public class KillAura extends Module {
 
     private boolean isHitSelectImmune(Entity target) {
         if (mc.player == null || target == null)
-            return false;
-        if (mc.player.distanceTo(target) > 5.0F)
             return false;
         return HitSelect.isImmune(target, hitSelect.get(), true);
     }

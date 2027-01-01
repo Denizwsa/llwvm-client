@@ -9,7 +9,9 @@ import gg.llwvm.core.ConfigManager;
 import gg.llwvm.core.Setting;
 import gg.llwvm.feature.grim.BypassLab;
 import gg.llwvm.feature.grim.GrimFeedback;
+import gg.llwvm.feature.music.LyricsService;
 import gg.llwvm.feature.music.MusicPlayer;
+import gg.llwvm.feature.music.SpotifyService;
 import gg.llwvm.feature.profile.ServerProfiles;
 import gg.llwvm.feature.tools.KeyConflicts;
 import java.awt.Color;
@@ -171,6 +173,9 @@ public final class ClickGui extends Screen {
         musicPendingSeek = -1f;
         musicBrowserOpen = false;
         musicBrowserHits.clear();
+        spotifyDialogOpen = false;
+        spotifyInputFocused = false;
+        spotifyDialogHits.clear();
         if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
     }
 
@@ -341,6 +346,14 @@ public final class ClickGui extends Screen {
     private List<Path> musicBrowserEntries = new ArrayList<>();
     private float musicBrowserScroll;
     private float musicBrowserMaxScroll;
+    private final List<RectHit> spotifyDialogHits = new ArrayList<>();
+    private boolean spotifyDialogOpen;
+    private long spotifyDialogOpenedAt;
+    private String spotifyClientInput = "";
+    private boolean spotifyInputFocused;
+    private String musicArtUrl = "";
+    private String musicArtTexture = "";
+    private String spotifyFeedback = "";
 
     public ClickGui() { super(Component.literal("Llwvm Client")); }
 
@@ -444,6 +457,7 @@ public final class ClickGui extends Screen {
         themeHits.clear();
         musicHits.clear();
         musicBrowserHits.clear();
+        spotifyDialogHits.clear();
         moduleSwitch = null;
         inspectorFavHit = null;
         closeHit = null;
@@ -489,6 +503,7 @@ public final class ClickGui extends Screen {
             if (colorSetting != null) renderColorPicker(vg);
             renderFooter(vg);
             if (tab == Tab.MUSIC && musicBrowserOpen) renderMusicBrowser(vg);
+            if (tab == Tab.MUSIC && spotifyDialogOpen) renderSpotifyDialog(vg);
         });
     }
 
@@ -1830,7 +1845,8 @@ public final class ClickGui extends Screen {
             renderMusicLibrary(vg, contentX + nowW + gap, contentY,
                     contentW - nowW - gap, contentH);
         } else {
-            float nowH = Math.max(168f, Math.min(contentH * 0.58f, 248f));
+            float maxNowH = Math.max(168f, Math.min(320f, contentH - 150f));
+            float nowH = Math.clamp(contentH * 0.60f, 168f, maxNowH);
             renderMusicNow(vg, contentX, contentY, contentW, nowH);
             renderMusicLibrary(vg, contentX, contentY + nowH + gap, contentW,
                     Math.max(72f, contentH - nowH - gap));
@@ -1840,10 +1856,17 @@ public final class ClickGui extends Screen {
     private void renderMusicNow(NVGU vg, float x, float y, float w, float h) {
         GuiKit.card(vg, x, y, w, h, 20f, Theme.input(), 185, 185);
         WsaTheme.label(vg, "NOW PLAYING", x + 16f, y + 14f, ACCENT, 225);
-        MusicPlayer.Track track = MusicPlayer.current();
-        boolean playing = MusicPlayer.isPlaying();
-        WsaTheme.text(vg, track == null ? "IDLE" : (playing ? "PLAYING" : "PAUSED"),
-                x + w - 16f, y + 17f, playing ? OK : MUTED, 210, 8.8f, true,
+        MusicPlayer.ensureActiveLyrics();
+        boolean spotify = MusicPlayer.activeSpotify();
+        boolean spotifyConnected = SpotifyService.connected();
+        String title = MusicPlayer.activeTitle();
+        boolean hasTrack = title != null && !title.isBlank();
+        String artist = MusicPlayer.activeArtist();
+        String album = MusicPlayer.activeAlbum();
+        boolean playing = MusicPlayer.activePlaying();
+        String status = !hasTrack ? "IDLE" : (spotify ? "SPOTIFY · " : "") + (playing ? "PLAYING" : "PAUSED");
+        WsaTheme.text(vg, status, x + w - 16f, y + 17f,
+                !hasTrack ? MUTED : (playing ? OK : MUTED), 210, 8.8f, true,
                 Alignment.RIGHT_MIDDLE);
         GuiKit.hairline(vg, x + 14f, x + w - 14f, y + 38f, 155);
 
@@ -1855,43 +1878,84 @@ public final class ClickGui extends Screen {
         float topArea = y + 48f;
         float artSize = Math.clamp(progressY - topArea - 18f, 36f, 64f);
         float artX = x + 18f;
-        float artY = topArea + Math.max(0f, (progressY - 14f - topArea - artSize) * 0.35f);
-        vg.roundedRectangle(artX, artY, artSize, artSize, 16f,
-                GuiKit.surface(track != null ? Theme.primaryContainer() : Theme.surfaceContainerHighest(), 170));
+        float artY = topArea + Math.max(0f, (progressY - 14f - topArea - artSize) * 0.15f);
+        boolean artDrawn = false;
+        String artTex = ensureMusicArtTexture(vg);
+        if (artTex != null) {
+            try {
+                vg.texturedRoundedRectangle(artX, artY, artSize, artSize, 16f, artTex);
+                artDrawn = true;
+            } catch (Exception ignored) {
+            }
+        }
+        if (!artDrawn) {
+            vg.roundedRectangle(artX, artY, artSize, artSize, 16f,
+                    GuiKit.surface(hasTrack ? Theme.primaryContainer() : Theme.surfaceContainerHighest(), 170));
+            GuiKit.icon(vg, hasTrack && playing ? MaterialIcon.GRAPHIC_EQ : MaterialIcon.MUSIC_NOTE,
+                    artX + artSize / 2f, artY + artSize / 2f, artSize * 0.42f,
+                    hasTrack ? ACCENT : MUTED, 235, Alignment.CENTER_MIDDLE);
+        }
         vg.roundedRectangleBorder(artX, artY, artSize, artSize, 16f, 1f,
                 Theme.outlineVariant(120), Border.INSIDE);
-        GuiKit.icon(vg, track != null && playing ? MaterialIcon.GRAPHIC_EQ : MaterialIcon.MUSIC_NOTE,
-                artX + artSize / 2f, artY + artSize / 2f, artSize * 0.42f,
-                track == null ? MUTED : ACCENT, 235, Alignment.CENTER_MIDDLE);
 
         float tx = artX + artSize + 14f;
         float tw = Math.max(40f, x + w - 18f - tx);
-        WsaTheme.text(vg, GuiKit.fit(vg, track == null ? "No track selected" : track.displayName(),
+        WsaTheme.text(vg, GuiKit.fit(vg, hasTrack ? title : "No track selected",
                         NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12.5f, tw),
-                tx, artY + 10f, track == null ? MUTED : TEXT, 245, 12.5f, true,
+                tx, artY + 10f, hasTrack ? TEXT : MUTED, 245, 12.5f, true,
                 Alignment.LEFT_MIDDLE);
-        String sub = track == null
-                ? "Import a file from your library"
-                : track.format() + "  ·  " + formatTime(track.durationMs()) + "  ·  "
-                        + (MusicPlayer.currentIndex() + 1) + "/" + MusicPlayer.tracks().size();
+        long duration = hasTrack ? MusicPlayer.activeDurationMs() : 0L;
+        String sub;
+        if (!hasTrack) {
+            sub = spotifyConnected ? "Connected to Spotify · nothing playing"
+                    : "Import a file or connect Spotify";
+        } else if (spotify) {
+            sub = (artist == null || artist.isBlank() ? "Spotify" : artist)
+                    + "  ·  " + formatTime(duration);
+        } else {
+            sub = MusicPlayer.current().format() + "  ·  " + formatTime(duration) + "  ·  "
+                    + (MusicPlayer.currentIndex() + 1) + "/" + MusicPlayer.tracks().size();
+        }
         WsaTheme.text(vg, GuiKit.fit(vg, sub, NVGFonts.INTER.getIdentifier(), 9.4f, tw),
                 tx, artY + 28f, MUTED, 210, 9.4f, false, Alignment.LEFT_MIDDLE);
-        if (track != null) {
-            String mode = MusicPlayer.repeatMode() == MusicPlayer.Repeat.OFF
+        float lyricsTop = artY + artSize + 10f;
+        float lyricsBottom = progressY - 14f;
+        float lyricsH = lyricsBottom - lyricsTop;
+        long activePos = hasTrack ? MusicPlayer.activePositionMs() : 0L;
+        String currentLyric = hasTrack && lyricsH < 18f
+                ? currentLyricLine(activePos, duration) : null;
+        String third = null;
+        boolean thirdIsLyric = false;
+        if (currentLyric != null && !currentLyric.isBlank()) {
+            third = currentLyric;
+            thirdIsLyric = true;
+        } else if (hasTrack && spotify) {
+            third = (album == null || album.isBlank() ? "Spotify" : album)
+                    + (LyricsService.current() != null ? "  ·  Synced lyrics"
+                    : (LyricsService.loading() ? "  ·  Loading lyrics" : ""));
+        } else if (hasTrack) {
+            third = MusicPlayer.repeatMode() == MusicPlayer.Repeat.OFF
                     ? (MusicPlayer.shuffle() ? "Shuffle" : "Library llwvm/music")
                     : "Repeat " + MusicPlayer.repeatMode().name().toLowerCase(Locale.ROOT);
-            WsaTheme.text(vg, GuiKit.fit(vg, mode, NVGFonts.INTER.getIdentifier(), 8.8f, tw),
-                    tx, artY + 43f, MUTED, 165, 8.8f, false, Alignment.LEFT_MIDDLE);
         }
+        if (third != null && !third.isBlank()) {
+            WsaTheme.text(vg, thirdIsLyric
+                            ? GuiKit.fit(vg, third, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.4f, tw)
+                            : GuiKit.fit(vg, third, NVGFonts.INTER.getIdentifier(), 8.8f, tw),
+                    tx, artY + 43f, thirdIsLyric ? ACCENT : MUTED, thirdIsLyric ? 235 : 165, 9.4f,
+                    false, Alignment.LEFT_MIDDLE);
+        }
+
+        drawMusicLyrics(vg, x + 16f, lyricsTop, w - 32f, lyricsH,
+                activePos, duration);
 
         float sx = x + 18f;
         float sw = Math.max(20f, w - 36f);
-        long duration = track == null ? 0L : track.durationMs();
         float ratio;
         if (draggingMusicSeek && musicPendingSeek >= 0f) {
             ratio = musicPendingSeek;
         } else {
-            ratio = duration > 0L ? (float) MusicPlayer.positionMs() / (float) duration : 0f;
+            ratio = duration > 0L ? (float) MusicPlayer.activePositionMs() / (float) duration : 0f;
         }
         ratio = Math.clamp(ratio, 0f, 1f);
         musicSeekX = sx;
@@ -1913,16 +1977,16 @@ public final class ClickGui extends Screen {
         vg.circle(seekX, progressY + 2.5f, knobR, ACCENT);
         musicHits.add(new RectHit(sx - 4f, progressY - 9f, sw + 8f, 28f, "SEEK"));
         long shownPos = draggingMusicSeek && musicPendingSeek >= 0f
-                ? Math.round(duration * musicPendingSeek) : MusicPlayer.positionMs();
+                ? Math.round(duration * musicPendingSeek) : MusicPlayer.activePositionMs();
         WsaTheme.text(vg, formatTime(shownPos), sx, progressY + 17f, MUTED, 205, 9f, true,
                 Alignment.LEFT_MIDDLE);
         WsaTheme.text(vg, formatTime(duration), sx + sw, progressY + 17f, MUTED, 205, 9f, true,
                 Alignment.RIGHT_MIDDLE);
 
         float ccx = x + w / 2f;
-        boolean noTracks = MusicPlayer.tracks().isEmpty();
+        boolean noTracks = !hasTrack && !spotifyConnected;
         musicCircleButton(vg, x + 32f, controlsCy, 28f, MaterialIcon.SHUFFLE,
-                false, MusicPlayer.shuffle(), "SHUFFLE", noTracks);
+                false, MusicPlayer.shuffle(), "SHUFFLE", noTracks || spotify);
         musicCircleButton(vg, ccx - 58f, controlsCy, 34f, MaterialIcon.SKIP_PREVIOUS,
                 false, false, "PREV", noTracks);
         musicCircleButton(vg, ccx, controlsCy, 44f, playing ? MaterialIcon.PAUSE : MaterialIcon.PLAY_ARROW,
@@ -1932,7 +1996,7 @@ public final class ClickGui extends Screen {
         String repeatGlyph = MusicPlayer.repeatMode() == MusicPlayer.Repeat.ONE
                 ? MaterialIcon.REPEAT_ONE : MaterialIcon.REPEAT;
         musicCircleButton(vg, x + w - 32f, controlsCy, 28f, repeatGlyph,
-                false, MusicPlayer.repeatMode() != MusicPlayer.Repeat.OFF, "REPEAT", noTracks);
+                false, MusicPlayer.repeatMode() != MusicPlayer.Repeat.OFF, "REPEAT", noTracks || spotify);
 
         float vx = x + 42f;
         float vw = Math.max(16f, w - 92f);
@@ -1960,6 +2024,98 @@ public final class ClickGui extends Screen {
         WsaTheme.text(vg, Math.round(vol * 100f) + "%", x + w - 18f, volumeCy, MUTED, 200, 9f,
                 true, Alignment.RIGHT_MIDDLE);
         musicHits.add(new RectHit(vx - 4f, volumeCy - 10f, vw + 8f, 26f, "VOLUME"));
+    }
+
+    private String ensureMusicArtTexture(NVGU vg) {
+        String url = MusicPlayer.activeImageUrl();
+        byte[] bytes = MusicPlayer.activeArtworkBytes();
+        if (url == null || url.isBlank() || bytes == null || bytes.length == 0) {
+            musicArtUrl = "";
+            musicArtTexture = "";
+            return null;
+        }
+        if (!url.equals(musicArtUrl)) {
+            musicArtUrl = url;
+            musicArtTexture = "llwvm-art-" + Integer.toHexString(url.hashCode());
+        }
+        String key = musicArtTexture;
+        if (key.isBlank()) return null;
+        if (vg.hasTexture(key)) return key;
+        try {
+            vg.createTexture(key, new java.io.ByteArrayInputStream(bytes));
+        } catch (Exception ignored) {
+            return null;
+        }
+        return vg.hasTexture(key) ? key : null;
+    }
+
+    private String currentLyricLine(long posMs, long durationMs) {
+        LyricsService.Lyrics lyrics = LyricsService.current();
+        if (lyrics == null) return null;
+        List<LyricsService.Line> lines = lyrics.lines();
+        if (lines.isEmpty()) return null;
+        int idx;
+        if (lyrics.synced()) {
+            int at = lyrics.indexAt(posMs);
+            idx = at < 0 ? 0 : Math.min(at, lines.size() - 1);
+        } else {
+            float progress = durationMs > 0L ? Math.clamp((float) posMs / (float) durationMs, 0f, 1f) : 0f;
+            idx = Math.min(lines.size() - 1,
+                    Math.max(0, (int) Math.floor(progress * lines.size()) - 1));
+        }
+        return lines.get(idx).text();
+    }
+
+    private void drawMusicLyrics(NVGU vg, float x, float y, float w, float h, long posMs, long durationMs) {
+        if (h < 18f || w < 40f) return;
+        LyricsService.Lyrics lyrics = LyricsService.current();
+        if (lyrics == null) {
+            String note = LyricsService.loading() ? "Loading lyrics…"
+                    : (MusicPlayer.activeTitle() != null ? "No synced lyrics found" : "");
+            if (!note.isBlank()) {
+                WsaTheme.text(vg, GuiKit.fit(vg, note, NVGFonts.INTER.getIdentifier(), 9.2f, w),
+                        x + w * 0.5f, y + h * 0.5f, MUTED, 150, 9.2f, false,
+                        Alignment.CENTER_MIDDLE);
+            }
+            return;
+        }
+        List<LyricsService.Line> lines = lyrics.lines();
+        if (lines.isEmpty()) return;
+        int index = lyrics.indexAt(posMs);
+        int lineCount = lines.size();
+        int current;
+        if (lyrics.synced()) {
+            current = index < 0 ? 0 : Math.min(index, lineCount - 1);
+        } else {
+            float progress = durationMs > 0L ? Math.clamp((float) posMs / (float) durationMs, 0f, 1f) : 0f;
+            current = Math.min(lineCount - 1,
+                    Math.max(0, (int) Math.floor(progress * lineCount) - 1));
+        }
+        final int currentIdx = current;
+        final float[] box = { y, h };
+        vg.scissor(x, y, w, h, () -> {
+            float lineH = Math.max(18f, Math.min(28f, box[1] / 2.6f));
+            float midY = box[0] + box[1] * 0.5f;
+            float currentSize = Math.clamp(lineH * 0.44f, 9.5f, 12.2f);
+            String currentFont = NVGFonts.INTER_SEMIBOLD.getIdentifier();
+            int range = box[1] < lineH * 2.2f ? 0 : 1;
+            for (int offset = -range; offset <= range; offset++) {
+                int idx = currentIdx + offset;
+                if (idx < 0 || idx >= lineCount) continue;
+                String text = lines.get(idx).text();
+                if (offset == 0) {
+                    WsaTheme.text(vg, GuiKit.fit(vg, text, currentFont, currentSize, w),
+                            x + w * 0.5f, midY, ACCENT, 248, currentSize, true,
+                            Alignment.CENTER_MIDDLE);
+                } else {
+                    float size = Math.clamp(lineH * 0.36f, 8.4f, 10f);
+                    int alpha = offset < 0 ? 130 : 165;
+                    WsaTheme.text(vg, GuiKit.fit(vg, text, NVGFonts.INTER.getIdentifier(), size, w),
+                            x + w * 0.5f, midY + offset * lineH, MUTED, alpha, size, false,
+                            Alignment.CENTER_MIDDLE);
+                }
+            }
+        });
     }
 
     private void musicCircleButton(NVGU vg, float cx, float cy, float size, String glyph,
@@ -2015,9 +2171,38 @@ public final class ClickGui extends Screen {
                 rescanHover ? TEXT : MUTED, 230, Alignment.CENTER_MIDDLE);
         musicHits.add(new RectHit(rx, y + 8f, rescanW, btnH, "RESCAN"));
 
-        if (w >= 280f) {
+        float spW = 80f;
+        float spX = rx - 6f - spW;
+        if (spX < x + 92f) {
+            spW = 30f;
+            spX = rx - 6f - spW;
+        }
+        boolean spHover = contains(spX, y + 8f, spW, btnH, lastMouseX, lastMouseY);
+        boolean spConnected = SpotifyService.connected();
+        boolean spBusy = SpotifyService.status() == SpotifyService.Status.CONNECTING;
+        boolean spError = SpotifyService.status() == SpotifyService.Status.ERROR;
+        Color spFill = spConnected ? GuiKit.surface(Theme.secondaryContainer(), spHover ? 225 : 185)
+                : (spHover ? Theme.primary(32) : GuiKit.surface(Theme.surfaceContainerHighest(), 160));
+        vg.roundedRectangle(spX, y + 8f, spW, btnH, btnH / 2f, spFill);
+        vg.roundedRectangleBorder(spX, y + 8f, spW, btnH, btnH / 2f, 1f,
+                spConnected ? Theme.primary(120) : Theme.outlineVariant(140), Border.INSIDE);
+        Color spFg = spConnected ? Theme.onSecondaryContainer()
+                : (spError ? DANGER : (spHover ? TEXT : MUTED));
+        GuiKit.icon(vg, spBusy ? MaterialIcon.RELOAD : MaterialIcon.MUSIC_NOTE,
+                spX + (spW <= 32f ? spW / 2f : 16f), y + 8f + btnH / 2f, 12f,
+                spFg, 235, Alignment.CENTER_MIDDLE);
+        if (spW > 32f) {
+            WsaTheme.text(vg, "Spotify", spX + 28f, y + 8f + btnH / 2f, spFg, 235, 9.2f, true,
+                    Alignment.LEFT_MIDDLE);
+        }
+        if (spConnected) {
+            vg.circle(spX + spW - 8f, y + 8f + btnH / 2f, 2.4f, OK);
+        }
+        musicHits.add(new RectHit(spX, y + 8f, spW, btnH, "SPOTIFY_OPEN"));
+
+        if (w >= 330f) {
             String count = tracks.size() + (tracks.size() == 1 ? " TRACK" : " TRACKS");
-            WsaTheme.text(vg, count, rx - 8f, y + 20f, MUTED, 195, 8.8f, true,
+            WsaTheme.text(vg, count, spX - 8f, y + 20f, MUTED, 195, 8.8f, true,
                     Alignment.RIGHT_MIDDLE);
         }
         GuiKit.hairline(vg, x + 14f, x + w - 14f, y + 38f, 155);
@@ -2111,6 +2296,191 @@ public final class ClickGui extends Screen {
         WsaTheme.text(vg, formatTime(track.durationMs()), x + w - 16f, cy, MUTED, 185, 9f, true,
                 Alignment.RIGHT_MIDDLE);
         raw.add(new RectHit(x, y, w, h, "TRACK:" + index));
+    }
+
+    private void openSpotifyDialog() {
+        if (SpotifyService.connected()) MusicPlayer.useSpotifySource();
+        spotifyDialogOpen = true;
+        spotifyDialogOpenedAt = System.currentTimeMillis();
+        if (spotifyClientInput == null || spotifyClientInput.isBlank()) {
+            spotifyClientInput = SpotifyService.clientId();
+        }
+        spotifyFeedback = "";
+        spotifyInputFocused = true;
+        if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
+    }
+
+    private void closeSpotifyDialog() {
+        spotifyDialogOpen = false;
+        spotifyDialogHits.clear();
+        spotifyInputFocused = false;
+        if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
+    }
+
+    private void handleSpotifyDialogHit(String id) {
+        switch (id) {
+            case "SP_CLOSE", "SP_CANCEL" -> closeSpotifyDialog();
+            case "SP_FIELD" -> {
+                spotifyInputFocused = true;
+                if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
+            }
+            case "SP_COPY" -> {
+                if (minecraft != null) minecraft.keyboardHandler.setClipboard(SpotifyService.redirectUri());
+                spotifyFeedback = "Redirect URI copied to clipboard";
+            }
+            case "SP_CONNECT" -> {
+                spotifyInputFocused = false;
+                if (minecraft != null) minecraft.onTextInputFocusChange(this, false);
+                String idInput = spotifyClientInput == null ? "" : spotifyClientInput.trim();
+                if (idInput.isEmpty()) {
+                    spotifyFeedback = "Paste your Spotify app Client ID first";
+                } else {
+                    SpotifyService.connect(idInput);
+                    spotifyFeedback = "Opening Spotify login in your browser…";
+                }
+            }
+            case "SP_DISCONNECT" -> {
+                boolean wasConnecting = SpotifyService.status() == SpotifyService.Status.CONNECTING;
+                SpotifyService.disconnect();
+                spotifyFeedback = wasConnecting ? "Spotify login cancelled" : "Disconnected from Spotify";
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void renderSpotifyDialog(NVGU vg) {
+        spotifyDialogHits.clear();
+        float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (System.currentTimeMillis() - spotifyDialogOpenedAt) / 150f), 0f, 1f);
+        Theme.backdrop(vg, guiW, guiH, 12f, Math.round(170f * t));
+        vg.globalAlpha(GuiKit.glass() ? 0.55f + 0.45f * t : 1f, () -> renderSpotifyDialogBody(vg, t));
+    }
+
+    private void renderSpotifyDialogBody(NVGU vg, float open) {
+        float mw = Math.min(guiW - 40f, 462f);
+        float mh = Math.min(guiH - 40f, 322f);
+        float mx = (guiW - mw) * 0.5f;
+        float my = (guiH - mh) * 0.5f + (1f - open) * 14f;
+        GuiKit.panel(vg, mx, my, mw, mh, 28f, 252);
+        WsaTheme.label(vg, "SPOTIFY", mx + 18f, my + 14f, ACCENT, 235);
+
+        float closeS = 36f;
+        float closeX = mx + mw - 10f - closeS;
+        float closeY = my + 8f;
+        boolean closeHover = contains(closeX, closeY, closeS, closeS, lastMouseX, lastMouseY);
+        GuiKit.iconButton(vg, closeX + closeS / 2f, closeY + closeS / 2f, closeS,
+                MaterialIcon.CLOSE, false, closeHover, false);
+        spotifyDialogHits.add(new RectHit(closeX, closeY, closeS, closeS, "SP_CLOSE"));
+
+        SpotifyService.Status status = SpotifyService.status();
+        String statusLabel = switch (status) {
+            case CONNECTED -> "CONNECTED";
+            case CONNECTING -> "WAITING FOR BROWSER LOGIN";
+            case ERROR -> "ACTION NEEDED";
+            case DISCONNECTED -> "DISCONNECTED";
+        };
+        Color statusColor = switch (status) {
+            case CONNECTED -> OK;
+            case CONNECTING -> ACCENT;
+            case ERROR -> DANGER;
+            case DISCONNECTED -> MUTED;
+        };
+        vg.circle(mx + 21f, my + 37f, 3f, statusColor);
+        WsaTheme.text(vg, statusLabel, mx + 30f, my + 37f, statusColor, 235, 8.8f, true,
+                Alignment.LEFT_MIDDLE);
+
+        float ty = my + 56f;
+        String[] instructions = {
+                "Show Spotify playback, album art and synced lyrics in Llwvm.",
+                "1. Create an app at developer.spotify.com/dashboard",
+                "2. Add this Redirect URI to the app settings:"
+        };
+        for (String line : instructions) {
+            WsaTheme.text(vg, GuiKit.fit(vg, line, NVGFonts.INTER.getIdentifier(), 9.4f, mw - 36f),
+                    mx + 18f, ty, MUTED, 215, 9.4f, false, Alignment.LEFT_MIDDLE);
+            ty += 16f;
+        }
+
+        float uriY = ty + 1f;
+        float uriH = 30f;
+        float copyW = 34f;
+        vg.roundedRectangle(mx + 18f, uriY, mw - 36f, uriH, 12f,
+                GuiKit.surface(Theme.surfaceContainerHighest(), 170));
+        WsaTheme.text(vg, SpotifyService.redirectUri(), mx + 28f, uriY + uriH / 2f, TEXT, 235,
+                9.2f, true, Alignment.LEFT_MIDDLE);
+        float copyX = mx + mw - 18f - copyW;
+        boolean copyHover = contains(copyX, uriY + 2f, copyW, uriH - 4f, lastMouseX, lastMouseY);
+        if (copyHover) vg.roundedRectangle(copyX, uriY + 2f, copyW, uriH - 4f, 10f, Theme.primary(24));
+        GuiKit.icon(vg, MaterialIcon.OPEN_IN_BROWSER, copyX + copyW / 2f, uriY + uriH / 2f, 13f,
+                copyHover ? ACCENT : MUTED, 230, Alignment.CENTER_MIDDLE);
+        spotifyDialogHits.add(new RectHit(copyX, uriY + 2f, copyW, uriH - 4f, "SP_COPY"));
+        ty = uriY + uriH + 14f;
+
+        WsaTheme.text(vg, "3. Paste your app Client ID (no client secret needed):",
+                mx + 18f, ty, MUTED, 215, 9.4f, false, Alignment.LEFT_MIDDLE);
+        ty += 12f;
+        float fieldH = 36f;
+        boolean fieldHover = contains(mx + 18f, ty, mw - 36f, fieldH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(mx + 18f, ty, mw - 36f, fieldH, 14f,
+                GuiKit.surface(Theme.surfaceContainerHighest(), 190));
+        if (spotifyInputFocused) {
+            vg.roundedRectangleBorder(mx + 18f, ty, mw - 36f, fieldH, 14f, 1.4f, ACCENT, Border.INSIDE);
+        } else if (fieldHover) {
+            vg.roundedRectangleBorder(mx + 18f, ty, mw - 36f, fieldH, 14f, 1f,
+                    Theme.outlineVariant(190), Border.INSIDE);
+        }
+        String shown = spotifyClientInput == null ? "" : spotifyClientInput;
+        String fieldFont = NVGFonts.INTER_MEDIUM.getIdentifier();
+        if (shown.isBlank()) {
+            WsaTheme.text(vg, "Spotify Client ID", mx + 30f, ty + fieldH / 2f, MUTED, 170, 10f,
+                    false, Alignment.LEFT_MIDDLE);
+        } else {
+            String fitted = fitTail(vg, shown + (spotifyInputFocused ? "|" : ""), fieldFont, 10.2f, mw - 58f);
+            WsaTheme.text(vg, fitted, mx + 30f, ty + fieldH / 2f, TEXT, 240, 10.2f, true,
+                    Alignment.LEFT_MIDDLE);
+        }
+        spotifyDialogHits.add(new RectHit(mx + 18f, ty, mw - 36f, fieldH, "SP_FIELD"));
+        ty += fieldH + 14f;
+
+        boolean busy = status == SpotifyService.Status.CONNECTING;
+        float btnH = 32f;
+        float connectW = status == SpotifyService.Status.CONNECTED ? 116f : 122f;
+        boolean connectHover = contains(mx + 18f, ty, connectW, btnH, lastMouseX, lastMouseY);
+        vg.roundedRectangle(mx + 18f, ty, connectW, btnH, btnH / 2f,
+                busy ? GuiKit.surface(Theme.primary(), 120)
+                        : (connectHover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f)
+                        : Theme.primary()));
+        WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED ? "Reconnect" : "Connect",
+                mx + 18f + connectW / 2f, ty + btnH / 2f,
+                busy ? Theme.onPrimary(170) : Theme.onAccent(), 245, 9.6f, true,
+                Alignment.CENTER_MIDDLE);
+        spotifyDialogHits.add(new RectHit(mx + 18f, ty, connectW, btnH, "SP_CONNECT"));
+
+        if (status != SpotifyService.Status.DISCONNECTED) {
+            float dx = mx + 18f + connectW + 8f;
+            float dw = 96f;
+            boolean dHover = contains(dx, ty, dw, btnH, lastMouseX, lastMouseY);
+            vg.roundedRectangle(dx, ty, dw, btnH, btnH / 2f,
+                    dHover ? Theme.danger(34) : Theme.onSurface(14));
+            WsaTheme.text(vg, busy ? "Cancel" : "Disconnect", dx + dw / 2f, ty + btnH / 2f,
+                    dHover ? DANGER : TEXT, 230, 9.4f, true, Alignment.CENTER_MIDDLE);
+            spotifyDialogHits.add(new RectHit(dx, ty, dw, btnH, "SP_DISCONNECT"));
+        }
+
+        float cancelW = 74f;
+        float cancelX = mx + mw - 18f - cancelW;
+        boolean cancelHover = contains(cancelX, ty, cancelW, btnH, lastMouseX, lastMouseY);
+        if (cancelHover) vg.roundedRectangle(cancelX, ty, cancelW, btnH, btnH / 2f, Theme.onSurface(18));
+        WsaTheme.text(vg, "Close", cancelX + cancelW / 2f, ty + btnH / 2f,
+                cancelHover ? TEXT : MUTED, 235, 9.4f, true, Alignment.CENTER_MIDDLE);
+        spotifyDialogHits.add(new RectHit(cancelX, ty, cancelW, btnH, "SP_CANCEL"));
+
+        String error = SpotifyService.errorMessage();
+        String note = !error.isBlank() ? error : spotifyFeedback;
+        note = GuiKit.fit(vg, note, NVGFonts.INTER.getIdentifier(), 9f, mw - 36f);
+        WsaTheme.text(vg, note, mx + 18f, my + mh - 18f,
+                !error.isBlank() ? DANGER : MUTED, 210, 9f, false, Alignment.LEFT_MIDDLE);
     }
 
     private void openMusicBrowser() {
@@ -2837,6 +3207,15 @@ public final class ClickGui extends Screen {
         lastMouseX = mx;
         lastMouseY = my;
 
+        if (spotifyDialogOpen) {
+            for (int i = spotifyDialogHits.size() - 1; i >= 0; i--) {
+                RectHit r = spotifyDialogHits.get(i);
+                if (!contains(r, mx, my)) continue;
+                handleSpotifyDialogHit(r.id());
+                return true;
+            }
+            return true;
+        }
         if (musicBrowserOpen) {
             for (int i = musicBrowserHits.size() - 1; i >= 0; i--) {
                 RectHit r = musicBrowserHits.get(i);
@@ -2868,17 +3247,19 @@ public final class ClickGui extends Screen {
                 if (!contains(r, mx, my)) continue;
                 String id = r.id();
                 if (id.equals("PLAY")) {
-                    MusicPlayer.toggle();
+                    MusicPlayer.toggleActive();
                 } else if (id.equals("PREV")) {
-                    MusicPlayer.previous();
+                    MusicPlayer.previousActive();
                 } else if (id.equals("NEXT")) {
-                    MusicPlayer.next();
+                    MusicPlayer.nextActive();
                 } else if (id.equals("SHUFFLE")) {
                     MusicPlayer.toggleShuffle();
                 } else if (id.equals("REPEAT")) {
                     MusicPlayer.cycleRepeat();
                 } else if (id.equals("IMPORT")) {
                     openMusicBrowser();
+                } else if (id.equals("SPOTIFY_OPEN")) {
+                    openSpotifyDialog();
                 } else if (id.equals("RESCAN")) {
                     MusicPlayer.rescan();
                     musicFeedback = "Rescanned llwvm/music";
@@ -3180,6 +3561,7 @@ public final class ClickGui extends Screen {
         float my = NanoVGManager.toScaledMouseY(mouseY);
         lastMouseX = mx;
         lastMouseY = my;
+        if (spotifyDialogOpen) return true;
         if (tab == Tab.MUSIC && musicBrowserOpen) {
             musicBrowserScroll = Math.clamp(musicBrowserScroll - (float) verticalAmount * 30f,
                     0f, musicBrowserMaxScroll);
@@ -3283,7 +3665,10 @@ public final class ClickGui extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (draggingMusicSeek) {
-            if (musicPendingSeek >= 0f) MusicPlayer.seekRatio(musicPendingSeek);
+            if (musicPendingSeek >= 0f) {
+                long dur = MusicPlayer.activeDurationMs();
+                if (dur > 0L) MusicPlayer.seekActiveMs(Math.round(dur * musicPendingSeek));
+            }
             musicPendingSeek = -1f;
             draggingMusicSeek = false;
         }
@@ -3339,6 +3724,32 @@ public final class ClickGui extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (spotifyDialogOpen) {
+            if (event.key() == InputConstants.KEY_ESCAPE) {
+                closeSpotifyDialog();
+                return true;
+            }
+            if (spotifyInputFocused) {
+                if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
+                    handleSpotifyDialogHit("SP_CONNECT");
+                } else if (event.key() == InputConstants.KEY_BACKSPACE && spotifyClientInput != null
+                        && !spotifyClientInput.isEmpty()) {
+                    spotifyClientInput = spotifyClientInput.substring(0, spotifyClientInput.length() - 1);
+                } else if (event.key() == InputConstants.KEY_V
+                        && (event.modifiers() & InputConstants.MOD_CONTROL) != 0 && minecraft != null) {
+                    String clip = minecraft.keyboardHandler.getClipboard();
+                    if (clip != null) {
+                        clip = clip.replaceAll("[\\r\\n\\s]+", "").trim();
+                        if (spotifyClientInput == null) spotifyClientInput = "";
+                        if (spotifyClientInput.length() + clip.length() <= 64)
+                            spotifyClientInput += clip;
+                        else if (spotifyClientInput.length() < 64)
+                            spotifyClientInput += clip.substring(0, 64 - spotifyClientInput.length());
+                    }
+                }
+            }
+            return true;
+        }
         if (musicBrowserOpen) {
             if (event.key() == InputConstants.KEY_ESCAPE) closeMusicBrowser();
             return true;
@@ -3414,7 +3825,7 @@ public final class ClickGui extends Screen {
             return true;
         }
         if (tab == Tab.MUSIC && event.key() == InputConstants.KEY_SPACE) {
-            MusicPlayer.toggle();
+            MusicPlayer.toggleActive();
             return true;
         }
         if (tab == Tab.MODULES && !searchFocused) {
@@ -3474,6 +3885,14 @@ public final class ClickGui extends Screen {
     @Override
     public boolean charTyped(CharacterEvent event) {
         int c = event.codepoint();
+        if (spotifyDialogOpen) {
+            if (spotifyInputFocused && c >= 32 && c != 127) {
+                if (spotifyClientInput == null) spotifyClientInput = "";
+                if (spotifyClientInput.length() < 64)
+                    spotifyClientInput += new String(Character.toChars(c));
+            }
+            return true;
+        }
         if (profileFocus != 0 && c >= 32 && c != 127) {
             String add = new String(Character.toChars(c));
             if (profileFocus == 1 && profilePattern.length() < 96) profilePattern += add;

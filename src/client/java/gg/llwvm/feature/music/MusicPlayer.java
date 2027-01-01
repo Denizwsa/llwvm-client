@@ -59,6 +59,7 @@ public final class MusicPlayer {
     private static volatile Repeat repeatMode = Repeat.OFF;
     private static volatile String errorMessage = "";
     private static String lastTrackName = "";
+    private static volatile boolean spotifyPreferred = true;
 
     private static volatile long generation;
     private static volatile AdvancedPlayer activePlayer;
@@ -200,7 +201,173 @@ public final class MusicPlayer {
             ensureLoadedLocked();
             if (index < 0 || index >= tracks.size())
                 return;
+            spotifyPreferred = false;
             startTrackLocked(tracks.get(index), 0L);
+        }
+    }
+
+    /** Called by {@link SpotifyService} when external playback starts or resumes. */
+    public static void onExternalPlaybackStarted() {
+        spotifyPreferred = true;
+        synchronized (LOCK) {
+            ensureLoadedLocked();
+            if (playing && current != null) {
+                long position = currentPositionLocked();
+                cancelEngineLocked();
+                positionBaseMs = position;
+                playing = false;
+            }
+        }
+    }
+
+    /** True when transport controls should be sent to Spotify rather than the local engine. */
+    private static boolean spotifyControlTarget() {
+        return spotifyPreferred && (SpotifyService.hasTrack() || SpotifyService.connected());
+    }
+
+    // ------------------------------------------------------------------ unified active source API
+
+    private static SpotifyService.NowPlaying spotifyNow() {
+        return spotifyPreferred ? SpotifyService.nowPlaying() : null;
+    }
+
+    public static boolean activeSpotify() {
+        return spotifyNow() != null;
+    }
+
+    public static boolean useSpotifySource() {
+        spotifyPreferred = true;
+        return SpotifyService.hasTrack();
+    }
+
+    public static void useLocalSource() {
+        spotifyPreferred = false;
+    }
+
+    public static String activeTitle() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        if (np != null)
+            return np.title();
+        Track track = current();
+        return track == null ? null : track.displayName();
+    }
+
+    public static String activeArtist() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        if (np != null) {
+            String artists = np.artists();
+            return artists == null ? "" : artists;
+        }
+        Track track = current();
+        if (track == null)
+            return "";
+        String name = track.displayName();
+        int dash = name.indexOf(" - ");
+        return dash > 0 ? name.substring(0, dash).trim() : "";
+    }
+
+    public static String activeAlbum() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        if (np != null) {
+            String album = np.album();
+            return album == null ? "" : album;
+        }
+        return "";
+    }
+
+    public static String activeImageUrl() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        return np != null && np.hasArt() ? np.imageUrl() : "";
+    }
+
+    public static byte[] activeArtworkBytes() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        return np != null && np.hasArt() ? SpotifyService.artworkBytes() : null;
+    }
+
+    public static long activeDurationMs() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        if (np != null)
+            return np.durationMs();
+        Track track = current();
+        return track == null ? 0L : track.durationMs;
+    }
+
+    public static long activePositionMs() {
+        if (spotifyNow() != null)
+            return SpotifyService.positionMs();
+        return positionMs();
+    }
+
+    public static boolean activePlaying() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        if (np != null)
+            return np.playing();
+        return isPlaying();
+    }
+
+    public static String activeKey() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        if (np != null)
+            return "spotify:" + np.id() + ":" + np.durationMs() + ":" + np.title();
+        Track track = current();
+        if (track == null)
+            return "";
+        return "local:" + track.fileName + ":" + track.durationMs;
+    }
+
+    public static void ensureActiveLyrics() {
+        SpotifyService.NowPlaying np = spotifyNow();
+        if (np != null) {
+            LyricsService.request("spotify:" + np.id() + ":" + np.durationMs() + ":" + np.title(),
+                    np.title(), np.artists(), np.album(), np.durationMs());
+            return;
+        }
+        Track track = current();
+        if (track == null) {
+            LyricsService.clear();
+            return;
+        }
+        String name = track.displayName();
+        int dash = name.indexOf(" - ");
+        String artist = dash > 0 ? name.substring(0, dash).trim() : "";
+        String title = dash > 0 ? name.substring(dash + 3).trim() : name;
+        LyricsService.request(activeKey(), title, artist, "", track.durationMs);
+    }
+
+    public static void toggleActive() {
+        if (spotifyControlTarget()) {
+            spotifyPreferred = true;
+            SpotifyService.togglePlayback();
+        } else {
+            toggle();
+        }
+    }
+
+    public static void nextActive() {
+        if (spotifyControlTarget()) {
+            spotifyPreferred = true;
+            SpotifyService.next();
+        } else {
+            next();
+        }
+    }
+
+    public static void previousActive() {
+        if (spotifyControlTarget()) {
+            spotifyPreferred = true;
+            SpotifyService.previous();
+        } else {
+            previous();
+        }
+    }
+
+    public static void seekActiveMs(long ms) {
+        if (spotifyControlTarget()) {
+            spotifyPreferred = true;
+            SpotifyService.seekMs(ms);
+        } else {
+            seekMs(ms);
         }
     }
 
