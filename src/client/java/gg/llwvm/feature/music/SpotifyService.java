@@ -134,6 +134,10 @@ public final class SpotifyService {
     private static long expiresAtMs;
     private static String errorMessage = "";
     private static NowPlaying nowPlaying;
+    private static volatile NowPlaying mprisNowPlaying;
+    private static volatile String mprisService = "";
+    private static volatile String mprisLastKey = "";
+    private static volatile boolean mprisLastPlaying;
     private static volatile String artworkUrl = "";
     private static volatile byte[] artworkBytes;
     private static final AtomicLong ARTWORK_GENERATION = new AtomicLong();
@@ -211,6 +215,8 @@ public final class SpotifyService {
     public static NowPlaying nowPlaying() {
         ensureLoaded();
         synchronized (LOCK) {
+            if (status == Status.CONNECTED && mprisNowPlaying != null)
+                return mprisNowPlaying;
             return nowPlaying;
         }
     }
@@ -292,6 +298,9 @@ public final class SpotifyService {
             refreshToken = "";
             expiresAtMs = 0L;
             nowPlaying = null;
+            mprisNowPlaying = null;
+            mprisLastKey = "";
+            mprisLastPlaying = false;
             errorMessage = "";
             pendingState = "";
             rateLimitedUntilMs = 0L;
@@ -1449,7 +1458,6 @@ public final class SpotifyService {
                             errorMessage = "";
                         }
                         startPolling();
-                        loadLibrary();
                     } else {
                         synchronized (LOCK) {
                             if (generation == authGeneration)
@@ -1618,7 +1626,6 @@ public final class SpotifyService {
             }
             MusicPlayer.useSpotifySource();
             startPolling();
-            loadLibrary();
         } catch (Exception error) {
             setAuthError(generation, "Spotify token exchange failed: " + message(error));
         }
@@ -1672,6 +1679,229 @@ public final class SpotifyService {
         return lastRefreshStatus == 400 || lastRefreshStatus == 401;
     }
 
+    // ------------------------------------------------------------------ local MPRIS fallback
+
+    /** Reads the desktop Spotify/Sonora player over MPRIS so the HUD still works when Web API is rate limited. */
+    private static void refreshMprisNowPlaying() {
+        NowPlaying next = null;
+        try {
+            String service = mprisService;
+            if (service == null || service.isBlank()) {
+                service = findMprisService();
+                if (!service.isBlank())
+                    mprisService = service;
+            }
+            if (!service.isBlank()) {
+                JsonObject props = readMprisProperties(service);
+                if (props == null) {
+                    mprisService = "";
+                } else {
+                    next = parseMprisNowPlaying(props, service);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        NowPlaying previous = mprisNowPlaying;
+        mprisNowPlaying = next;
+        if (next == null) {
+            mprisLastKey = "";
+            mprisLastPlaying = false;
+            if (previous != null)
+                refreshArtwork();
+            return;
+        }
+        synchronized (LOCK) {
+            if (status == Status.CONNECTED)
+                errorMessage = "";
+        }
+        boolean started = next.playing() && (!next.id().equals(mprisLastKey) || !mprisLastPlaying);
+        mprisLastKey = next.id();
+        mprisLastPlaying = next.playing();
+        refreshArtwork();
+        if (started)
+            MusicPlayer.onExternalPlaybackStarted();
+    }
+
+    private static String findMprisService() {
+        String out = runMprisCommand("list", "--no-legend");
+        if (out == null || out.isBlank())
+            return "";
+        try {
+            JsonElement parsed = JsonParser.parseString(out);
+            if (!parsed.isJsonArray())
+                return "";
+            String fallback = "";
+            for (JsonElement element : parsed.getAsJsonArray()) {
+                if (!element.isJsonObject())
+                    continue;
+                JsonObject entry = element.getAsJsonObject();
+                JsonElement nameEl = entry.get("name");
+                if (nameEl == null || !nameEl.isJsonPrimitive())
+                    continue;
+                String name = nameEl.getAsString();
+                if (!name.startsWith("org.mpris.MediaPlayer2."))
+                    continue;
+                String lower = name.toLowerCase(Locale.ROOT);
+                if (lower.contains("spotify") || lower.contains("sonora"))
+                    return name;
+                if (fallback.isBlank())
+                    fallback = name;
+            }
+            return fallback;
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static JsonObject readMprisProperties(String service) {
+        String out = runMprisCommand("call", service, "/org/mpris/MediaPlayer2",
+                "org.freedesktop.DBus.Properties", "GetAll", "s", "org.mpris.MediaPlayer2.Player");
+        if (out == null || out.isBlank())
+            return null;
+        try {
+            JsonObject root = JsonParser.parseString(out).getAsJsonObject();
+            JsonArray data = root.getAsJsonArray("data");
+            if (data == null || data.isEmpty() || !data.get(0).isJsonObject())
+                return null;
+            return data.get(0).getAsJsonObject();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String runMprisCommand(String... args) {
+        String[] command = new String[args.length + 3];
+        command[0] = "busctl";
+        command[1] = "--user";
+        command[2] = "--json=short";
+        System.arraycopy(args, 0, command, 3, args.length);
+        Process process = null;
+        try {
+            process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            if (!process.waitFor(1200L, TimeUnit.MILLISECONDS)) {
+                process.destroyForcibly();
+                return null;
+            }
+            return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (process != null && process.isAlive())
+                process.destroyForcibly();
+        }
+    }
+
+    private static NowPlaying parseMprisNowPlaying(JsonObject props, String service) {
+        String playback = mprisString(props, "PlaybackStatus");
+        if (!"Playing".equals(playback) && !"Paused".equals(playback))
+            return null;
+        JsonObject metadata = null;
+        JsonElement metaWrap = props.get("Metadata");
+        if (metaWrap != null && metaWrap.isJsonObject()) {
+            JsonElement md = metaWrap.getAsJsonObject().get("data");
+            if (md != null && md.isJsonObject())
+                metadata = md.getAsJsonObject();
+        }
+        if (metadata == null)
+            return null;
+        String title = mprisString(metadata, "xesam:title");
+        if (title.isBlank())
+            return null;
+        String url = mprisString(metadata, "xesam:url");
+        String serviceLower = service == null ? "" : service.toLowerCase(Locale.ROOT);
+        if (!url.contains("open.spotify.com") && !serviceLower.contains("spotify")
+                && !serviceLower.contains("sonora"))
+            return null;
+        String artists = mprisArtists(metadata);
+        String album = mprisString(metadata, "xesam:album");
+        String artUrl = mprisString(metadata, "mpris:artUrl");
+        long lengthMicros = mprisLong(metadata, "mpris:length", 0L);
+        long durationMs = lengthMicros > 0L ? lengthMicros / 1000L : 0L;
+        long progressMs = Math.max(0L, mprisLong(props, "Position", 0L) / 1000L);
+        if (durationMs > 0L)
+            progressMs = Math.min(progressMs, durationMs);
+        double volume = mprisDouble(props, "Volume", -1.0);
+        int volumePercent = volume >= 0.0
+                ? Math.clamp((int) Math.round(volume * 100.0), 0, 100) : -1;
+        boolean shuffle = mprisBool(props, "Shuffle");
+        String repeat = switch (mprisString(props, "LoopStatus")) {
+            case "Track" -> "track";
+            case "Playlist" -> "context";
+            default -> "off";
+        };
+        String id = url;
+        int trackIdx = url.indexOf("/track/");
+        if (trackIdx >= 0) {
+            id = url.substring(trackIdx + 7);
+            int query = id.indexOf('?');
+            if (query >= 0)
+                id = id.substring(0, query);
+        }
+        if (id.isBlank())
+            id = mprisString(metadata, "mpris:trackid");
+        return new NowPlaying(id, title, artists, album, artUrl, durationMs, progressMs,
+                "Playing".equals(playback), System.nanoTime(), "", shuffle, repeat, volumePercent);
+    }
+
+    private static String mprisArtists(JsonObject metadata) {
+        JsonElement data = mprisData(metadata, "xesam:artist");
+        if (data == null)
+            return "";
+        if (data.isJsonArray()) {
+            StringBuilder joined = new StringBuilder();
+            for (JsonElement element : data.getAsJsonArray()) {
+                if (!element.isJsonPrimitive())
+                    continue;
+                if (!joined.isEmpty())
+                    joined.append(", ");
+                joined.append(element.getAsString());
+            }
+            return joined.toString();
+        }
+        return data.isJsonPrimitive() ? data.getAsString() : "";
+    }
+
+    private static JsonElement mprisData(JsonObject map, String key) {
+        if (map == null)
+            return null;
+        JsonElement wrap = map.get(key);
+        if (wrap == null || !wrap.isJsonObject())
+            return null;
+        return wrap.getAsJsonObject().get("data");
+    }
+
+    private static String mprisString(JsonObject map, String key) {
+        JsonElement data = mprisData(map, key);
+        return data != null && data.isJsonPrimitive() ? data.getAsString() : "";
+    }
+
+    private static long mprisLong(JsonObject map, String key, long fallback) {
+        JsonElement data = mprisData(map, key);
+        try {
+            return data != null && data.isJsonPrimitive() ? data.getAsLong() : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private static double mprisDouble(JsonObject map, String key, double fallback) {
+        JsonElement data = mprisData(map, key);
+        try {
+            return data != null && data.isJsonPrimitive() ? data.getAsDouble() : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private static boolean mprisBool(JsonObject map, String key) {
+        JsonElement data = mprisData(map, key);
+        try {
+            return data != null && data.isJsonPrimitive() && data.getAsBoolean();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     // ------------------------------------------------------------------ polling
 
     private static void startPolling() {
@@ -1711,6 +1941,9 @@ public final class SpotifyService {
 
     private static void pollOnce(boolean allowRefreshRetry) {
         if (!connected())
+            return;
+        refreshMprisNowPlaying();
+        if (mprisNowPlaying != null)
             return;
         long nowMs = System.currentTimeMillis();
         if (nowMs < rateLimitedUntilMs)
@@ -1866,18 +2099,29 @@ public final class SpotifyService {
         if (url == null || url.isBlank())
             return;
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(12))
-                    .header("User-Agent", "LlwvmClient/1.0")
-                    .GET()
-                    .build();
-            HttpResponse<byte[]> response = HTTP.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() != 200) {
-                if (ARTWORK_GENERATION.get() == generation)
-                    failedArtworkUrl = url;
-                return;
+            byte[] body;
+            if (url.startsWith("file:")) {
+                Path file = Path.of(URI.create(url));
+                if (!Files.isRegularFile(file) || Files.size(file) > 8L * 1024L * 1024L) {
+                    if (ARTWORK_GENERATION.get() == generation)
+                        failedArtworkUrl = url;
+                    return;
+                }
+                body = Files.readAllBytes(file);
+            } else {
+                HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                        .timeout(Duration.ofSeconds(12))
+                        .header("User-Agent", "LlwvmClient/1.0")
+                        .GET()
+                        .build();
+                HttpResponse<byte[]> response = HTTP.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                if (response.statusCode() != 200) {
+                    if (ARTWORK_GENERATION.get() == generation)
+                        failedArtworkUrl = url;
+                    return;
+                }
+                body = response.body();
             }
-            byte[] body = response.body();
             if (body == null || body.length == 0 || body.length > 8 * 1024 * 1024) {
                 if (ARTWORK_GENERATION.get() == generation)
                     failedArtworkUrl = url;
@@ -1992,13 +2236,16 @@ public final class SpotifyService {
         }
         return fallback;
     }
-    /** Honors Spotify's Retry-After and backs off further if 429 repeats. */
+    /** Honors Spotify's Retry-After; backs off further only when the header is missing. */
     private static synchronized void noteRateLimit(long retryAfter) {
-        long wait = retryAfter > 0L ? retryAfter : 5L;
-        long previous = rateLimitBackoffSeconds;
-        if (previous > 0L && wait < previous * 2L)
-            wait = Math.min(previous * 2L, 15L * 60L);
-        wait = Math.clamp(wait, 1L, 6L * 60L * 60L);
+        long wait;
+        if (retryAfter > 0L) {
+            wait = retryAfter + 1L;
+        } else {
+            long previous = rateLimitBackoffSeconds;
+            wait = previous > 0L ? Math.min(previous * 2L, 60L) : 5L;
+        }
+        wait = Math.clamp(wait, 1L, 10L * 60L);
         rateLimitBackoffSeconds = wait;
         rateLimitedUntilMs = Math.max(rateLimitedUntilMs,
                 System.currentTimeMillis() + wait * 1000L);
