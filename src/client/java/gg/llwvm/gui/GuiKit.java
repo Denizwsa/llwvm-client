@@ -205,8 +205,8 @@ final class GuiKit {
                 : Theme.outlineVariant();
         vg.roundedRectangle(x, y, w, h, h / 2f, fill);
         Color fg = enabled ? Theme.onPrimary() : Theme.onSurfaceVariant();
-        WsaTheme.text(vg, fit(vg, label, 10.5f, w - 20f), x + w / 2f, y + h / 2f,
-                fg, enabled ? 255 : 180, 10.5f, true, Alignment.CENTER_MIDDLE);
+        textFit(vg, label, x + w / 2f, y + h / 2f, fg, enabled ? 255 : 180, 10.5f, true,
+                Alignment.CENTER_MIDDLE, w - 20f);
     }
 
     static void tonalButton(NVGU vg, float x, float y, float w, float h, String label,
@@ -214,9 +214,9 @@ final class GuiKit {
         Color fill = enabled ? (hovered ? Theme.mix(Theme.secondaryContainer(), Theme.onSecondaryContainer(), 0.10f)
                 : Theme.secondaryContainer()) : Theme.surfaceContainerHighest();
         vg.roundedRectangle(x, y, w, h, h / 2f, fill);
-        WsaTheme.text(vg, fit(vg, label, 10.5f, w - 20f), x + w / 2f, y + h / 2f,
+        textFit(vg, label, x + w / 2f, y + h / 2f,
                 enabled ? Theme.onSecondaryContainer() : Theme.onSurfaceVariant(), enabled ? 245 : 170,
-                10.5f, true, Alignment.CENTER_MIDDLE);
+                10.5f, true, Alignment.CENTER_MIDDLE, w - 20f);
     }
 
     static void outlinedButton(NVGU vg, float x, float y, float w, float h, String label,
@@ -226,15 +226,15 @@ final class GuiKit {
         }
         vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f,
                 enabled ? Theme.outline() : Theme.outlineVariant(140), Border.INSIDE);
-        WsaTheme.text(vg, fit(vg, label, 10.5f, w - 20f), x + w / 2f, y + h / 2f,
+        textFit(vg, label, x + w / 2f, y + h / 2f,
                 enabled ? Theme.primary() : Theme.onSurfaceVariant(), enabled ? 245 : 140,
-                10.5f, true, Alignment.CENTER_MIDDLE);
+                10.5f, true, Alignment.CENTER_MIDDLE, w - 20f);
     }
 
     static void textButton(NVGU vg, float x, float y, float w, float h, String label, boolean hovered) {
         if (hovered) vg.roundedRectangle(x, y, w, h, h / 2f, Theme.primary(20));
-        WsaTheme.text(vg, fit(vg, label, 10.5f, w - 12f), x + w / 2f, y + h / 2f,
-                Theme.primary(), hovered ? 255 : 230, 10.5f, true, Alignment.CENTER_MIDDLE);
+        textFit(vg, label, x + w / 2f, y + h / 2f,
+                Theme.primary(), hovered ? 255 : 230, 10.5f, true, Alignment.CENTER_MIDDLE, w - 12f);
     }
 
     /** Material 3 filter chip. */
@@ -262,8 +262,8 @@ final class GuiKit {
         }
         Color fg = Theme.mix(Theme.mix(Theme.onSurfaceVariant(), Theme.onSurface(), hv),
                 Theme.onSecondaryContainer(), s);
-        WsaTheme.text(vg, fit(vg, label, 9.8f, w - 20f), x + w / 2f, y + h / 2f,
-                fg, 240, 9.8f, s > 0.5f, Alignment.CENTER_MIDDLE);
+        textFit(vg, label, x + w / 2f, y + h / 2f,
+                fg, 240, 9.8f, s > 0.5f, Alignment.CENTER_MIDDLE, w - 20f);
     }
 
     static void iconButton(NVGU vg, float cx, float cy, float size, String glyph,
@@ -287,6 +287,38 @@ final class GuiKit {
         vg.line(x1, y, x2, y, 1f, Theme.outlineVariant(Math.min(255, alpha)));
     }
 
+    /** Draws one line without ellipsis: shrinks by up to 28%, then compresses horizontally to fit. */
+    static void textFit(NVGU vg, String text, float x, float y, Color color, int alpha, float size,
+                        boolean semibold, Alignment alignment, float maxWidth) {
+        textFitFont(vg, text, x, y, color, alpha,
+                semibold ? NVGFonts.INTER_MEDIUM.getIdentifier() : NVGFonts.INTER.getIdentifier(),
+                size, alignment, maxWidth);
+    }
+    static void textFitFont(NVGU vg, String text, float x, float y, Color color, int alpha,
+                            String font, float size, Alignment alignment, float maxWidth) {
+        if (text == null || text.isEmpty() || maxWidth <= 0f) return;
+        Color fg = WsaTheme.withAlpha(color, alpha);
+        float width = vg.textWidth(text, font, size);
+        if (width <= maxWidth + 0.05f) {
+            vg.text(text, x, y, fg, font, size, alignment);
+            return;
+        }
+        float minSize = Math.max(6f, size * 0.72f);
+        float fitted = size * (maxWidth / width);
+        if (fitted >= minSize) {
+            vg.text(text, x, y, fg, font, fitted, alignment);
+            return;
+        }
+        float minWidth = vg.textWidth(text, font, minSize);
+        float sx = minWidth <= maxWidth ? 1f : Math.max(0.05f, maxWidth / minWidth);
+        vg.save();
+        try {
+            vg.scale(x, y, sx, 1f);
+            vg.text(text, x, y, fg, font, minSize, alignment);
+        } finally {
+            vg.restore();
+        }
+    }
     static String fit(NVGU vg, String text, float size, float maxWidth) {
         return fit(vg, text, NVGFonts.INTER.getIdentifier(), size, maxWidth);
     }
@@ -341,9 +373,15 @@ final class GuiKit {
                 if (lines.size() == maxLines) return lines;
             }
             if (vg.textWidth(word, font, size) > maxWidth) {
-                String piece = fit(vg, word, font, size, maxWidth);
-                lines.add(piece);
+                String rest = word;
+                while (!rest.isEmpty() && lines.size() < maxLines) {
+                    int take = rest.length();
+                    while (take > 1 && vg.textWidth(rest.substring(0, take), font, size) > maxWidth) take--;
+                    lines.add(rest.substring(0, take));
+                    rest = rest.substring(take);
+                }
                 if (lines.size() == maxLines) return lines;
+                line.append(rest);
             } else {
                 line.append(word);
             }

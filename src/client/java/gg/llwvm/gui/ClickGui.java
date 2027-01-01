@@ -214,7 +214,7 @@ public final class ClickGui extends Screen {
     private long musicBrowserOpenedAt;
     private boolean screenShown;
     private float contentReveal = 1f;
-    private float navIndicatorY = Float.NaN;
+    private float navIndicatorX = Float.NaN;
     private float searchFocusT;
     private long lastRenderNanos;
     private float frameDt;
@@ -259,7 +259,6 @@ public final class ClickGui extends Screen {
     private float winY;
     private float winW;
     private float winH;
-    private float sidebarW;
     private float contentX;
     private float contentY;
     private float contentW;
@@ -386,7 +385,7 @@ public final class ClickGui extends Screen {
             screenShown = true;
             screenOpenedAt = System.currentTimeMillis();
             tabChangedAt = screenOpenedAt;
-            navIndicatorY = Float.NaN;
+            navIndicatorX = Float.NaN;
         }
         lastRenderNanos = System.nanoTime();
         if (settingsModule == null && focusModule != null) settingsModule = focusModule;
@@ -429,20 +428,21 @@ public final class ClickGui extends Screen {
     private void computeLayout() {
         long now = System.currentTimeMillis();
         float appear = WsaTheme.easeEmphasizedDecelerate((now - screenOpenedAt) / 180f);
-        float baseW = Math.max(420f, guiW - 32f);
-        float baseH = Math.max(280f, guiH - 32f);
+        // One bounded floating window: never stretches into the screen corners.
+        float baseW = Math.min(1120f, Math.max(300f, guiW * 0.88f));
+        float baseH = Math.min(680f, Math.max(260f, guiH * 0.88f));
+        baseW = Math.min(baseW, Math.max(280f, guiW - 24f));
+        baseH = Math.min(baseH, Math.max(240f, guiH - 24f));
         float scale = 0.97f + 0.03f * appear;
         winW = baseW * scale;
         winH = baseH * scale;
         winX = (guiW - winW) * 0.5f;
         winY = (guiH - winH) * 0.5f + (1f - appear) * 6f;
-        sidebarW = Math.clamp(winW * 0.185f, 152f, 206f);
-        contentX = winX + sidebarW + 20f;
-        contentW = Math.max(220f, winW - sidebarW - 40f);
-        contentY = winY + 66f;
-        contentH = Math.max(160f, winY + winH - 30f - contentY);
+        contentX = winX + 20f;
+        contentW = Math.max(220f, winW - 40f);
+        contentY = winY + 82f;
+        contentH = Math.max(140f, winY + winH - 30f - contentY);
     }
-
     private void render(NVGU vg) {
         syncTheme();
         controls.clear();
@@ -508,7 +508,7 @@ public final class ClickGui extends Screen {
     }
 
     private void renderShell(NVGU vg) {
-        // Material 3 app shell: frosted tonal glass over one full-screen blur.
+        // Material 3 app shell: one floating tonal-glass window with a browser-style tab strip.
         float radius = 24f;
         Color shellColor = GuiKit.glass()
                 ? Theme.mix(Theme.surfaceContainerLow(), Theme.primaryContainer(), 0.07f)
@@ -517,75 +517,81 @@ public final class ClickGui extends Screen {
                 GuiKit.surface(shellColor, 172));
         vg.roundedRectangleBorder(winX, winY, winW, winH, radius, 1f,
                 Theme.outlineVariant(GuiKit.glass() ? 112 : 130), Border.INSIDE);
-
-        // Soft tonal divider between navigation drawer and content surface.
-        vg.line(winX + sidebarW, winY + 16f, winX + sidebarW, winY + winH - 16f, 1f,
-                Theme.outlineVariant(72));
-        // Brand
-        LlwvmLogo.wordmark(vg, winX + 20f, winY + 26f, 13f, TEXT);
-        WsaTheme.label(vg, "FABRIC 26.4.1", winX + 21f, winY + 43f, MUTED, 185);
-
-        // Navigation drawer items (M3: full pill active indicator = secondaryContainer)
-        float nx = winX + 12f;
-        float nw = sidebarW - 24f;
-        float ny = winY + 72f;
-        float navAvailable = (winY + winH - 72f) - ny;
-        float tabStep = Math.clamp(navAvailable / (float) Tab.values().length, 38f, 46f);
-        float tabH = 36f;
-        float tabMid = tabH / 2f;
-        float targetNavY = ny + tabStep * tab.ordinal();
-        if (Float.isNaN(navIndicatorY)) navIndicatorY = targetNavY;
-        navIndicatorY = WsaTheme.approach(navIndicatorY, targetNavY, frameDt, 15f);
-        if (Math.abs(navIndicatorY - targetNavY) < 0.25f) navIndicatorY = targetNavY;
-        // M3 navigation drawer active indicator slides between destinations.
-        vg.roundedRectangle(nx, navIndicatorY, nw, tabH, tabH / 2f,
-                GuiKit.surface(Theme.secondaryContainer(), 195));
-        for (Tab t : Tab.values()) {
+        // Top browser-style tab strip
+        float stripY = winY + 8f;
+        float stripH = 32f;
+        float closeS = 32f;
+        float closeX = winX + winW - 14f - closeS;
+        float closeY = stripY;
+        float brandX = winX + 16f;
+        float brandCy = stripY + stripH / 2f;
+        float tabsStartX;
+        if (winW >= 700f) {
+            LlwvmLogo.wordmark(vg, brandX, brandCy, 11f, TEXT);
+            tabsStartX = brandX + LlwvmLogo.wordmarkWidth(vg, 11f) + 14f;
+        } else {
+            float markSize = 17f;
+            LlwvmLogo.mark(vg, brandX, brandCy - markSize / 2f, markSize);
+            tabsStartX = brandX + markSize + 10f;
+        }
+        float tabsEndX = closeX - 8f;
+        Tab[] tabs = Tab.values();
+        float tabGap = 4f;
+        float tabAreaW = Math.max(60f, tabsEndX - tabsStartX);
+        float tabW = (tabAreaW - tabGap * (tabs.length - 1)) / tabs.length;
+        if (tabW < 32f) {
+            tabGap = 1f;
+            tabW = (tabAreaW - tabGap * (tabs.length - 1)) / tabs.length;
+        }
+        tabW = Math.clamp(tabW, 22f, 126f);
+        boolean tabIcons = tabW >= 72f;
+        float targetTabX = tabsStartX + tab.ordinal() * (tabW + tabGap);
+        if (Float.isNaN(navIndicatorX)) navIndicatorX = targetTabX;
+        navIndicatorX = WsaTheme.approach(navIndicatorX, targetTabX, frameDt, 15f);
+        if (Math.abs(navIndicatorX - targetTabX) < 0.25f) navIndicatorX = targetTabX;
+        // M3 active tab indicator slides horizontally between browser tabs.
+        vg.roundedRectangle(navIndicatorX, stripY, tabW, stripH, 11f,
+                GuiKit.surface(Theme.secondaryContainer(), 198));
+        float tx = tabsStartX;
+        float tabMidY = stripY + stripH / 2f;
+        for (Tab t : tabs) {
             boolean active = t == tab;
-            boolean hover = contains(nx, ny, nw, tabH, lastMouseX, lastMouseY);
+            boolean hover = contains(tx, stripY, tabW, stripH, lastMouseX, lastMouseY);
             float hoverT = animStable("navhover:" + t.name(), hover && !active ? 1f : 0f, 18f);
             if (hoverT > 0.005f) {
-                vg.roundedRectangle(nx, ny, nw, tabH, tabH / 2f, Theme.onSurface(Math.round(20f * hoverT)));
+                vg.roundedRectangle(tx, stripY, tabW, stripH, 11f,
+                        Theme.onSurface(Math.round(20f * hoverT)));
             }
-            Color fg = active ? Theme.onSecondaryContainer()
-                    : Theme.mix(MUTED, TEXT, hoverT);
-            GuiKit.icon(vg, tabIcon(t), nx + 22f, ny + tabMid, 15f, fg,
-                    active ? 255 : Math.round(205 + 35 * hoverT), Alignment.CENTER_MIDDLE);
-            WsaTheme.text(vg, tabTitle(t), nx + 40f, ny + tabMid, fg,
-                    active ? 255 : Math.round(220 + 30 * hoverT),
-                    11.5f, active, Alignment.LEFT_MIDDLE);
-            if (t == Tab.MODULES) {
-                int enabled = 0;
-                int total = 0;
-                for (Module m : WsaBridge.allModules()) {
-                    total++;
-                    if (m.tempEnabled) enabled++;
-                }
-                String badge = enabled + "/" + total;
-                WsaTheme.text(vg, badge, nx + nw - 14f, ny + tabMid,
-                        active ? Theme.onSecondaryContainer() : MUTED, active ? 225 : 170, 9f, true,
-                        Alignment.RIGHT_MIDDLE);
+            Color fg = active ? Theme.onSecondaryContainer() : Theme.mix(MUTED, TEXT, hoverT);
+            int fgAlpha = active ? 255 : Math.round(220 + 30 * hoverT);
+            String label = tabTitle(t);
+            float textSize = 10.8f;
+            float innerPad = tabW >= 52f ? 10f : 5f;
+            if (tabIcons) {
+                float iconSize = 13f;
+                float gap = 4f;
+                float labelW = vg.textWidth(label, NVGFonts.INTER_MEDIUM.getIdentifier(), textSize);
+                float totalW = iconSize + gap + labelW;
+                float startX = totalW <= tabW - innerPad * 2f
+                        ? tx + (tabW - totalW) / 2f : tx + innerPad;
+                float maxLabelW = Math.max(6f, tabW - innerPad * 2f - iconSize - gap);
+                GuiKit.icon(vg, tabIcon(t), startX + iconSize / 2f, tabMidY, iconSize, fg,
+                        active ? 255 : Math.round(205 + 35 * hoverT), Alignment.CENTER_MIDDLE);
+                GuiKit.textFitFont(vg, label, startX + iconSize + gap, tabMidY, fg, fgAlpha,
+                        NVGFonts.INTER_MEDIUM.getIdentifier(), textSize, Alignment.LEFT_MIDDLE, maxLabelW);
+            } else {
+                GuiKit.textFitFont(vg, label, tx + tabW / 2f, tabMidY, fg, fgAlpha,
+                        NVGFonts.INTER_MEDIUM.getIdentifier(), textSize, Alignment.CENTER_MIDDLE,
+                        Math.max(8f, tabW - innerPad * 2f));
             }
-            tabHits.add(new RectHit(nx, ny, nw, tabH, t.name()));
-            ny += tabStep;
+            tabHits.add(new RectHit(tx, stripY, tabW, stripH, t.name()));
+            tx += tabW + tabGap;
         }
-
-        // Signed-in account (tonal card)
-        String account = "Offline";
-        try {
-            var user = net.minecraft.client.Minecraft.getInstance().getUser();
-            if (user != null && user.getName() != null) account = user.getName();
-        } catch (Exception ignored) {
-        }
-        float acY = winY + winH - 60f;
-        vg.roundedRectangle(winX + 12f, acY, sidebarW - 24f, 46f, 16f,
-                GuiKit.surface(Theme.surfaceContainerHigh(), 130));
-        GuiKit.avatar(vg, winX + 34f, acY + 23f, 12f, account, true);
-        WsaTheme.label(vg, "SIGNED IN", winX + 54f, acY + 10f, MUTED, 185);
-        WsaTheme.text(vg, GuiKit.fit(vg, account, NVGFonts.INTER_MEDIUM.getIdentifier(), 11f, sidebarW - 92f),
-                winX + 54f, acY + 25f, TEXT, 240, 11f, false, Alignment.LEFT_MIDDLE);
-
-        // Top app bar
+        boolean closeHover = contains(closeX, closeY, closeS, closeS, lastMouseX, lastMouseY);
+        GuiKit.iconButton(vg, closeX + closeS / 2f, closeY + closeS / 2f, closeS, MaterialIcon.CLOSE,
+                false, closeHover, false);
+        closeHit = new RectHit(closeX, closeY, closeS, closeS, "CLOSE");
+        // Page header row
         String title = switch (tab) {
             case MODULES -> "Modules";
             case CONFIGS -> "Configurations";
@@ -604,22 +610,44 @@ public final class ClickGui extends Screen {
             case TOOLS -> "Bypass lab, feedback and stability tools";
             case THEME -> "Surface, accent and shareable theme data";
         };
+        if (tab == Tab.MODULES) {
+            int enabled = 0;
+            int total = 0;
+            for (Module m : WsaBridge.allModules()) {
+                total++;
+                if (m.tempEnabled) enabled++;
+            }
+            subtitle = subtitle + "  ·  " + enabled + "/" + total + " enabled";
+        }
+        String account = "Offline";
+        try {
+            var user = net.minecraft.client.Minecraft.getInstance().getUser();
+            if (user != null && user.getName() != null) account = user.getName();
+        } catch (Exception ignored) {
+        }
+        float acW = Math.clamp(contentW * 0.27f, 140f, 200f);
+        float acH = 34f;
+        float acX = winX + winW - 20f - acW;
+        float acY = winY + 45f;
+        float headMaxW = Math.max(80f, acX - 14f - contentX);
+        final String pageSubtitle = subtitle;
+        final String accountName = account;
         vg.globalAlpha(GuiKit.glass() ? 0.55f + 0.45f * Math.clamp(contentReveal, 0f, 1f) : 1f, () -> {
-            WsaTheme.text(vg, title, contentX, winY + 18f + (1f - contentReveal) * 4f, TEXT, 250, 19f, true,
-                    Alignment.LEFT_TOP);
-            WsaTheme.text(vg, subtitle, contentX, winY + 43f + (1f - contentReveal) * 4f, MUTED, 210, 10.5f,
-                    false, Alignment.LEFT_TOP);
+            float drop = (1f - contentReveal) * 4f;
+            GuiKit.textFitFont(vg, title, contentX, winY + 44f + drop, TEXT, 250,
+                    NVGFonts.INTER_MEDIUM.getIdentifier(), 17f, Alignment.LEFT_TOP, headMaxW);
+            GuiKit.textFitFont(vg, pageSubtitle, contentX, winY + 65f + drop, MUTED, 210,
+                    NVGFonts.INTER.getIdentifier(), 10f, Alignment.LEFT_TOP, headMaxW);
+            vg.roundedRectangle(acX, acY, acW, acH, 12f,
+                    GuiKit.surface(Theme.surfaceContainerHigh(), 130));
+            vg.roundedRectangleBorder(acX, acY, acW, acH, 12f, 1f, Theme.outlineVariant(82), Border.INSIDE);
+            GuiKit.avatar(vg, acX + 17f, acY + acH / 2f, 10.5f, accountName, true);
+            GuiKit.textFitFont(vg, "SIGNED IN  ·  FABRIC 26.4.1", acX + 32f, acY + 9f, MUTED, 185,
+                    NVGFonts.INTER_MEDIUM.getIdentifier(), 7.6f, Alignment.LEFT_MIDDLE, acW - 42f);
+            GuiKit.textFitFont(vg, accountName, acX + 32f, acY + 22.5f, TEXT, 240,
+                    NVGFonts.INTER_MEDIUM.getIdentifier(), 10.8f, Alignment.LEFT_MIDDLE, acW - 42f);
         });
-
-        float closeS = 40f;
-        float cx = winX + winW - 20f - closeS;
-        float cy = winY + 14f;
-        boolean closeHover = contains(cx, cy, closeS, closeS, lastMouseX, lastMouseY);
-        GuiKit.iconButton(vg, cx + closeS / 2f, cy + closeS / 2f, closeS, MaterialIcon.CLOSE,
-                false, closeHover, false);
-        closeHit = new RectHit(cx, cy, closeS, closeS, "CLOSE");
     }
-
     private void renderFooter(NVGU vg) {
         String hint = switch (tab) {
             case MODULES -> "Click to inspect  ·  Switch to toggle  ·  Middle-click to favorite";
@@ -630,15 +658,15 @@ public final class ClickGui extends Screen {
             case TOOLS -> "Scenarios run through real movement paths";
             case THEME -> "Saved to llwvm/theme.json";
         };
-        String shown = GuiKit.fit(vg, hint, NVGFonts.INTER.getIdentifier(), 9.2f, contentW);
-        float tw = vg.textWidth(shown, NVGFonts.INTER.getIdentifier(), 9.2f);
+        float maxTextW = Math.max(24f, contentW - 26f);
+        float tw = Math.min(maxTextW, vg.textWidth(hint, NVGFonts.INTER.getIdentifier(), 9.2f));
         float pillW = Math.min(contentW, tw + 26f);
         float pillX = contentX + (contentW - pillW) / 2f;
         float pillY = winY + winH - 25f;
         vg.roundedRectangle(pillX, pillY, pillW, 22f, 11f,
                 GuiKit.surface(Theme.surfaceContainerHigh(), 130));
-        WsaTheme.text(vg, shown, contentX + contentW / 2f, winY + winH - 14f,
-                MUTED, 205, 9.2f, false, Alignment.CENTER_MIDDLE);
+        GuiKit.textFitFont(vg, hint, contentX + contentW / 2f, winY + winH - 14f, MUTED, 205,
+                NVGFonts.INTER.getIdentifier(), 9.2f, Alignment.CENTER_MIDDLE, maxTextW);
     }
 
     private static String tabTitle(Tab t) {
@@ -767,10 +795,7 @@ public final class ClickGui extends Screen {
         GuiKit.icon(vg, MaterialIcon.SEARCH, searchX + 20f, searchY + searchH / 2f, 14f,
                 Theme.mix(MUTED, ACCENT, searchFocusT), 225, Alignment.CENTER_MIDDLE);
         String searchText = search.isEmpty() ? "Search modules" : search;
-        WsaTheme.text(vg, GuiKit.fit(vg, searchText + (searchFocused ? "_" : ""),
-                        NVGFonts.INTER.getIdentifier(), 11.5f, searchW - 48f),
-                searchX + 38f, searchY + searchH / 2f,
-                search.isEmpty() ? MUTED : TEXT, 235, 11.5f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, searchText + (searchFocused ? "_" : ""), searchX + 38f, searchY + searchH / 2f, search.isEmpty() ? MUTED : TEXT, 235, NVGFonts.INTER.getIdentifier(), 11.5f, Alignment.LEFT_MIDDLE, searchW - 48f);
 
         // Category chips
         float chipsX = browserX + 12f;
@@ -858,12 +883,8 @@ public final class ClickGui extends Screen {
                     float toggleY = ry + (32f - toggleH) / 2f;
                     float rightTextX = toggleX - 8f;
                     float nameMax = rightTextX - nameX - (m.key > 0 ? 42f : 0f);
-                    WsaTheme.text(vg, GuiKit.fit(vg, m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(),
-                                    11.5f, Math.max(40f, nameMax)),
-                            nameX, ry + 16f, selected ? Theme.onSecondaryContainer()
-                                    : (m.tempEnabled ? TEXT : MUTED),
-                            selected ? 255 : (m.tempEnabled ? 245 : 215), 11.5f, m.tempEnabled,
-                            Alignment.LEFT_MIDDLE);
+                    GuiKit.textFitFont(vg, m.moduleName, nameX, ry + 16f, selected ? Theme.onSecondaryContainer()
+                                    : (m.tempEnabled ? TEXT : MUTED), selected ? 255 : (m.tempEnabled ? 245 : 215), NVGFonts.INTER_MEDIUM.getIdentifier(), 11.5f, Alignment.LEFT_MIDDLE, Math.max(40f, nameMax));
                     if (m.key > 0 && toggleX - nameX > 120f) {
                         WsaTheme.text(vg, WsaBridge.keyName(m.key), rightTextX, ry + 16f,
                                 selected ? Theme.onSecondaryContainer() : MUTED, selected ? 185 : 180,
@@ -959,9 +980,7 @@ public final class ClickGui extends Screen {
             WsaTheme.text(vg, keyLabel, x + pad + 12f + labelW + 10f, y + 17f, MUTED, 190, 8.5f, true,
                     Alignment.LEFT_TOP);
         }
-        WsaTheme.text(vg, GuiKit.fit(vg, m.moduleName, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 17f,
-                        Math.max(80f, favX - (x + pad) - 12f)),
-                x + pad, y + 31f, TEXT, 245, 17f, true, Alignment.LEFT_TOP);
+        GuiKit.textFitFont(vg, m.moduleName, x + pad, y + 31f, TEXT, 245, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 17f, Alignment.LEFT_TOP, Math.max(80f, favX - (x + pad) - 12f));
         float dy = y + 55f;
         for (String line : descLines) {
             WsaTheme.text(vg, line, x + pad, dy, MUTED, 205, 10.3f, false, Alignment.LEFT_TOP);
@@ -1082,15 +1101,14 @@ public final class ClickGui extends Screen {
                     hover ? TEXT : MUTED, 220, Alignment.CENTER_MIDDLE);
             GuiKit.icon(vg, MaterialIcon.RIGHT_ARROW, px + pillW - 13f, midY, 10f,
                     hover ? TEXT : MUTED, 220, Alignment.CENTER_MIDDLE);
-            WsaTheme.text(vg, GuiKit.fit(vg, value, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, pillW - 34f),
-                    px + pillW / 2f, midY, TEXT, 230, 10.5f, true, Alignment.CENTER_MIDDLE);
+            GuiKit.textFitFont(vg, value, px + pillW / 2f, midY, TEXT, 230, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, Alignment.CENTER_MIDDLE, pillW - 34f);
             controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
             return;
         }
         if (WsaBridge.isKey(s)) {
             WsaTheme.text(vg, s.name, innerX, midY, TEXT, 235, 12f, false, Alignment.LEFT_MIDDLE);
             boolean capturing = s == capturingKey;
-            String label = capturing ? "Press a key…" : WsaBridge.keyName(
+            String label = capturing ? "Press a key" : WsaBridge.keyName(
                     ((wsa.llwvm.utils.value.KeyBindValue) s).get());
             float pillW = Math.clamp(vg.textWidth(label, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f) + 42f,
                     92f, Math.max(92f, innerW * 0.58f));
@@ -1107,9 +1125,7 @@ public final class ClickGui extends Screen {
             }
             GuiKit.icon(vg, MaterialIcon.KEY, px + 14f, midY, 11f,
                     capturing ? Theme.onPrimaryContainer() : MUTED, 225, Alignment.CENTER_MIDDLE);
-            WsaTheme.text(vg, GuiKit.fit(vg, label, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, pillW - 34f),
-                    px + pillW / 2f + 6f, midY, capturing ? ACCENT : TEXT, 235, 10.5f, true,
-                    Alignment.CENTER_MIDDLE);
+            GuiKit.textFitFont(vg, label, px + pillW / 2f + 6f, midY, capturing ? ACCENT : TEXT, 235, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, Alignment.CENTER_MIDDLE, pillW - 34f);
             controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
             return;
         }
@@ -1123,10 +1139,7 @@ public final class ClickGui extends Screen {
             vg.roundedRectangleBorder(innerX, fy, innerW, fh, 8f, editing ? 2f : 1f,
                     editing ? ACCENT : Theme.outline(), Border.INSIDE);
             String value = editing ? textBuffer + "_" : settingDisplay(s);
-            WsaTheme.text(vg, GuiKit.fit(vg, value.isEmpty() && !editing ? "Empty" : value,
-                            NVGFonts.INTER.getIdentifier(), 11f, innerW - 22f),
-                    innerX + 11f, fy + fh / 2f, value.isEmpty() && !editing ? MUTED : TEXT,
-                    230, 11f, false, Alignment.LEFT_MIDDLE);
+            GuiKit.textFitFont(vg, value.isEmpty() && !editing ? "Empty" : value, innerX + 11f, fy + fh / 2f, value.isEmpty() && !editing ? MUTED : TEXT, 230, NVGFonts.INTER.getIdentifier(), 11f, Alignment.LEFT_MIDDLE, innerW - 22f);
             controls.add(new Control(innerX - 8f, rowY, innerW + 16f, rh, s, null, 0f, 0f));
             return;
         }
@@ -1154,7 +1167,7 @@ public final class ClickGui extends Screen {
     }
 
     private String settingDisplay(SettingValue<?> s) {
-        if (s == capturingKey) return "Press a key…";
+        if (s == capturingKey) return "Press a key";
         if (s == editingText) return textBuffer + "_";
         if (s == colorSetting) return WsaBridge.display(s);
         if (s instanceof ListValue l) return l.get();
@@ -1238,10 +1251,7 @@ public final class ClickGui extends Screen {
         String modeText = hasFeedback ? configFeedback : (onlineTab ? "Cloud presets" : "Saved on this PC");
         float labelBlockW = vg.textWidth(onlineTab ? "ONLINE LIBRARY" : "LOCAL CONFIGS",
                 NVGFonts.INTER_SEMIBOLD.getIdentifier(), 10f) + 28f;
-        WsaTheme.text(vg, GuiKit.fit(vg, modeText, NVGFonts.INTER.getIdentifier(), 9.2f,
-                        Math.max(60f, leftW - labelBlockW - 24f)),
-                lx + leftW - 14f, ly + 16f, hasFeedback ? ACCENT : MUTED, hasFeedback ? 225 : 185,
-                9.2f, false, Alignment.RIGHT_MIDDLE);
+        GuiKit.textFitFont(vg, modeText, lx + leftW - 14f, ly + 16f, hasFeedback ? ACCENT : MUTED, hasFeedback ? 225 : 185, NVGFonts.INTER.getIdentifier(), 9.2f, Alignment.RIGHT_MIDDLE, Math.max(60f, leftW - labelBlockW - 24f));
 
         float segY = ly + 34f;
         float segW = (leftW - 24f - 6f) / 2f;
@@ -1324,11 +1334,10 @@ public final class ClickGui extends Screen {
                         GuiKit.icon(vg, MaterialIcon.FILE_OPEN, rx + 18f, rowY + rowH / 2f, 12f,
                                 selected ? Theme.onSecondaryContainer() : (current ? Theme.onPrimaryContainer() : MUTED),
                                 current || selected ? 240 : 185, Alignment.CENTER_MIDDLE);
-                        String shown = GuiKit.fit(vg, name, NVGFonts.INTER_MEDIUM.getIdentifier(), 11.5f,
-                                Math.max(60f, rw - 112f));
-                        WsaTheme.text(vg, shown, rx + 34f, rowY + rowH / 2f,
+                        GuiKit.textFitFont(vg, name, rx + 34f, rowY + rowH / 2f,
                                 selected ? Theme.onSecondaryContainer() : (current ? Theme.onPrimaryContainer() : Theme.text(228)),
-                                240, 11.5f, current || selected, Alignment.LEFT_MIDDLE);
+                                240, NVGFonts.INTER_MEDIUM.getIdentifier(), 11.5f, Alignment.LEFT_MIDDLE,
+                                Math.max(60f, rw - 112f));
                         String right = current ? "CURRENT" : "LOAD";
                         WsaTheme.text(vg, right, rx + rw - 12f, rowY + rowH / 2f,
                                 selected ? Theme.onSecondaryContainer() : (current ? Theme.onPrimaryContainer() : (hover ? TEXT : MUTED)),
@@ -1375,11 +1384,10 @@ public final class ClickGui extends Screen {
                         GuiKit.icon(vg, MaterialIcon.PUBLIC, rx + 18f, rowY + rowH / 2f, 12f,
                                 selected ? Theme.onSecondaryContainer() : MUTED, selected ? 240 : 185,
                                 Alignment.CENTER_MIDDLE);
-                        String shown = GuiKit.fit(vg, name, NVGFonts.INTER_MEDIUM.getIdentifier(), 11.5f,
+                        GuiKit.textFitFont(vg, name, rx + 34f, rowY + rowH / 2f,
+                                selected ? Theme.onSecondaryContainer() : TEXT, 240,
+                                NVGFonts.INTER_MEDIUM.getIdentifier(), 11.5f, Alignment.LEFT_MIDDLE,
                                 Math.max(60f, rw - 132f));
-                        WsaTheme.text(vg, shown, rx + 34f, rowY + rowH / 2f,
-                                selected ? Theme.onSecondaryContainer() : TEXT, 240, 11.5f,
-                                selected, Alignment.LEFT_MIDDLE);
                         Long updated = wsa.llwvm.utils.network.FileUtil.INSTANCE
                                 .cachedOnlineConfigUpdatedAt(name);
                         String right = updated != null
@@ -1390,9 +1398,7 @@ public final class ClickGui extends Screen {
                         int modCount = onlineModuleCount(name);
                         if (modCount >= 0)
                             right = updated != null ? right + " · " + modCount + " mods" : modCount + " mods";
-                        WsaTheme.text(vg, GuiKit.fit(vg, right, NVGFonts.INTER.getIdentifier(), 8.8f, 96f),
-                                rx + rw - 12f, rowY + rowH / 2f, MUTED, 205, 8.8f, true,
-                                Alignment.RIGHT_MIDDLE);
+                        GuiKit.textFitFont(vg, right, rx + rw - 12f, rowY + rowH / 2f, MUTED, 205, NVGFonts.INTER.getIdentifier(), 8.8f, Alignment.RIGHT_MIDDLE, 96f);
                         configHits.add(new RectHit(rx, rowY, rw, rowH, "ONLINE:" + name));
                     }
                     ry[0] += rowStep;
@@ -1446,8 +1452,7 @@ public final class ClickGui extends Screen {
                 ly += 14f;
             }
             if (!configFeedback.isBlank()) {
-                WsaTheme.text(vg, GuiKit.fit(vg, configFeedback, NVGFonts.INTER.getIdentifier(), 9.5f, w),
-                        x, y + h - 50f, ACCENT, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+                GuiKit.textFitFont(vg, configFeedback, x, y + h - 50f, ACCENT, 220, NVGFonts.INTER.getIdentifier(), 9.5f, Alignment.LEFT_MIDDLE, w);
             }
             drawConfigButton(vg, x, y + h - 32f, w, 32f, "Refresh online list", true, "REFRESH_ONLINE", configHits);
             return;
@@ -1457,8 +1462,7 @@ public final class ClickGui extends Screen {
         textField(vg, x, fy, w, 32f, configName, "new config name", editingConfigName, "EDIT_NAME", configHits);
         float hintY = fy + 42f;
         String msg = configFeedback.isEmpty() ? "Give this preset a name, then save your workspace." : configFeedback;
-        WsaTheme.text(vg, GuiKit.fit(vg, msg, NVGFonts.INTER.getIdentifier(), 9.5f, w), x, hintY,
-                configFeedback.isEmpty() ? MUTED : ACCENT, 205, 9.5f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, msg, x, hintY, configFeedback.isEmpty() ? MUTED : ACCENT, 205, NVGFonts.INTER.getIdentifier(), 9.5f, Alignment.LEFT_MIDDLE, w);
         float by = y + h - 32f;
         float infoY = hintY + 18f;
         float infoH = by - infoY - 14f;
@@ -1469,8 +1473,7 @@ public final class ClickGui extends Screen {
             WsaTheme.label(vg, "WORKSPACE", x + 36f, infoY + 13f, MUTED, 195);
             String activeName = Client.configManager.configCurrent;
             if (activeName == null || activeName.isBlank()) activeName = "default";
-            WsaTheme.text(vg, GuiKit.fit(vg, activeName, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12f, w - 52f),
-                    x + 36f, infoY + 29f, TEXT, 235, 12f, true, Alignment.LEFT_MIDDLE);
+            GuiKit.textFitFont(vg, activeName, x + 36f, infoY + 29f, TEXT, 235, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12f, Alignment.LEFT_MIDDLE, w - 52f);
             int enabled = 0;
             int total = 0;
             for (Module m : WsaBridge.allModules()) {
@@ -1693,8 +1696,7 @@ public final class ClickGui extends Screen {
             pillAction(vg, lx + 26f + bw, cy, bw, 32f, "Assign current", false, "ASSIGN", profileHits);
             cy += 42f;
             if (!profileFeedback.isEmpty()) {
-                WsaTheme.text(vg, GuiKit.fit(vg, profileFeedback, NVGFonts.INTER.getIdentifier(), 9.5f, leftW - 32f),
-                        lx + 16f, cy, ACCENT, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+                GuiKit.textFitFont(vg, profileFeedback, lx + 16f, cy, ACCENT, 220, NVGFonts.INTER.getIdentifier(), 9.5f, Alignment.LEFT_MIDDLE, leftW - 32f);
                 cy += 18f;
             }
             GuiKit.hairline(vg, lx + 14f, lx + leftW - 14f, cy, 145);
@@ -1711,10 +1713,8 @@ public final class ClickGui extends Screen {
             GuiKit.card(vg, rx, ly, rw, lh, 20f, Theme.input(), 172, 185);
             WsaTheme.label(vg, "PROFILE LIST", rx + 16f, ly + 14f, ACCENT, 225);
             String hostNow = ServerProfiles.currentHost();
-            WsaTheme.text(vg, GuiKit.fit(vg, ServerProfiles.all().size() + " profiles"
-                            + (hostNow.isEmpty() ? "" : " · current: " + hostNow),
-                            NVGFonts.INTER.getIdentifier(), 9f, rw - 150f),
-                    rx + rw - 16f, ly + 15f, MUTED, 190, 9f, false, Alignment.RIGHT_MIDDLE);
+            GuiKit.textFitFont(vg, ServerProfiles.all().size() + " profiles"
+                            + (hostNow.isEmpty() ? "" : " · current: " + hostNow), rx + rw - 16f, ly + 15f, MUTED, 190, NVGFonts.INTER.getIdentifier(), 9f, Alignment.RIGHT_MIDDLE, rw - 150f);
             renderProfileList(vg, rx, ly, rw, lh, ly + 48f);
         } else {
             GuiKit.card(vg, lx, ly, leftW, lh, 20f, Theme.input(), 185, 185);
@@ -1724,9 +1724,7 @@ public final class ClickGui extends Screen {
             float sx = lx + leftW - 16f - swW;
             float sy = ly + 12f;
             if (!profileFeedback.isEmpty()) {
-                WsaTheme.text(vg, GuiKit.fit(vg, profileFeedback, NVGFonts.INTER.getIdentifier(), 9f,
-                                Math.max(40f, sx - (lx + 120f) - 10f)),
-                        sx - 10f, ly + 15f, ACCENT, 220, 9f, false, Alignment.RIGHT_MIDDLE);
+                GuiKit.textFitFont(vg, profileFeedback, sx - 10f, ly + 15f, ACCENT, 220, NVGFonts.INTER.getIdentifier(), 9f, Alignment.RIGHT_MIDDLE, Math.max(40f, sx - (lx + 120f) - 10f));
             }
             float profilesT = animStable("profiles:enabled", enabled ? 1f : 0f, 16f);
             GuiKit.pillTrack(vg, sx, sy, swW, swH, profilesT, 245);
@@ -1782,15 +1780,16 @@ public final class ClickGui extends Screen {
                                 hover ? 155 : 132));
                 GuiKit.icon(vg, MaterialIcon.PUBLIC, x + 26f, cy[0] + 19f, 12f,
                         Theme.onPrimaryContainer(), 230, Alignment.CENTER_MIDDLE);
-                String left = GuiKit.fit(vg, p.pattern, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, w - 160f);
-                WsaTheme.text(vg, left, x + 40f, cy[0] + 19f, TEXT, 235, 10.5f, true, Alignment.LEFT_MIDDLE);
-                String cfg = GuiKit.fit(vg, p.config, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.5f, 96f);
-                float cfgW = Math.max(44f, vg.textWidth(cfg, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.5f) + 16f);
+                GuiKit.textFitFont(vg, p.pattern, x + 40f, cy[0] + 19f, TEXT, 235,
+                        NVGFonts.INTER_MEDIUM.getIdentifier(), 10.5f, Alignment.LEFT_MIDDLE, w - 160f);
+                float cfgW = Math.max(44f, Math.min(96f,
+                        vg.textWidth(p.config, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.5f)) + 16f);
                 float cfgX = x + w - 48f - cfgW;
                 vg.roundedRectangle(cfgX, cy[0] + 10f, cfgW, 18f, 9f,
                         GuiKit.surface(Theme.primaryContainer(), 195));
-                WsaTheme.text(vg, cfg, cfgX + cfgW / 2f, cy[0] + 19f, Theme.onPrimaryContainer(), 235,
-                        8.8f, true, Alignment.CENTER_MIDDLE);
+                GuiKit.textFitFont(vg, p.config, cfgX + cfgW / 2f, cy[0] + 19f,
+                        Theme.onPrimaryContainer(), 235, NVGFonts.INTER_MEDIUM.getIdentifier(), 8.8f,
+                        Alignment.CENTER_MIDDLE, cfgW - 12f);
                 float dx = x + w - 38f;
                 boolean dh = contains(dx, cy[0] + 7f, 24f, 24f, lastMouseX, lastMouseY);
                 if (dh) vg.roundedRectangle(dx, cy[0] + 7f, 24f, 24f, 12f, Theme.onSurface(16));
@@ -1817,9 +1816,7 @@ public final class ClickGui extends Screen {
         vg.roundedRectangleBorder(x, y, w, h, 12f, focused ? 2f : 1f,
                 focused ? ACCENT : Theme.outline(), Border.INSIDE);
         String shown = value.isEmpty() ? placeholder : value + (focused ? "_" : "");
-        WsaTheme.text(vg, GuiKit.fit(vg, shown, NVGFonts.INTER.getIdentifier(), 10.8f, w - 24f),
-                x + 12f, y + h / 2f, value.isEmpty() ? MUTED : TEXT, 235, 10.8f, false,
-                Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, shown, x + 12f, y + h / 2f, value.isEmpty() ? MUTED : TEXT, 235, NVGFonts.INTER.getIdentifier(), 10.8f, Alignment.LEFT_MIDDLE, w - 24f);
         if (hitId != null && hits != null) hits.add(new RectHit(x, y, w, h, hitId));
         return y + h;
     }
@@ -1901,10 +1898,7 @@ public final class ClickGui extends Screen {
 
         float tx = artX + artSize + 14f;
         float tw = Math.max(40f, x + w - 18f - tx);
-        WsaTheme.text(vg, GuiKit.fit(vg, hasTrack ? title : "No track selected",
-                        NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12.5f, tw),
-                tx, artY + 10f, hasTrack ? TEXT : MUTED, 245, 12.5f, true,
-                Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, hasTrack ? title : "No track selected", tx, artY + 10f, hasTrack ? TEXT : MUTED, 245, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12.5f, Alignment.LEFT_MIDDLE, tw);
         long duration = hasTrack ? MusicPlayer.activeDurationMs() : 0L;
         String sub;
         if (!hasTrack) {
@@ -1917,8 +1911,7 @@ public final class ClickGui extends Screen {
             sub = MusicPlayer.current().format() + "  ·  " + formatTime(duration) + "  ·  "
                     + (MusicPlayer.currentIndex() + 1) + "/" + MusicPlayer.tracks().size();
         }
-        WsaTheme.text(vg, GuiKit.fit(vg, sub, NVGFonts.INTER.getIdentifier(), 9.4f, tw),
-                tx, artY + 28f, MUTED, 210, 9.4f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, sub, tx, artY + 28f, MUTED, 210, NVGFonts.INTER.getIdentifier(), 9.4f, Alignment.LEFT_MIDDLE, tw);
         float lyricsTop = artY + artSize + 10f;
         float lyricsBottom = progressY - 14f;
         float lyricsH = lyricsBottom - lyricsTop;
@@ -1940,11 +1933,7 @@ public final class ClickGui extends Screen {
                     : "Repeat " + MusicPlayer.repeatMode().name().toLowerCase(Locale.ROOT);
         }
         if (third != null && !third.isBlank()) {
-            WsaTheme.text(vg, thirdIsLyric
-                            ? GuiKit.fit(vg, third, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.4f, tw)
-                            : GuiKit.fit(vg, third, NVGFonts.INTER.getIdentifier(), 8.8f, tw),
-                    tx, artY + 43f, thirdIsLyric ? ACCENT : MUTED, thirdIsLyric ? 235 : 165, 9.4f,
-                    false, Alignment.LEFT_MIDDLE);
+            GuiKit.textFitFont(vg, third, tx, artY + 43f, thirdIsLyric ? ACCENT : MUTED, thirdIsLyric ? 235 : 165, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.4f, Alignment.LEFT_MIDDLE, tw);
         }
 
         drawMusicLyrics(vg, x + 16f, lyricsTop, w - 32f, lyricsH,
@@ -2072,12 +2061,10 @@ public final class ClickGui extends Screen {
         if (h < 18f || w < 40f) return;
         LyricsService.Lyrics lyrics = LyricsService.current();
         if (lyrics == null) {
-            String note = LyricsService.loading() ? "Loading lyrics…"
+            String note = LyricsService.loading() ? "Loading lyrics"
                     : (MusicPlayer.activeTitle() != null ? "No synced lyrics found" : "");
             if (!note.isBlank()) {
-                WsaTheme.text(vg, GuiKit.fit(vg, note, NVGFonts.INTER.getIdentifier(), 9.2f, w),
-                        x + w * 0.5f, y + h * 0.5f, MUTED, 150, 9.2f, false,
-                        Alignment.CENTER_MIDDLE);
+                GuiKit.textFitFont(vg, note, x + w * 0.5f, y + h * 0.5f, MUTED, 150, NVGFonts.INTER.getIdentifier(), 9.2f, Alignment.CENTER_MIDDLE, w);
             }
             return;
         }
@@ -2106,15 +2093,11 @@ public final class ClickGui extends Screen {
                 if (idx < 0 || idx >= lineCount) continue;
                 String text = lines.get(idx).text();
                 if (offset == 0) {
-                    WsaTheme.text(vg, GuiKit.fit(vg, text, currentFont, currentSize, w),
-                            x + w * 0.5f, midY, ACCENT, 248, currentSize, true,
-                            Alignment.CENTER_MIDDLE);
+                    GuiKit.textFitFont(vg, text, x + w * 0.5f, midY, ACCENT, 248, currentFont, currentSize, Alignment.CENTER_MIDDLE, w);
                 } else {
                     float size = Math.clamp(lineH * 0.36f, 8.4f, 10f);
                     int alpha = offset < 0 ? 130 : 165;
-                    WsaTheme.text(vg, GuiKit.fit(vg, text, NVGFonts.INTER.getIdentifier(), size, w),
-                            x + w * 0.5f, midY + offset * lineH, MUTED, alpha, size, false,
-                            Alignment.CENTER_MIDDLE);
+                    GuiKit.textFitFont(vg, text, x + w * 0.5f, midY + offset * lineH, MUTED, alpha, NVGFonts.INTER.getIdentifier(), size, Alignment.CENTER_MIDDLE, w);
                 }
             }
         });
@@ -2256,10 +2239,7 @@ public final class ClickGui extends Screen {
                         MUTED, 170, Alignment.CENTER_MIDDLE);
                 WsaTheme.text(vg, "Your library is empty", x + w / 2f, mid, TEXT, 220, 11f,
                         true, Alignment.CENTER_MIDDLE);
-                WsaTheme.text(vg, GuiKit.fit(vg, "Import MP3 or WAV files, or drop them on the window",
-                                NVGFonts.INTER.getIdentifier(), 9.2f, w - 32f),
-                        x + w / 2f, mid + 17f, MUTED, 195, 9.2f, false,
-                        Alignment.CENTER_MIDDLE);
+                GuiKit.textFitFont(vg, "Import MP3 or WAV files, or drop them on the window", x + w / 2f, mid + 17f, MUTED, 195, NVGFonts.INTER.getIdentifier(), 9.2f, Alignment.CENTER_MIDDLE, w - 32f);
             }
         });
         for (RectHit r : raw) {
@@ -2279,9 +2259,7 @@ public final class ClickGui extends Screen {
             vg.roundedRectangle(trackX, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
         }
         if (!note.isBlank()) {
-            WsaTheme.text(vg, GuiKit.fit(vg, note, NVGFonts.INTER.getIdentifier(), 9f, w - 32f),
-                    x + 16f, y + h - 15f, error.isBlank() ? MUTED : DANGER, 210, 9f, false,
-                    Alignment.LEFT_MIDDLE);
+            GuiKit.textFitFont(vg, note, x + 16f, y + h - 15f, error.isBlank() ? MUTED : DANGER, 210, NVGFonts.INTER.getIdentifier(), 9f, Alignment.LEFT_MIDDLE, w - 32f);
         }
     }
 
@@ -2300,10 +2278,7 @@ public final class ClickGui extends Screen {
                 current ? Theme.primary() : GuiKit.surface(Theme.surfaceContainerHighest(), 155));
         GuiKit.icon(vg, playing ? MaterialIcon.GRAPHIC_EQ : MaterialIcon.MUSIC_NOTE,
                 cx, cy, 13f, current ? Theme.onPrimary() : MUTED, 235, Alignment.CENTER_MIDDLE);
-        WsaTheme.text(vg, GuiKit.fit(vg, track.displayName(), NVGFonts.INTER_MEDIUM.getIdentifier(),
-                        10.8f, Math.max(30f, w - 150f)),
-                x + 46f, cy - 6f, current ? Theme.onSecondaryContainer() : (hover ? TEXT : Theme.text()),
-                245, 10.8f, current, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, track.displayName(), x + 46f, cy - 6f, current ? Theme.onSecondaryContainer() : (hover ? TEXT : Theme.text()), 245, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.8f, Alignment.LEFT_MIDDLE, Math.max(30f, w - 150f));
         WsaTheme.text(vg, track.format() + "  ·  " + formatTime(track.durationMs()),
                 x + 46f, cy + 9f, current ? Theme.onSecondaryContainer(190) : MUTED, 185, 8.8f, false,
                 Alignment.LEFT_MIDDLE);
@@ -2335,13 +2310,13 @@ public final class ClickGui extends Screen {
             case "SP_CONNECT" -> {
                 SpotifyService.Status st = SpotifyService.status();
                 if (st == SpotifyService.Status.CONNECTING) {
-                    spotifyFeedback = "Waiting for browser approval…";
+                    spotifyFeedback = "Waiting for browser approval";
                 } else if (st == SpotifyService.Status.CONNECTED) {
                     SpotifyService.disconnect();
                     spotifyFeedback = "Disconnected from Spotify";
                 } else {
                     SpotifyService.connect();
-                    spotifyFeedback = "Opening Spotify login in your browser…";
+                    spotifyFeedback = "Opening Spotify login in your browser";
                 }
             }
             case "SP_DISCONNECT" -> {
@@ -2402,8 +2377,7 @@ public final class ClickGui extends Screen {
                 "work inside the native Llwvm music player."
         };
         for (String line : lines) {
-            WsaTheme.text(vg, GuiKit.fit(vg, line, NVGFonts.INTER.getIdentifier(), 9.5f, mw - 36f),
-                    mx + 18f, ty, MUTED, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+            GuiKit.textFitFont(vg, line, mx + 18f, ty, MUTED, 220, NVGFonts.INTER.getIdentifier(), 9.5f, Alignment.LEFT_MIDDLE, mw - 36f);
             ty += 17f;
         }
         ty += 10f;
@@ -2417,11 +2391,9 @@ public final class ClickGui extends Screen {
         WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED
                         ? "Spotify is ready" : "Direct Connect",
                 mx + 58f, ty + 16f, TEXT, 240, 10.5f, true, Alignment.LEFT_MIDDLE);
-        WsaTheme.text(vg, GuiKit.fit(vg, status == SpotifyService.Status.CONNECTED
+        GuiKit.textFitFont(vg, status == SpotifyService.Status.CONNECTED
                         ? "Device: " + SpotifyService.deviceLabel() + " · tap to switch"
-                        : "Uses the built-in public Spotify client with PKCE",
-                        NVGFonts.INTER.getIdentifier(), 8.8f, mw - 90f),
-                mx + 58f, ty + 31f, MUTED, 195, 8.8f, false, Alignment.LEFT_MIDDLE);
+                        : "Uses the built-in public Spotify client with PKCE", mx + 58f, ty + 31f, MUTED, 195, NVGFonts.INTER.getIdentifier(), 8.8f, Alignment.LEFT_MIDDLE, mw - 90f);
         if (status == SpotifyService.Status.CONNECTED)
             spotifyDialogHits.add(new RectHit(mx + 18f, ty, mw - 36f, 46f, "SP_DEVICE"));
         ty += 60f;
@@ -2434,7 +2406,7 @@ public final class ClickGui extends Screen {
                 : Theme.primary());
         vg.roundedRectangle(mx + 18f, ty, connectW, btnH, btnH / 2f, fill);
         WsaTheme.text(vg, status == SpotifyService.Status.CONNECTED ? "Disconnect"
-                        : (busy ? "Connecting…" : "Connect"),
+                        : (busy ? "Connecting" : "Connect"),
                 mx + 18f + connectW / 2f, ty + btnH / 2f,
                 busy ? Theme.onPrimary(180) : Theme.onAccent(), 245, 9.6f, true,
                 Alignment.CENTER_MIDDLE);
@@ -2457,9 +2429,9 @@ public final class ClickGui extends Screen {
         spotifyDialogHits.add(new RectHit(cancelX, ty, cancelW, btnH, "SP_CANCEL"));
         String error = SpotifyService.errorMessage();
         String note = !error.isBlank() ? error : spotifyFeedback;
-        note = GuiKit.fit(vg, note, NVGFonts.INTER.getIdentifier(), 9f, mw - 36f);
-        WsaTheme.text(vg, note, mx + 18f, my + mh - 18f,
-                !error.isBlank() ? DANGER : MUTED, 210, 9f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, note, mx + 18f, my + mh - 18f,
+                !error.isBlank() ? DANGER : MUTED, 210, NVGFonts.INTER.getIdentifier(), 9f,
+                Alignment.LEFT_MIDDLE, mw - 36f);
     }
     private void openMusicBrowser() {
         Path home = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
@@ -2540,8 +2512,8 @@ public final class ClickGui extends Screen {
         musicBrowserHits.add(new RectHit(closeX, closeY, closeS, closeS, "CLOSE"));
 
         String pathText = musicBrowserDir == null ? "" : musicBrowserDir.toString();
-        WsaTheme.text(vg, fitTail(vg, pathText, NVGFonts.INTER.getIdentifier(), 10f, mw - 36f),
-                mx + 18f, my + 40f, MUTED, 220, 10f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, pathText, mx + 18f, my + 40f, MUTED, 220,
+                NVGFonts.INTER.getIdentifier(), 10f, Alignment.LEFT_MIDDLE, mw - 36f);
 
         musicQuickDirs.clear();
         Path home = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
@@ -2626,9 +2598,7 @@ public final class ClickGui extends Screen {
         }
         pillAction(vg, mx + mw - 108f, my + mh - 40f, 94f, 28f, "Cancel", false, "CLOSE",
                 musicBrowserHits);
-        WsaTheme.text(vg, GuiKit.fit(vg, "Folders open on click  ·  MP3 / WAV files import into llwvm/music",
-                        NVGFonts.INTER.getIdentifier(), 9f, mw - 140f),
-                mx + 18f, my + mh - 26f, MUTED, 185, 9f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, "Folders open on click  ·  MP3 / WAV files import into llwvm/music", mx + 18f, my + mh - 26f, MUTED, 185, NVGFonts.INTER.getIdentifier(), 9f, Alignment.LEFT_MIDDLE, mw - 140f);
     }
 
     private void renderMusicBrowserRow(NVGU vg, float x, float y, float w, float h,
@@ -2653,8 +2623,8 @@ public final class ClickGui extends Screen {
                     hover ? ACCENT : MUTED, 220, Alignment.CENTER_MIDDLE);
         }
         String label = directory && !parentRow && !name.endsWith("/") ? name + "/" : name;
-        WsaTheme.text(vg, fitTail(vg, label, NVGFonts.INTER.getIdentifier(), 10.4f, w - 104f),
-                x + 32f, iy, hover ? TEXT : MUTED, 235, 10.4f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, label, x + 32f, iy, hover ? TEXT : MUTED, 235,
+                NVGFonts.INTER.getIdentifier(), 10.4f, Alignment.LEFT_MIDDLE, w - 104f);
         if (!directory && path != null) {
             WsaTheme.text(vg, humanSize(path), x + w - 16f, iy, MUTED, 160, 9f, true,
                     Alignment.RIGHT_MIDDLE);
@@ -2777,17 +2747,6 @@ public final class ClickGui extends Screen {
         }
     }
 
-    private static String fitTail(NVGU vg, String text, String font, float size, float maxWidth) {
-        if (text == null || text.isEmpty()) return "";
-        if (maxWidth <= 0f) return "";
-        if (vg.textWidth(text, font, size) <= maxWidth) return text;
-        String value = text;
-        while (value.length() > 1 && vg.textWidth("…" + value, font, size) > maxWidth) {
-            value = value.substring(1);
-        }
-        return "…" + value;
-    }
-
     private static String shortError(Throwable error) {
         if (error == null) return "unknown error";
         String message = error.getMessage();
@@ -2811,8 +2770,7 @@ public final class ClickGui extends Screen {
         String status = BypassLab.running()
                 ? "Running " + BypassLab.activeName() + "  " + (int) (BypassLab.progress() * 100) + "%"
                 : BypassLab.status();
-        WsaTheme.text(vg, GuiKit.fit(vg, status, NVGFonts.INTER.getIdentifier(), 10f, colW - 32f),
-                x + 16f, cy, MUTED, 220, 10f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, status, x + 16f, cy, MUTED, 220, NVGFonts.INTER.getIdentifier(), 10f, Alignment.LEFT_MIDDLE, colW - 32f);
         cy += 17f;
         if (BypassLab.running()) {
             float barW = colW - 32f;
@@ -2835,9 +2793,7 @@ public final class ClickGui extends Screen {
             pillAction(vg, x + 16f, cy, colW - 32f, 28f, "Cancel scenario", false, "LAB_CANCEL", toolHits);
             cy += 34f;
         }
-        WsaTheme.text(vg, GuiKit.fit(vg, BypassLab.lastResult(), NVGFonts.INTER.getIdentifier(), 9.5f, colW - 32f),
-                x + 16f, cy, BypassLab.hasResult() ? (BypassLab.lastPassed() ? OK : DANGER) : MUTED,
-                220, 9.5f, false, Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, BypassLab.lastResult(), x + 16f, cy, BypassLab.hasResult() ? (BypassLab.lastPassed() ? OK : DANGER) : MUTED, 220, NVGFonts.INTER.getIdentifier(), 9.5f, Alignment.LEFT_MIDDLE, colW - 32f);
         cy += 20f;
         GuiKit.hairline(vg, x + 14f, x + colW - 14f, cy, 145);
         cy += 12f;
@@ -2854,9 +2810,7 @@ public final class ClickGui extends Screen {
                 ch ? Theme.primary() : MUTED, 230, 9f, true, Alignment.CENTER_MIDDLE);
         toolHits.add(new RectHit(clearX, clearY, clearW, clearH, "GRIM_CLEAR"));
         cy += 16f;
-        WsaTheme.text(vg, GuiKit.fit(vg, GrimFeedback.summary(), NVGFonts.INTER.getIdentifier(), 9.5f, colW - 32f),
-                x + 16f, cy, GrimFeedback.total() == 0 ? MUTED : TEXT, 215, 9.5f, false,
-                Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, GrimFeedback.summary(), x + 16f, cy, GrimFeedback.total() == 0 ? MUTED : TEXT, 215, NVGFonts.INTER.getIdentifier(), 9.5f, Alignment.LEFT_MIDDLE, colW - 32f);
         cy += 18f;
         List<GrimFeedback.Event> events = GrimFeedback.events();
         if (events.isEmpty()) {
@@ -2873,11 +2827,8 @@ public final class ClickGui extends Screen {
                     default -> OK;
                 };
                 vg.circle(x + 20f, cy + 7f, 2.6f, dot);
-                WsaTheme.text(vg, GuiKit.fit(vg, e.type() + "  " + e.detail(),
-                                NVGFonts.INTER.getIdentifier(), 10f, colW - 82f),
-                        x + 30f, cy + 7f, TEXT, 225, 10f, false, Alignment.LEFT_MIDDLE);
-                WsaTheme.text(vg, GuiKit.fit(vg, e.modules(), NVGFonts.INTER.getIdentifier(), 8.5f, 68f),
-                        x + colW - 16f, cy + 7f, MUTED, 190, 8.5f, false, Alignment.RIGHT_MIDDLE);
+                GuiKit.textFitFont(vg, e.type() + "  " + e.detail(), x + 30f, cy + 7f, TEXT, 225, NVGFonts.INTER.getIdentifier(), 10f, Alignment.LEFT_MIDDLE, colW - 82f);
+                GuiKit.textFitFont(vg, e.modules(), x + colW - 16f, cy + 7f, MUTED, 190, NVGFonts.INTER.getIdentifier(), 8.5f, Alignment.RIGHT_MIDDLE, 68f);
                 cy += 18f;
                 shown++;
             }
@@ -2901,11 +2852,9 @@ public final class ClickGui extends Screen {
                 if (ry + 30f > stabY - 8f) break;
                 vg.roundedRectangle(rx + 12f, ry - 4f, colW - 24f, 28f, 14f, Theme.errorContainer());
                 String key = GuiBridgeKeyName(c.key());
-                WsaTheme.text(vg, GuiKit.fit(vg, key, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8.8f, 50f),
-                        rx + 20f, ry + 10f, DANGER, 235, 8.8f, true, Alignment.LEFT_MIDDLE);
-                String names = GuiKit.fit(vg, String.join(", ", c.names()), NVGFonts.INTER.getIdentifier(),
-                        9.5f, colW - 92f);
-                WsaTheme.text(vg, names, rx + 78f, ry + 10f, TEXT, 220, 9.5f, false, Alignment.LEFT_MIDDLE);
+                GuiKit.textFitFont(vg, key, rx + 20f, ry + 10f, DANGER, 235, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8.8f, Alignment.LEFT_MIDDLE, 50f);
+                GuiKit.textFitFont(vg, String.join(", ", c.names()), rx + 78f, ry + 10f, TEXT, 220,
+                        NVGFonts.INTER.getIdentifier(), 9.5f, Alignment.LEFT_MIDDLE, colW - 92f);
                 ry += 32f;
             }
         }
@@ -2930,9 +2879,7 @@ public final class ClickGui extends Screen {
         sy += 24f;
         String crash = gg.llwvm.core.CrashGuard.recovered()
                 ? gg.llwvm.core.CrashGuard.recoveryMessage() : "Crash guard armed";
-        WsaTheme.text(vg, GuiKit.fit(vg, crash, NVGFonts.INTER.getIdentifier(), 9.2f, colW - 32f),
-                rx + 16f, sy, gg.llwvm.core.CrashGuard.recovered() ? DANGER : MUTED, 200, 9.2f, false,
-                Alignment.LEFT_MIDDLE);
+        GuiKit.textFitFont(vg, crash, rx + 16f, sy, gg.llwvm.core.CrashGuard.recovered() ? DANGER : MUTED, 200, NVGFonts.INTER.getIdentifier(), 9.2f, Alignment.LEFT_MIDDLE, colW - 32f);
         pillAction(vg, rx + 16f, y + h - 42f, colW - 32f, 30f, "Notification history",
                 false, "OPEN_HISTORY", toolHits);
     }
@@ -3018,10 +2965,7 @@ public final class ClickGui extends Screen {
                 Color swatch = new Color(preset.rgb());
                 vg.circle(px + 14f, py + 17f, 5.2f, swatch);
                 Color presetFg = Theme.mix(Theme.mix(MUTED, TEXT, hovT), Theme.onSecondaryContainer(), selT);
-                WsaTheme.text(vg, GuiKit.fit(vg, preset.name(), NVGFonts.INTER_MEDIUM.getIdentifier(), 9.4f,
-                                pw - 42f),
-                        px + 24f, py + 17f, presetFg, Math.round(225 + 30 * selT), 9.4f, selT > 0.5f,
-                        Alignment.LEFT_MIDDLE);
+                GuiKit.textFitFont(vg, preset.name(), px + 24f, py + 17f, presetFg, Math.round(225 + 30 * selT), NVGFonts.INTER_MEDIUM.getIdentifier(), 9.4f, Alignment.LEFT_MIDDLE, pw - 42f);
                 if (selT > 0.01f) {
                     GuiKit.icon(vg, MaterialIcon.CHECK, px + pw - 13f, py + 17f, 11f,
                             Theme.onSecondaryContainer(), Math.round(240 * selT), Alignment.CENTER_MIDDLE);
@@ -3045,8 +2989,7 @@ public final class ClickGui extends Screen {
             pillAction(vg, x + 22f + half, cy, half, 30f, "Copy JSON", false, "COPY", rawThemeHits);
             cy += 38f;
             if (!themeFeedback.isEmpty()) {
-                WsaTheme.text(vg, GuiKit.fit(vg, themeFeedback, NVGFonts.INTER.getIdentifier(), 9.3f, leftW - 32f),
-                        x + 16f, cy, MUTED, 215, 9.3f, false, Alignment.LEFT_MIDDLE);
+                GuiKit.textFitFont(vg, themeFeedback, x + 16f, cy, MUTED, 215, NVGFonts.INTER.getIdentifier(), 9.3f, Alignment.LEFT_MIDDLE, leftW - 32f);
             }
             cy += 16f;
             pillAction(vg, x + 16f, cy, leftW - 32f, 30f, "Reset to Pixel Blue", false, "RESET", rawThemeHits);
@@ -3360,7 +3303,7 @@ public final class ClickGui extends Screen {
                 } else if (r.id().equals("REFRESH_ONLINE")) {
                     onlineModuleCache.clear();
                     wsa.llwvm.utils.network.FileUtil.INSTANCE.doCfgNetLoaderAsync();
-                    configFeedback = "Refreshing online list...";
+                    configFeedback = "Refreshing online list";
                 } else if (r.id().equals("EDIT_NAME")) {
                     editingConfigName = true;
                     if (minecraft != null) minecraft.onTextInputFocusChange(this, true);
