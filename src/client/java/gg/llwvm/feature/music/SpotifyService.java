@@ -16,6 +16,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,9 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -163,6 +167,7 @@ public final class SpotifyService {
     private static volatile boolean pollQueued;
     private static long authGeneration;
     private static volatile long rateLimitedUntilMs;
+    private static volatile long rateLimitBackoffSeconds;
     private static volatile int lastRefreshStatus;
     private static volatile String failedArtworkUrl = "";
 
@@ -284,6 +289,7 @@ public final class SpotifyService {
             errorMessage = "";
             pendingState = "";
             rateLimitedUntilMs = 0L;
+            rateLimitBackoffSeconds = 0L;
             cancelPollLocked();
             persistLocked();
             clearLibraryLocked();
@@ -315,7 +321,7 @@ public final class SpotifyService {
             if (code == 204 || code == 200) {
                 queuePoll(450L);
             } else {
-                setError("Spotify playback control failed (" + code + ")");
+                setError(apiFailure("Spotify playback control failed", code));
                 queuePoll(1500L);
             }
         });
@@ -329,7 +335,7 @@ public final class SpotifyService {
             if (code == 204 || code == 200) {
                 queuePoll(700L);
             } else {
-                setError("Spotify skip failed (" + code + ")");
+                setError(apiFailure("Spotify skip failed", code));
             }
         });
     }
@@ -342,7 +348,7 @@ public final class SpotifyService {
             if (code == 204 || code == 200) {
                 queuePoll(700L);
             } else {
-                setError("Spotify previous failed (" + code + ")");
+                setError(apiFailure("Spotify previous failed", code));
             }
         });
     }
@@ -366,7 +372,7 @@ public final class SpotifyService {
             if (code == 204 || code == 200) {
                 queuePoll(900L);
             } else {
-                setError("Spotify seek failed (" + code + ")");
+                setError(apiFailure("Spotify seek failed", code));
                 queuePoll(1500L);
             }
         });
@@ -1234,7 +1240,6 @@ public final class SpotifyService {
                             errorMessage = "";
                         }
                         startPolling();
-                        pollNow();
                         loadLibrary();
                     } else {
                         synchronized (LOCK) {
@@ -1399,11 +1404,11 @@ public final class SpotifyService {
                 status = Status.CONNECTED;
                 errorMessage = "";
                 rateLimitedUntilMs = 0L;
+                rateLimitBackoffSeconds = 0L;
                 persistLocked();
             }
             MusicPlayer.useSpotifySource();
             startPolling();
-            pollNow();
             loadLibrary();
         } catch (Exception error) {
             setAuthError(generation, "Spotify token exchange failed: " + message(error));
@@ -1464,7 +1469,7 @@ public final class SpotifyService {
         synchronized (LOCK) {
             if (pollFuture != null && !pollFuture.isDone())
                 return;
-            pollFuture = SCHEDULER.scheduleWithFixedDelay(SpotifyService::pollOnce, 0L, 3L, TimeUnit.SECONDS);
+            pollFuture = SCHEDULER.scheduleWithFixedDelay(SpotifyService::pollOnce, 0L, 5L, TimeUnit.SECONDS);
         }
     }
 
@@ -1537,6 +1542,8 @@ public final class SpotifyService {
                 return;
             }
             if (code == 204 || code == 202) {
+                rateLimitBackoffSeconds = 0L;
+                rateLimitedUntilMs = 0L;
                 setNowPlaying(null);
                 synchronized (LOCK) {
                     errorMessage = "";
@@ -1544,16 +1551,15 @@ public final class SpotifyService {
                 return;
             }
             if (code == 429) {
-                long retryAfter = response.headers().firstValueAsLong("Retry-After").orElse(8L);
-                long delayMs = Math.clamp(retryAfter, 3L, 30L) * 1000L;
-                rateLimitedUntilMs = System.currentTimeMillis() + delayMs;
-                setError("Spotify rate limited, retrying");
+                noteRateLimit(retryAfterSeconds(response.headers(), 8L));
                 return;
             }
             if (code < 200 || code >= 300) {
-                setError("Spotify request failed (" + code + ")");
+                setError(apiFailure("Spotify request failed", code));
                 return;
             }
+            rateLimitBackoffSeconds = 0L;
+            rateLimitedUntilMs = 0L;
             String body = response.body();
             if (body == null || body.isBlank()) {
                 setNowPlaying(null);
@@ -1705,6 +1711,9 @@ public final class SpotifyService {
 
     private static ApiResponse apiRequest(String method, String url, String body,
                                           String contentType, int attempt) {
+        long cooldown = rateLimitedUntilMs - System.currentTimeMillis();
+        if (cooldown > 0L)
+            return new ApiResponse(429, "", Math.max(1L, (cooldown + 999L) / 1000L));
         if (needsRefresh()) {
             if (!refreshAccessToken()) {
                 if (sessionRejected())
@@ -1748,9 +1757,8 @@ public final class SpotifyService {
             }
             long retryAfter = 0L;
             if (code == 429) {
-                retryAfter = response.headers().firstValueAsLong("Retry-After").orElse(3L);
-                long delayMs = Math.clamp(retryAfter, 1L, 30L) * 1000L;
-                rateLimitedUntilMs = Math.max(rateLimitedUntilMs, System.currentTimeMillis() + delayMs);
+                retryAfter = retryAfterSeconds(response.headers(), 5L);
+                noteRateLimit(retryAfter);
             }
             return new ApiResponse(code, response.body() == null ? "" : response.body(), retryAfter);
         } catch (Exception error) {
@@ -1759,6 +1767,36 @@ public final class SpotifyService {
         }
     }
 
+    private static long retryAfterSeconds(HttpHeaders headers, long fallback) {
+        long seconds = headers.firstValueAsLong("Retry-After").orElse(-1L);
+        if (seconds >= 0L)
+            return seconds;
+        String raw = headers.firstValue("Retry-After").orElse("");
+        if (!raw.isBlank()) {
+            try {
+                Instant when = ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                return Math.max(0L, Duration.between(Instant.now(), when).getSeconds());
+            } catch (Exception ignored) {
+            }
+        }
+        return fallback;
+    }
+    /** Honors Spotify's Retry-After and backs off further if 429 repeats. */
+    private static synchronized void noteRateLimit(long retryAfter) {
+        long wait = retryAfter > 0L ? retryAfter : 5L;
+        long previous = rateLimitBackoffSeconds;
+        if (previous > 0L && wait < previous * 2L)
+            wait = Math.min(previous * 2L, 15L * 60L);
+        wait = Math.clamp(wait, 1L, 6L * 60L * 60L);
+        rateLimitBackoffSeconds = wait;
+        rateLimitedUntilMs = Math.max(rateLimitedUntilMs,
+                System.currentTimeMillis() + wait * 1000L);
+    }
+    private static String apiFailure(String prefix, int code) {
+        if (code == 429)
+            return "Spotify rate limited, wait a moment";
+        return prefix + " (" + code + ")";
+    }
     private static void setError(String message) {
         synchronized (LOCK) {
             // Connected sessions keep polling through transient network errors;
