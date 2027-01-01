@@ -5,8 +5,6 @@ import wsa.llwvm.events.features.Render3DEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
-import wsa.llwvm.hacks.ModuleManager;
-import wsa.llwvm.hacks.features.combat.Backtrack;
 import wsa.llwvm.hacks.features.combat.KillAura;
 import wsa.llwvm.utils.input.Keys;
 import wsa.llwvm.utils.render.RenderColors;
@@ -148,12 +146,6 @@ public class TargetEsp extends Module {
         double time = seconds * speed.get();
         double scale = size.get();
         Vec3 base = RenderUtil.INSTANCE.getLerpedPos(target, event.partialTicks);
-        Backtrack backtrack = ModuleManager.getModule(Backtrack.class);
-        if (backtrack != null && backtrack.isTracking(target)) {
-            Vec3 tracked = backtrack.getTrackedPosition(target);
-            if (tracked != null)
-                base = tracked;
-        }
         double height = Math.max(0.6D, target.getBbHeight());
         Color color = targetColor(target, seconds);
         int rgb = color.getRGB() & 0xFFFFFF;

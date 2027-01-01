@@ -451,20 +451,14 @@ public class RotationManager {
     }
 
     public boolean canHitEntityAtRotation(Entity target, float yaw, float pitch, double maxRange, boolean ignoreBlocks) {
-        if (target == null || !target.isPickable())
-            return false;
-        AABB box = target.getBoundingBox().inflate(Math.max(0.0D, target.getPickRadius()));
-        return canHitBoxAtRotation(box, yaw, pitch, maxRange, ignoreBlocks);
-    }
-
-    public boolean canHitBoxAtRotation(AABB box, float yaw, float pitch, double maxRange, boolean ignoreBlocks) {
-        if (mc.player == null || mc.level == null || box == null || maxRange <= 0.0D || !Double.isFinite(maxRange)) {
+        if (mc.player == null || mc.level == null || target == null || !target.isPickable() || maxRange <= 0.0D || !Double.isFinite(maxRange)) {
             return false;
         }
 
         Vec3 eyePos = mc.player.getEyePosition();
         Vec3 lookVec = getLookVecFromRotations(yaw, pitch);
         Vec3 reachVec = eyePos.add(lookVec.scale(maxRange));
+        AABB box = target.getBoundingBox().inflate(Math.max(0.0D, target.getPickRadius()));
         if (box.contains(eyePos)) {
             return true;
         }
