@@ -61,6 +61,8 @@ public class TargetEsp extends Module {
     private static final Identifier CIRCLE = WorldNanoRenderer.texture("particles/circle.png");
     private static final Identifier SPARKLE = WorldNanoRenderer.texture("particles/sparkle.png");
 
+    private final double[] cubeCorners = new double[24];
+
     private Entity attackedTarget;
     private long attackedAtNanos;
 
@@ -70,7 +72,7 @@ public class TargetEsp extends Module {
 
     @Override
     public String description() {
-        return "Clean target markers anchored to your combat target";
+        return "Animated target markers anchored to your combat target";
     }
 
     @Override
@@ -165,177 +167,294 @@ public class TargetEsp extends Module {
         return min + (max - min) * wave;
     }
 
-    /** Fixed ghost markers arranged around the target; only a soft alpha pulse animates. */
+    /** Orbiting ghost trails around a ring that bobs from feet to head. */
     private void renderGhosts(Vec3 base, double height, double scale, double time, int rgb) {
         int count = ghostCount.get();
         double radius = 0.78D * scale;
         double mid = base.y + height * 0.56D;
+        double ringY = base.y + height * (0.5D - 0.42D * Math.cos(time * 1.9D));
+        float ringSize = (float) (radius * 2.5D);
+        float ringPulse = pulse(time, 0.0D, 0.6f, 0.9f);
+        WorldNanoRenderer.billboard(TARGET_GLOW, base.x, ringY, base.z,
+                ringSize * 1.2f, ringSize * 0.75f, 0f,
+                argb(rgb, 0.26f * ringPulse), Blend.ADDITIVE);
+        WorldNanoRenderer.ground(CIRCLE_BOLD, base.x, ringY, base.z,
+                ringSize, ringSize, 0f, argb(rgb, 0.62f * ringPulse), Blend.ADDITIVE, true);
+        double spin = time * 1.85D;
         for (int i = 0; i < count; i++) {
-            double angle = i * Math.PI * 2.0D / count + Math.PI * 0.25D;
-            double px = base.x + Math.cos(angle) * radius;
-            double pz = base.z + Math.sin(angle) * radius;
-            double py = mid + (i % 2 == 0 ? 0.12D : -0.14D) * scale;
-            float glowPulse = pulse(time, i * 1.3D, 0.72f, 0.94f);
-            float dotSize = (float) (0.56D * scale);
-            WorldNanoRenderer.billboard(TARGET_GLOW, px, py, pz, dotSize, dotSize, 0f,
-                    argb(rgb, 0.78f * glowPulse), Blend.ADDITIVE);
-            WorldNanoRenderer.billboard(CIRCLE, px, py, pz, dotSize * 0.52f, dotSize * 0.52f, 0f,
-                    argb(0xFFFFFF, 0.68f * glowPulse), Blend.ADDITIVE);
-            WorldNanoRenderer.billboard(GLOW, px, py, pz, dotSize * 1.45f, dotSize * 1.45f, 0f,
-                    argb(rgb, 0.22f * glowPulse), Blend.ADDITIVE);
+            double phase = i * Math.PI * 2.0D / count + Math.PI * 0.25D;
+            for (int trail = 4; trail >= 0; trail--) {
+                double angle = spin + phase - trail * 0.24D;
+                double px = base.x + Math.cos(angle) * radius;
+                double pz = base.z + Math.sin(angle) * radius;
+                double py = mid + Math.sin(angle * 2.0D + i * 0.7D) * 0.16D * scale;
+                if (trail == 0) {
+                    float glowPulse = pulse(time, i * 1.3D, 0.78f, 0.96f);
+                    float dotSize = (float) (0.54D * scale);
+                    WorldNanoRenderer.billboard(TARGET_GLOW, px, py, pz, dotSize, dotSize, 0f,
+                            argb(rgb, 0.82f * glowPulse), Blend.ADDITIVE);
+                    WorldNanoRenderer.billboard(CIRCLE, px, py, pz, dotSize * 0.52f, dotSize * 0.52f, 0f,
+                            argb(0xFFFFFF, 0.72f * glowPulse), Blend.ADDITIVE);
+                    WorldNanoRenderer.billboard(GLOW, px, py, pz, dotSize * 1.45f, dotSize * 1.45f, 0f,
+                            argb(rgb, 0.22f * glowPulse), Blend.ADDITIVE);
+                } else {
+                    float fade = 1.0f - trail / 5.0f;
+                    float trailSize = (float) (0.3D * fade * scale);
+                    int trailColor = mixRgb(rgb, fade > 0.5f ? 0.45f : 0.15f);
+                    WorldNanoRenderer.billboard(GLOW, px, py, pz,
+                            trailSize * 1.2f, trailSize * 1.2f, 0f,
+                            argb(trailColor, 0.48f * fade), Blend.ADDITIVE);
+                    WorldNanoRenderer.billboard(CIRCLE, px, py, pz,
+                            trailSize * 0.55f, trailSize * 0.55f, 0f,
+                            argb(0xFFFFFF, 0.3f * fade), Blend.ADDITIVE);
+                }
+            }
         }
     }
 
-    /** Static bold ring with fixed satellite markers. */
+    /** Rotating ghost ring with orbiting trails and a vertical bob. */
     private void renderGhostRing(Vec3 base, double height, double scale, double time, int rgb) {
         double radius = 0.82D * scale;
-        double mid = base.y + height * 0.58D;
-        float ringSize = (float) (radius * 2.4D);
-        float ringPulse = pulse(time, 0.0D, 0.78f, 0.95f);
-        WorldNanoRenderer.billboard(TARGET_GLOW, base.x, mid, base.z, ringSize * 1.25f, ringSize * 1.25f,
-                0f, argb(rgb, 0.32f * ringPulse), Blend.ADDITIVE);
-        WorldNanoRenderer.billboard(CIRCLE_BOLD, base.x, mid, base.z, ringSize, ringSize,
-                0f, argb(rgb, 0.82f * ringPulse), Blend.ADDITIVE);
+        double ringPhase = time * 2.1D;
+        double lift = 0.5D - 0.5D * Math.cos(ringPhase);
+        double ringY = base.y + height * (0.08D + 0.88D * lift);
+        float ringSize = (float) (radius * 2.45D);
+        float ringPulse = pulse(time, 0.0D, 0.72f, 0.95f);
+        WorldNanoRenderer.billboard(TARGET_GLOW, base.x, ringY, base.z,
+                ringSize * 1.18f, ringSize * 0.8f, 0f,
+                argb(rgb, 0.28f * ringPulse), Blend.ADDITIVE);
+        WorldNanoRenderer.ground(CIRCLE_BOLD, base.x, ringY, base.z,
+                ringSize, ringSize, 0f, argb(rgb, 0.78f * ringPulse), Blend.ADDITIVE, true);
+        WorldNanoRenderer.ground(TARGET3, base.x, ringY + 0.005D, base.z,
+                ringSize * 0.72f, ringSize * 0.72f, (float) time, argb(rgb, 0.36f * ringPulse),
+                Blend.ADDITIVE, true);
         int count = ghostCount.get();
+        double spin = -time * 2.35D;
         for (int i = 0; i < count; i++) {
-            double angle = i * Math.PI * 2.0D / count - Math.PI * 0.5D;
-            double px = base.x + Math.cos(angle) * radius;
-            double pz = base.z + Math.sin(angle) * radius;
-            double py = mid + (i % 2 == 0 ? 0.1D : -0.1D) * scale;
-            float dotPulse = pulse(time, i * 0.9D, 0.72f, 0.96f);
-            float dotSize = (float) (0.38D * scale);
-            WorldNanoRenderer.billboard(TARGET_GLOW, px, py, pz, dotSize, dotSize, 0f,
-                    argb(rgb, 0.9f * dotPulse), Blend.ADDITIVE);
-            WorldNanoRenderer.billboard(CIRCLE, px, py, pz, dotSize * 0.5f, dotSize * 0.5f, 0f,
-                    argb(0xFFFFFF, 0.78f * dotPulse), Blend.ADDITIVE);
+            double phase = i * Math.PI * 2.0D / count - Math.PI * 0.5D;
+            for (int trail = 5; trail >= 0; trail--) {
+                double angle = spin + phase - trail * 0.18D;
+                double px = base.x + Math.cos(angle) * radius;
+                double pz = base.z + Math.sin(angle) * radius;
+                double py = ringY + Math.sin(angle * 2.0D + time * 1.4D) * 0.06D * scale + 0.06D * scale;
+                float fade = 1.0f - trail / 6.0f;
+                if (trail == 0) {
+                    float dotPulse = pulse(time, i * 0.9D, 0.78f, 0.98f);
+                    float dotSize = (float) (0.4D * scale);
+                    WorldNanoRenderer.billboard(TARGET_GLOW, px, py, pz, dotSize, dotSize, 0f,
+                            argb(rgb, 0.92f * dotPulse), Blend.ADDITIVE);
+                    WorldNanoRenderer.billboard(SPARKLE, px, py, pz, dotSize * 0.66f, dotSize * 0.66f,
+                            (float) Math.toDegrees(-time * 1.4D), argb(0xFFFFFF, 0.84f * dotPulse), Blend.ADDITIVE);
+                } else {
+                    float size = (float) (0.24D * fade * scale);
+                    int trailColor = mixRgb(rgb, 0.35f * fade);
+                    WorldNanoRenderer.billboard(GLOW, px, py, pz, size * 1.3f, size * 1.3f, 0f,
+                            argb(trailColor, 0.55f * fade), Blend.ADDITIVE);
+                    WorldNanoRenderer.billboard(CIRCLE, px, py, pz, size * 0.55f, size * 0.55f, 0f,
+                            argb(0xFFFFFF, 0.32f * fade), Blend.ADDITIVE);
+                }
+            }
         }
     }
 
-    /** Bracketed emblem with no rotation or wobble. */
+    /** Spinning emblem with a breathing scale and gentle hover. */
     private void renderEmblem(Vec3 base, double height, double scale, double time, int rgb) {
-        double py = base.y + height * 0.55D;
+        double bob = Math.sin(time * 1.8D) * 0.045D * scale;
+        double py = base.y + height * 0.55D + bob;
+        float breath = 1.0f + 0.05f * (float) Math.sin(time * 2.6D);
         float emblemPulse = pulse(time, 0.0D, 0.82f, 0.98f);
-        float emblemSize = (float) (0.95D * scale);
+        float emblemSize = (float) (0.95D * scale) * breath;
+        float spin = (float) Math.toDegrees(time * 1.15D);
         WorldNanoRenderer.billboard(TARGET_GLOW, base.x, py, base.z, emblemSize * 1.5f, emblemSize * 1.5f,
-                0f, argb(rgb, 0.24f * emblemPulse), Blend.ADDITIVE);
+                spin * 0.35f, argb(rgb, 0.26f * emblemPulse), Blend.ADDITIVE);
         WorldNanoRenderer.billboard(BRACKETS, base.x, py, base.z, emblemSize, emblemSize,
-                0f, argb(rgb, 0.94f * emblemPulse), Blend.ADDITIVE);
+                spin, argb(rgb, 0.94f * emblemPulse), Blend.ADDITIVE);
+        WorldNanoRenderer.billboard(RHOMB, base.x, py, base.z, emblemSize * 0.62f, emblemSize * 0.62f,
+                -spin * 1.4f, argb(rgb, 0.32f * emblemPulse), Blend.ADDITIVE);
         WorldNanoRenderer.billboard(MARKER, base.x, py, base.z, emblemSize * 0.34f, emblemSize * 0.34f,
-                0f, argb(0xFFFFFF, 0.8f * emblemPulse), Blend.ADDITIVE);
+                -spin, argb(0xFFFFFF, 0.82f * emblemPulse), Blend.ADDITIVE);
     }
 
-    /** Static halo above the head with fixed sparkle accents. */
+    /** Halo ring that smoothly rises and falls along the target with orbiting sparkles. */
     private void renderHalo(Vec3 base, double height, double scale, double time, int rgb) {
         double radius = 0.72D * scale;
-        double baseY = base.y + height + 0.36D * scale;
+        double cycle = 0.5D - 0.5D * Math.cos(time * 1.9D);
+        double ringY = base.y + 0.08D * scale + (height + 0.2D * scale) * cycle;
+        float breath = 1.0f + 0.04f * (float) Math.sin(time * 3.0D);
+        float ringSize = (float) (radius * 2.6D * breath);
         float haloPulse = pulse(time, 0.4D, 0.78f, 0.96f);
-        float haloSize = (float) (radius * 2.6D);
-        WorldNanoRenderer.billboard(TARGET_GLOW, base.x, baseY, base.z, haloSize, haloSize * 0.55f,
-                0f, argb(rgb, 0.38f * haloPulse), Blend.ADDITIVE);
-        WorldNanoRenderer.billboard(RHOMB, base.x, baseY, base.z, haloSize * 0.85f, haloSize * 0.42f,
-                0f, argb(rgb, 0.88f * haloPulse), Blend.ADDITIVE);
-        double[] angles = {-1.15D, 0.0D, 1.15D};
-        for (int i = 0; i < angles.length; i++) {
-            double angle = angles[i];
-            double px = base.x + Math.sin(angle) * radius;
-            double pz = base.z + Math.cos(angle) * radius * 0.32D;
-            double py = baseY + 0.12D * scale + Math.cos(angle) * 0.08D * scale;
+        WorldNanoRenderer.billboard(TARGET_GLOW, base.x, ringY, base.z, ringSize, ringSize * 0.55f,
+                0f, argb(rgb, 0.36f * haloPulse), Blend.ADDITIVE);
+        WorldNanoRenderer.ground(RHOMB, base.x, ringY, base.z, ringSize * 0.88f, ringSize * 0.88f,
+                (float) time * 1.3f, argb(rgb, 0.9f * haloPulse), Blend.ADDITIVE, true);
+        WorldNanoRenderer.ground(CIRCLE_BOLD, base.x, ringY + 0.004D, base.z, ringSize * 0.74f, ringSize * 0.74f,
+                0f, argb(0xFFFFFF, 0.34f * haloPulse), Blend.ADDITIVE, true);
+        for (int i = 0; i < 5; i++) {
+            double angle = i * Math.PI * 2.0D / 5.0D + time * 1.8D;
+            double px = base.x + Math.cos(angle) * radius;
+            double pz = base.z + Math.sin(angle) * radius;
             float dotPulse = pulse(time, i * 1.1D, 0.72f, 0.96f);
             float dotSize = (float) (0.28D * scale);
-            WorldNanoRenderer.billboard(SPARKLE, px, py, pz, dotSize, dotSize,
-                    0f, argb(rgb, 0.92f * dotPulse), Blend.ADDITIVE);
+            WorldNanoRenderer.billboard(SPARKLE, px, ringY + 0.06D * scale, pz,
+                    dotSize, dotSize, (float) Math.toDegrees(time * 1.1D),
+                    argb(rgb, 0.94f * dotPulse), Blend.ADDITIVE);
+            WorldNanoRenderer.billboard(GLOW, px, ringY + 0.06D * scale, pz,
+                    dotSize * 1.4f, dotSize * 1.4f, 0f,
+                    argb(rgb, 0.24f * dotPulse), Blend.ADDITIVE);
         }
     }
 
-    /** Three fixed wire cubes around the target. */
+    /** Ring of tumbling wire cubes orbiting the target at staggered heights. */
     private void renderCubes(Vec3 base, double height, double scale, double time, int rgb) {
-        double orbitRadius = 0.95D * scale;
-        double cubeSize = 0.14D * scale;
-        double mid = base.y + height * 0.58D;
-        double[] vertical = {0.28D, -0.02D, -0.3D};
-        for (int i = 0; i < 3; i++) {
-            double angle = i * Math.PI * 2.0D / 3.0D + Math.PI * 0.16D;
+        int count = 10;
+        double orbitRadius = 0.96D * scale;
+        double cubeSize = 0.095D * scale;
+        double spin = time * 1.15D;
+        for (int i = 0; i < count; i++) {
+            double phase = i * Math.PI * 2.0D / count;
+            double angle = spin + phase;
             double px = base.x + Math.cos(angle) * orbitRadius;
             double pz = base.z + Math.sin(angle) * orbitRadius;
-            double py = mid + vertical[i] * height;
+            double lift = Math.abs(Math.sin(phase));
+            double py = base.y + height * (0.12D + 0.74D * lift)
+                    + Math.sin(time * 1.6D + i * 0.9D) * 0.03D * scale;
             float cubePulse = pulse(time, i * 1.2D, 0.75f, 0.96f);
-            drawCube(px, py, pz, cubeSize, i * 0.55D + 0.35D, rgb, cubePulse);
-            WorldNanoRenderer.billboard(GLOW, px, py, pz,
-                    (float) (0.32D * scale), (float) (0.32D * scale), 0f,
-                    argb(0xFFFFFF, 0.62f * cubePulse), Blend.ADDITIVE);
+            drawCube(px, py, pz, cubeSize, time * 1.5D + i * 0.55D, rgb, cubePulse);
+            float glowSize = (float) (0.3D * scale);
+            WorldNanoRenderer.billboard(GLOW, px, py, pz, glowSize, glowSize, 0f,
+                    argb(mixRgb(rgb, 0.35f), 0.6f * cubePulse), Blend.ADDITIVE);
+            WorldNanoRenderer.billboard(SPARKLE, px, py, pz, glowSize * 0.5f, glowSize * 0.5f,
+                    (float) Math.toDegrees(-time * 1.2D), argb(0xFFFFFF, 0.5f * cubePulse), Blend.ADDITIVE);
         }
     }
 
     private void drawCube(double cx, double cy, double cz, double half, double angle, int rgb, float opacity) {
-        double cos = Math.cos(angle), sin = Math.sin(angle);
-        double[][] corners = new double[8][3];
+        double yawCos = Math.cos(angle), yawSin = Math.sin(angle);
+        double pitchCos = Math.cos(angle * 0.7D), pitchSin = Math.sin(angle * 0.7D);
         for (int c = 0; c < 8; c++) {
             double lx = ((c & 1) != 0 ? half : -half);
             double ly = ((c & 2) != 0 ? half : -half);
             double lz = ((c & 4) != 0 ? half : -half);
-            double rx = lx * cos - lz * sin;
-            double rz = lx * sin + lz * cos;
-            corners[c][0] = cx + rx;
-            corners[c][1] = cy + ly;
-            corners[c][2] = cz + rz;
+            double rx = lx * yawCos - lz * yawSin;
+            double rz = lx * yawSin + lz * yawCos;
+            double ry = ly * pitchCos - rz * pitchSin;
+            double rz2 = ly * pitchSin + rz * pitchCos;
+            cubeCorners[c * 3] = cx + rx;
+            cubeCorners[c * 3 + 1] = cy + ry;
+            cubeCorners[c * 3 + 2] = cz + rz2;
         }
         int lineColor = argb(rgb, 0.88f * opacity);
+        int glowColor = argb(mixRgb(rgb, 0.55f), 0.38f * opacity);
+        float edge = (float) (half * 0.42D);
         for (int c = 0; c < 8; c++) {
             for (int axis = 0; axis < 3; axis++) {
                 if ((c >> axis & 1) != 0)
                     continue;
                 int other = c | (1 << axis);
-                WorldNanoRenderer.beam(GLOW, corners[c][0], corners[c][1], corners[c][2],
-                        corners[other][0], corners[other][1], corners[other][2],
-                        0.04f, lineColor, Blend.ADDITIVE, false);
+                int a = c * 3, b = other * 3;
+                WorldNanoRenderer.beam(GLOW, cubeCorners[a], cubeCorners[a + 1], cubeCorners[a + 2],
+                        cubeCorners[b], cubeCorners[b + 1], cubeCorners[b + 2],
+                        edge * 2.2f, glowColor, Blend.ADDITIVE, false);
+                WorldNanoRenderer.beam(GLOW, cubeCorners[a], cubeCorners[a + 1], cubeCorners[a + 2],
+                        cubeCorners[b], cubeCorners[b + 1], cubeCorners[b + 2],
+                        edge, lineColor, Blend.ADDITIVE, false);
             }
         }
     }
 
-    /** Static pentagram on the ground with fixed vertex sparkles. */
+    /** Counter-rotating pentagram circles with a soft breathing scale. */
     private void renderPentagram(Vec3 base, double scale, double time, int rgb) {
         double radius = 1.05D * scale;
         double y = base.y + 0.065D;
-        float pentagramPulse = pulse(time, 0.0D, 0.76f, 0.95f);
-        float diameter = (float) (radius * 2.5D);
-        WorldNanoRenderer.ground(PENTAGRAM1, base.x, y, base.z, diameter, diameter,
-                0f, argb(rgb, 0.82f * pentagramPulse), Blend.ADDITIVE, true);
-        WorldNanoRenderer.ground(PENTAGRAM2, base.x, y + 0.004D, base.z, diameter * 1.08f, diameter * 1.08f,
-                0f, argb(rgb, 0.5f * pentagramPulse), Blend.ADDITIVE, true);
+        float breath = 1.0f + 0.05f * (float) Math.sin(time * 2.1D);
+        double diameter = radius * 2.5D * breath;
+        float rotation = (float) time * 1.15f;
+        float pentagramPulse = pulse(time, 0.0D, 0.78f, 0.96f);
+        float d = (float) diameter;
+        WorldNanoRenderer.ground(PENTAGRAM1, base.x, y - 0.002D, base.z, d * 1.16f, d * 1.16f,
+                rotation, argb(rgb, 0.24f * pentagramPulse), Blend.ADDITIVE, true);
+        WorldNanoRenderer.ground(PENTAGRAM1, base.x, y, base.z, d, d,
+                rotation, argb(rgb, 0.86f * pentagramPulse), Blend.ADDITIVE, true);
+        WorldNanoRenderer.ground(PENTAGRAM2, base.x, y + 0.004D, base.z, d * 1.08f, d * 1.08f,
+                -rotation, argb(rgb, 0.58f * pentagramPulse), Blend.ADDITIVE, true);
+        double sparkleRadius = radius * breath;
         for (int i = 0; i < 5; i++) {
-            double angle = i * Math.PI * 2.0D / 5.0D - Math.PI * 0.5D;
-            double px = base.x + Math.cos(angle) * radius;
-            double pz = base.z + Math.sin(angle) * radius;
+            double angle = i * Math.PI * 2.0D / 5.0D - Math.PI * 0.5D + rotation;
+            double px = base.x + Math.cos(angle) * sparkleRadius;
+            double pz = base.z + Math.sin(angle) * sparkleRadius;
             float dotPulse = pulse(time, i * 0.8D, 0.72f, 0.95f);
-            float dotSize = (float) (0.26D * scale);
+            float dotSize = (float) (0.28D * scale);
             WorldNanoRenderer.billboard(SPARKLE, px, y + 0.06D, pz, dotSize, dotSize,
-                    0f, argb(rgb, 0.88f * dotPulse), Blend.ADDITIVE, true);
+                    (float) Math.toDegrees(rotation * 1.6D), argb(rgb, 0.9f * dotPulse), Blend.ADDITIVE, true);
+            WorldNanoRenderer.billboard(GLOW, px, y + 0.06D, pz, dotSize * 1.3f, dotSize * 1.3f, 0f,
+                    argb(rgb, 0.22f * dotPulse), Blend.ADDITIVE, true);
         }
     }
 
-    /** Static concentric rings with fixed sparkles. */
+    /** Tilted glowing orbit ring that bobs over the target with a travelling highlight and embers. */
     private void renderOrbitRing(Vec3 base, double height, double scale, double time, int rgb) {
-        double radius = 0.92D * scale;
-        double mid = base.y + height * 0.55D;
-        float ringPulse = pulse(time, 0.0D, 0.76f, 0.95f);
-        float ringSize = (float) (radius * 2.4D);
-        WorldNanoRenderer.billboard(TARGET_GLOW, base.x, mid, base.z, ringSize * 1.3f, ringSize * 1.3f,
-                0f, argb(rgb, 0.2f * ringPulse), Blend.ADDITIVE);
-        WorldNanoRenderer.billboard(CIRCLE_BOLD, base.x, mid, base.z, ringSize, ringSize,
-                0f, argb(rgb, 0.72f * ringPulse), Blend.ADDITIVE);
-        WorldNanoRenderer.billboard(TARGET3, base.x, mid, base.z, ringSize * 0.9f, ringSize * 0.9f,
-                0f, argb(rgb, 0.32f * ringPulse), Blend.ADDITIVE);
-        double[] angles = {0.0D, Math.PI * 0.5D, Math.PI, Math.PI * 1.5D};
-        for (int i = 0; i < angles.length; i++) {
-            double angle = angles[i];
-            double px = base.x + Math.cos(angle) * radius;
-            double pz = base.z + Math.sin(angle) * radius;
-            double py = mid + (i % 2 == 0 ? 0.18D : -0.18D) * scale;
-            float dotPulse = pulse(time, i * 0.9D, 0.72f, 0.95f);
-            float dotSize = (float) (0.3D * scale);
-            WorldNanoRenderer.billboard(SPARKLE, px, py, pz, dotSize, dotSize,
-                    0f, argb(rgb, 0.9f * dotPulse), Blend.ADDITIVE);
+        double radius = 0.85D * scale;
+        double ringPhase = time * 1.8D;
+        double ringY = base.y + height * (0.52D - 0.46D * Math.cos(ringPhase));
+        double tilt = 0.26D * scale;
+        double wavePhase = time * 1.35D;
+        double highlightPhase = time * 2.6D;
+        WorldNanoRenderer.billboard(TARGET_GLOW, base.x, ringY, base.z,
+                (float) (radius * 3.1D), (float) (radius * 1.7D), 0f,
+                argb(rgb, 0.18f), Blend.ADDITIVE);
+        int segments = 36;
+        for (int i = 0; i < segments; i++) {
+            double a0 = i * Math.PI * 2.0D / segments;
+            double a1 = (i + 1) * Math.PI * 2.0D / segments;
+            double x0 = base.x + Math.cos(a0) * radius;
+            double z0 = base.z + Math.sin(a0) * radius;
+            double x1 = base.x + Math.cos(a1) * radius;
+            double z1 = base.z + Math.sin(a1) * radius;
+            double y0 = ringY + tilt * Math.sin(a0 + wavePhase);
+            double y1 = ringY + tilt * Math.sin(a1 + wavePhase);
+            double mid = (a0 + a1) * 0.5D;
+            float highlight = (float) (0.5D + 0.5D * Math.cos(mid - highlightPhase));
+            float alpha = 0.34f + 0.56f * highlight * highlight;
+            int segmentColor = mixRgb(rgb, highlight * 0.65f);
+            WorldNanoRenderer.beam(GLOW, x0, y0, z0, x1, y1, z1,
+                    (float) (0.16D * scale * (0.6D + 0.5D * highlight)),
+                    argb(segmentColor, 0.18f * alpha), Blend.ADDITIVE, false);
+            WorldNanoRenderer.beam(GLOW, x0, y0, z0, x1, y1, z1,
+                    (float) (0.07D * scale * (0.7D + 0.5D * highlight)),
+                    argb(segmentColor, alpha), Blend.ADDITIVE, false);
         }
+        double hx = base.x + Math.cos(highlightPhase) * radius;
+        double hz = base.z + Math.sin(highlightPhase) * radius;
+        double hy = ringY + tilt * Math.sin(highlightPhase + wavePhase);
+        float hSize = (float) (0.42D * scale);
+        WorldNanoRenderer.billboard(TARGET_GLOW, hx, hy, hz, hSize, hSize, 0f,
+                argb(0xFFFFFF, 0.72f), Blend.ADDITIVE);
+        WorldNanoRenderer.billboard(SPARKLE, hx, hy, hz, hSize * 0.6f, hSize * 0.6f,
+                (float) Math.toDegrees(time * 1.5D), argb(0xFFFFFF, 0.85f), Blend.ADDITIVE);
+        for (int i = 0; i < 12; i++) {
+            double life = (time * 0.55D + i * 0.37D) % 1.0D;
+            double angle = i * 2.399963D + time * 0.65D;
+            double r = radius * (1.02D + 0.18D * Math.sin(time * 0.8D + i));
+            double px = base.x + Math.cos(angle) * r;
+            double pz = base.z + Math.sin(angle) * r;
+            double py = ringY + tilt * Math.sin(angle + wavePhase)
+                    + height * 0.18D * Math.sin(life * Math.PI) - life * height * 0.12D;
+            float fade = (float) Math.sin(life * Math.PI);
+            float emberSize = (float) (0.2D * scale * (0.6D + 0.4D * fade));
+            WorldNanoRenderer.billboard(GLOW, px, py, pz, emberSize, emberSize, 0f,
+                    argb(mixRgb(rgb, 0.4f * fade), 0.58f * fade), Blend.ADDITIVE);
+        }
+    }
+
+    private static int mixRgb(int rgb, float amount) {
+        float t = Math.clamp(amount, 0f, 1f);
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
+        r = Math.clamp((int) (r + (255 - r) * t), 0, 255);
+        g = Math.clamp((int) (g + (255 - g) * t), 0, 255);
+        b = Math.clamp((int) (b + (255 - b) * t), 0, 255);
+        return (r << 16) | (g << 8) | b;
     }
 
     private static int argb(int rgb, float alpha) {
