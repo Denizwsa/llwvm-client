@@ -185,6 +185,14 @@ public abstract class MinecraftMixin implements IMinecraft {
     private void toolSaverStartAttackHook(CallbackInfoReturnable<Boolean> cir) {
         if (AutoToolSaver.shouldBlockMining(this.hitResult))
             cir.setReturnValue(false);
+        if (wsa.llwvm.hacks.features.combat.HitSelect.shouldBlockManualAttack(this.hitResult))
+            cir.setReturnValue(false);
+    }
+
+    @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
+    private void hitSelectContinueAttackHook(boolean breaking, CallbackInfo ci) {
+        if (wsa.llwvm.hacks.features.combat.HitSelect.shouldBlockManualAttack(this.hitResult))
+            ci.cancel();
     }
 
     @Inject(method = "pick", at = @At("RETURN"))

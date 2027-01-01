@@ -82,10 +82,10 @@ public final class BacktrackEsp implements EventListener {
             entries[i] = new Entry();
     }
 
-    public static void show(Object owner, AABB box, List<Vec3> trail) {
+    public static void show(Object owner, AABB box, Vec3 origin, List<Vec3> trail) {
         if (owner == null || box == null)
             return;
-        INSTANCE.put(owner, box, trail);
+        INSTANCE.put(owner, box, origin, trail);
     }
 
     public static void hide(Object owner) {
@@ -98,7 +98,7 @@ public final class BacktrackEsp implements EventListener {
         }
     }
 
-    private void put(Object owner, AABB box, List<Vec3> trail) {
+    private void put(Object owner, AABB box, Vec3 origin, List<Vec3> trail) {
         Entry entry = null;
         for (int i = 0; i < entryCount; i++) {
             if (entries[i].owner == owner) {
@@ -126,6 +126,7 @@ public final class BacktrackEsp implements EventListener {
 
         entry.target = true;
         entry.box = box;
+        entry.origin = origin;
         entry.trailCount = 0;
         if (trail != null) {
             int limit = Math.min(trail.size(), MAX_ECHOES);
@@ -157,6 +158,7 @@ public final class BacktrackEsp implements EventListener {
             entry.owner = null;
             entry.target = false;
             entry.box = null;
+            entry.origin = null;
             entry.trailCount = 0;
             entry.boxCount = 0;
         }
@@ -219,6 +221,7 @@ public final class BacktrackEsp implements EventListener {
         removed.owner = null;
         removed.target = false;
         removed.box = null;
+        removed.origin = null;
         removed.trailCount = 0;
         removed.boxCount = 0;
     }
@@ -240,7 +243,7 @@ public final class BacktrackEsp implements EventListener {
             Vec3 point = entry.trail[i];
             double age = (echoes - i) / (double) (echoes + 1);
             float alpha = entry.alpha * (float) (0.36D * (1D - age) + 0.05D);
-            AABB echoBox = offsetBox(entry.box, point);
+            AABB echoBox = offsetBox(entry.box, entry.origin, point);
             ProjectedBox box = entry.boxes[entry.boxCount];
             if (projectBox(box, echoBox, camera, screenWidth, screenHeight, alpha, false))
                 entry.boxCount++;
@@ -253,12 +256,13 @@ public final class BacktrackEsp implements EventListener {
         }
     }
 
-    private static AABB offsetBox(AABB baseBox, Vec3 position) {
+    private static AABB offsetBox(AABB baseBox, Vec3 origin, Vec3 position) {
         double halfWidth = (baseBox.maxX - baseBox.minX) * 0.5D;
         double height = baseBox.maxY - baseBox.minY;
+        double dy = origin != null ? position.y - origin.y : 0.0D;
         return new AABB(
-                position.x - halfWidth, position.y, position.z - halfWidth,
-                position.x + halfWidth, position.y + height, position.z + halfWidth
+                position.x - halfWidth, baseBox.minY + dy, position.z - halfWidth,
+                position.x + halfWidth, baseBox.minY + dy + height, position.z + halfWidth
         );
     }
 
@@ -597,6 +601,7 @@ public final class BacktrackEsp implements EventListener {
         private boolean fresh;
         private float alpha;
         private AABB box;
+        private Vec3 origin;
         private final Vec3[] trail = new Vec3[MAX_ECHOES];
         private int trailCount;
         private final ProjectedBox[] boxes = new ProjectedBox[MAX_BOXES];

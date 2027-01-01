@@ -323,6 +323,31 @@ public final class WorldNanoRenderer {
             return;
         if (!ensureCamera())
             return;
+        float[] sides = ribbonSides(points, width);
+        int last = points.size() - 1;
+        for (int i = 0; i < last; i++) {
+            float t0 = (float) i / last;
+            float t1 = (float) (i + 1) / last;
+            addRibbonQuad(texture, points, sides, i, last,
+                    lerpColor(colorStart, colorEnd, (t0 + t1) * 0.5f), blend);
+        }
+    }
+    /** Camera-facing ribbon using a per-point colour list (fades and gradients stay smooth). */
+    public static void ribbonGradient(Identifier texture, List<Vec3> points, float width,
+                                      List<Integer> colors, Blend blend, boolean depthTested) {
+        if (texture == null || points == null || colors == null
+                || points.size() < 2 || colors.size() != points.size() || width <= 0f)
+            return;
+        if (!ensureCamera())
+            return;
+        float[] sides = ribbonSides(points, width);
+        int last = points.size() - 1;
+        for (int i = 0; i < last; i++) {
+            int color = lerpColor(colors.get(i), colors.get(i + 1), 0.5f);
+            addRibbonQuad(texture, points, sides, i, last, color, blend);
+        }
+    }
+    private static float[] ribbonSides(List<Vec3> points, float width) {
         float[] sides = new float[points.size() * 3];
         for (int i = 0; i < points.size(); i++) {
             Vec3 current = points.get(i);
@@ -349,27 +374,26 @@ public final class WorldNanoRenderer {
             sides[i * 3 + 1] = sy * halfWidth;
             sides[i * 3 + 2] = sz * halfWidth;
         }
-        int last = points.size() - 1;
-        for (int i = 0; i < last; i++) {
-            Vec3 a = points.get(i);
-            Vec3 b = points.get(i + 1);
-            float t0 = (float) i / last;
-            float t1 = (float) (i + 1) / last;
-            float tc = (t0 + t1) * 0.5f;
-            int color = lerpColor(colorStart, colorEnd, tc);
-            int s0 = i * 3;
-            int s1 = (i + 1) * 3;
-            float ax = (float) (a.x - cameraX), ay = (float) (a.y - cameraY), az = (float) (a.z - cameraZ);
-            float bx = (float) (b.x - cameraX), by = (float) (b.y - cameraY), bz = (float) (b.z - cameraZ);
-            float asx = sides[s0], asy = sides[s0 + 1], asz = sides[s0 + 2];
-            float bsx = sides[s1], bsy = sides[s1 + 1], bsz = sides[s1 + 2];
-            addQuadRange(texture, blend, color,
-                    ax - asx, ay - asy, az - asz,
-                    ax + asx, ay + asy, az + asz,
-                    bx + bsx, by + bsy, bz + bsz,
-                    bx - bsx, by - bsy, bz - bsz,
-                    t0, t1);
-        }
+        return sides;
+    }
+    private static void addRibbonQuad(Identifier texture, List<Vec3> points, float[] sides,
+                                      int i, int last, int color, Blend blend) {
+        Vec3 a = points.get(i);
+        Vec3 b = points.get(i + 1);
+        float t0 = (float) i / last;
+        float t1 = (float) (i + 1) / last;
+        int s0 = i * 3;
+        int s1 = (i + 1) * 3;
+        float ax = (float) (a.x - cameraX), ay = (float) (a.y - cameraY), az = (float) (a.z - cameraZ);
+        float bx = (float) (b.x - cameraX), by = (float) (b.y - cameraY), bz = (float) (b.z - cameraZ);
+        float asx = sides[s0], asy = sides[s0 + 1], asz = sides[s0 + 2];
+        float bsx = sides[s1], bsy = sides[s1 + 1], bsz = sides[s1 + 2];
+        addQuadRange(texture, blend, color,
+                ax - asx, ay - asy, az - asz,
+                ax + asx, ay + asy, az + asz,
+                bx + bsx, by + bsy, bz + bsz,
+                bx - bsx, by - bsy, bz - bsz,
+                t0, t1);
     }
 
     public static int lerpColor(int from, int to, float t) {

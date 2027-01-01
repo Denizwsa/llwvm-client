@@ -139,6 +139,10 @@ public class CriticalHitEffect extends Module {
             float scale = size.get() * intensity.get();
             double radius = (0.25D + ease * 1.1D) * scale * 0.5D;
             float ringSize = (float) (radius * 2.9D);
+            float groundSize = (float) (radius * 5.2D);
+            WorldNanoRenderer.ground(RING, pos.x, pos.y + 0.03D, pos.z, groundSize, groundSize,
+                    (float) (seconds * 1.1D), argb(rgb, fade * fade * 0.55f),
+                    Blend.ADDITIVE, true);
             WorldNanoRenderer.billboard(RING, pos.x, centerY, pos.z, ringSize, ringSize,
                     (float) Math.toDegrees(seconds), argb(rgb, fade * 0.85f), Blend.ADDITIVE);
             for (int i = 0; i < 3; i++) {

@@ -144,6 +144,10 @@ public class JumpEffect extends Module {
             double min = Math.max(0.0D, radius - band);
             double cx = wave.pos.getX() + 0.5D, cz = wave.pos.getZ() + 0.5D;
             double y = wave.pos.getY() + 1.002D;
+            float glowSize = (float) Math.max(0.4D, radius * 2.35D);
+            WorldNanoRenderer.ground(GLOW, cx, y - 0.002D, cz, glowSize, glowSize,
+                    (float) (seconds * 0.65D), argb(rgb, fade * fade * 0.15f),
+                    Blend.ADDITIVE, true);
             if (outline.get()) {
                 square(rgb, cx, cz, y, min, radius, 0.035f + fade * 0.035f, fade * 0.85f);
                 square(rgb, cx, cz, y + 0.002D, min, radius, 0.11f, fade * 0.13f);

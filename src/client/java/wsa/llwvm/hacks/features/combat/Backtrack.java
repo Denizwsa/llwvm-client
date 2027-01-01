@@ -112,8 +112,11 @@ public class Backtrack extends Module {
         }
 
         if (esp.get() && tracking) {
-            espTrailScratch.clear();
-            BacktrackEsp.show(this, makeBoundingBox(target, target.position()), espTrailScratch);
+            Vec3 serverPosition = getTrackedPosition(target);
+            if (serverPosition == null)
+                serverPosition = target.position();
+            collectEspTrail(target, serverPosition);
+            BacktrackEsp.show(this, makeBoundingBox(target, serverPosition), serverPosition, espTrailScratch);
         } else {
             BacktrackEsp.hide(this);
         }

@@ -503,6 +503,9 @@ public final class ClickGui extends Screen {
         vg.roundedRectangleBorder(winX, winY, winW, winH, radius, 1f,
                 Theme.outlineVariant(GuiKit.glass() ? 112 : 130), Border.INSIDE);
 
+        // Soft tonal divider between navigation drawer and content surface.
+        vg.line(winX + sidebarW, winY + 16f, winX + sidebarW, winY + winH - 16f, 1f,
+                Theme.outlineVariant(72));
         // Brand
         LlwvmLogo.wordmark(vg, winX + 20f, winY + 26f, 13f, TEXT);
         WsaTheme.label(vg, "FABRIC 26.4.1", winX + 21f, winY + 43f, MUTED, 185);
@@ -604,13 +607,13 @@ public final class ClickGui extends Screen {
 
     private void renderFooter(NVGU vg) {
         String hint = switch (tab) {
-            case MODULES -> "Click to inspect  ·  Switch to toggle  ·  Middle-click to favorite  ·  ↑↓ Enter Tab  ·  Esc closes";
-            case CONFIGS -> "Select a preset to load  ·  Save captures your current modules  ·  Esc closes";
-            case HUD -> "Click to toggle or step  ·  Right-click a number to reset  ·  Scroll to browse";
-            case PROFILES -> "Profiles apply automatically when the server host matches  ·  Esc closes";
-            case MUSIC -> "Click a track to play  ·  Space toggles playback  ·  Drag the seek bar  ·  Esc closes";
-            case TOOLS -> "Lab scenarios run through real movement paths  ·  Esc closes";
-            case THEME -> "Theme is stored in llwvm/theme.json  ·  Esc closes";
+            case MODULES -> "Click to inspect  ·  Switch to toggle  ·  Middle-click to favorite";
+            case CONFIGS -> "Select a preset to load  ·  Save captures your current setup";
+            case HUD -> "Click to toggle  ·  Right-click a number to reset  ·  Scroll to browse";
+            case PROFILES -> "Profiles apply when the server host matches";
+            case MUSIC -> "Click a track to play  ·  Space pauses  ·  Drag to seek";
+            case TOOLS -> "Scenarios run through real movement paths";
+            case THEME -> "Saved to llwvm/theme.json";
         };
         String shown = GuiKit.fit(vg, hint, NVGFonts.INTER.getIdentifier(), 9.2f, contentW);
         float tw = vg.textWidth(shown, NVGFonts.INTER.getIdentifier(), 9.2f);
@@ -821,10 +824,17 @@ public final class ClickGui extends Screen {
                     float starX = rx + 7f;
                     float starY = ry + 6f;
                     boolean starHover = contains(starX, starY, 20f, 20f, lastMouseX, lastMouseY);
-                    GuiKit.icon(vg, MaterialIcon.FAVORITE, starX + 10f, starY + 10f, 12f,
-                            selected ? Theme.onSecondaryContainer() : (fav ? ACCENT : MUTED),
-                            selected ? 235 : (fav ? 235 : (starHover ? 170 : 70)),
-                            Alignment.CENTER_MIDDLE);
+                    float iconCx = starX + 10f;
+                    float iconCy = starY + 10f;
+                    if (fav || starHover || selected) {
+                        GuiKit.icon(vg, MaterialIcon.FAVORITE, iconCx, iconCy, 12f,
+                                selected ? Theme.onSecondaryContainer() : (fav ? ACCENT : MUTED),
+                                selected ? 235 : (fav ? 235 : (starHover ? 190 : 70)),
+                                Alignment.CENTER_MIDDLE);
+                    } else {
+                        vg.roundedRectangle(iconCx - 1.5f, iconCy - 6f, 3f, 12f, 1.5f,
+                                new Color(cat.getRed(), cat.getGreen(), cat.getBlue(), 200));
+                    }
 
                     float nameX = rx + 28f;
                     float toggleW = 30f;
@@ -881,6 +891,9 @@ public final class ClickGui extends Screen {
                     28f, MUTED, 90, Alignment.CENTER_MIDDLE);
             WsaTheme.text(vg, "Select a module", insX + insW / 2f, contentY + contentH * 0.42f + 32f,
                     MUTED, 210, 12f, true, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "Pick one from the list to tune its settings", insX + insW / 2f,
+                    contentY + contentH * 0.42f + 50f, MUTED, 155, 9.5f, false,
+                    Alignment.CENTER_MIDDLE);
             return;
         }
         long panelAt = panelOpenedAt == 0L ? screenOpenedAt : panelOpenedAt;

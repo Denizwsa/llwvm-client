@@ -15,7 +15,6 @@ import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.PlayerInfo;
 import wsa.llwvm.events.features.MotionEvent;
 import wsa.llwvm.events.features.MoveEvent;
 import wsa.llwvm.events.features.TickEvent;
@@ -1063,25 +1062,15 @@ public class KillAura extends Module {
     }
 
     private boolean isHitSelectDue(Entity target) {
-        return target instanceof LivingEntity living
-                && living.getInvulnerableTime() > 0
-                && !isHitSelectImmune(target);
+        return HitSelect.isDue(target, hitSelect.get(), true);
     }
 
     private boolean isHitSelectImmune(Entity target) {
-        if (!(target instanceof LivingEntity living) || mc.player == null)
+        if (mc.player == null || target == null)
             return false;
         if (mc.player.distanceTo(target) > 5.0F)
             return false;
-        return living.getInvulnerableTime() - hitSelectPingTicks() > HIT_SELECT_WINDOW;
-    }
-
-    private int hitSelectPingTicks() {
-        if (mc.player == null || mc.getConnection() == null)
-            return 0;
-        PlayerInfo info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
-        int ping = info != null ? Math.max(0, info.getLatency()) : 0;
-        return Math.min((ping + 49) / 50, 9);
+        return HitSelect.isImmune(target, hitSelect.get(), true);
     }
 
     private void playVisualSwing(Entity target) {

@@ -148,10 +148,26 @@ public class TotemPop extends Module {
 
             WorldNanoRenderer.ground(CIRCLE_TEXTURE, center.x, center.y + 0.05D, center.z,
                     (float) (groundRadius * 2.4D), (float) (groundRadius * 2.4D), progress * 1.4f,
-                    argb(baseRgb, fade * 0.85f), Blend.ADDITIVE);
+                    argb(baseRgb, fade * fade * 0.95f), Blend.ADDITIVE);
             WorldNanoRenderer.ground(GLOW_TEXTURE, center.x, center.y + 0.06D, center.z,
                     (float) (groundRadius * 3.6D), (float) (groundRadius * 3.6D), -progress * 0.6f,
                     argb(baseRgb, fade * 0.35f), Blend.ADDITIVE);
+            if (progress > 0.10f) {
+                float ringP = (progress - 0.10f) / 0.90f;
+                float ringEase = 1f - (1f - ringP) * (1f - ringP);
+                float ringFade = (1f - ringP) * (1f - ringP);
+                float ringSize = (float) ((0.5D + ringEase * 3.1D) * scale);
+                WorldNanoRenderer.ground(CIRCLE_TEXTURE, center.x, center.y + 0.045D, center.z,
+                        ringSize, ringSize, -ringP * 2.6f,
+                        argb(0xFFFFFF, ringFade * 0.55f), Blend.ADDITIVE);
+            }
+            float flash = (float) Math.exp(-progress * 8f);
+            WorldNanoRenderer.billboard(GLOW_TEXTURE, center.x, center.y + effect.height * 0.58D, center.z,
+                    1.35f * scale * (0.65f + eased * 0.9f), 1.35f * scale * (0.65f + eased * 0.9f), 0f,
+                    argb(baseRgb, fade * 0.55f), Blend.ADDITIVE);
+            WorldNanoRenderer.billboard(GLOW_TEXTURE, center.x, center.y + effect.height * 0.58D, center.z,
+                    0.8f * scale * (0.5f + eased * 0.7f), 0.8f * scale * (0.5f + eased * 0.7f), 0f,
+                    argb(0xFFFFFF, flash * 0.55f), Blend.ADDITIVE);
 
             double midY = center.y + effect.height * 0.55D;
             float drag = (float) Math.pow(0.94, delta * 60f);
@@ -159,7 +175,6 @@ public class TotemPop extends Module {
                 effect.vx[i] *= drag;
                 effect.vy[i] = effect.vy[i] * drag - 0.0012D * delta * 60D;
                 effect.vz[i] *= drag;
-                double t = delta * 20.0D;
                 double px = center.x + effect.vx[i] * progress * 2.4D * scale;
                 double py = midY + effect.vy[i] * progress * 2.4D * scale - 1.05D * progress * progress * scale;
                 double pz = center.z + effect.vz[i] * progress * 2.4D * scale;
@@ -174,13 +189,16 @@ public class TotemPop extends Module {
                 float particleSize = (0.32f + fade * 0.22f) * scale * effect.particleScale[i];
                 WorldNanoRenderer.billboard(PARTICLE_TEXTURES[index], px, py, pz,
                         particleSize, particleSize, (progress * 180f + i * 23f) * effect.spin[i],
-                        argb(rgb, alpha), index == 1 || index == 4 ? Blend.ADDITIVE : Blend.ADDITIVE);
+                        argb(rgb, Math.clamp(alpha, 0f, 1f)),
+                        index == 1 ? Blend.GLOW : Blend.ADDITIVE);
             }
 
             double beamHeight = (0.45D + eased * 1.35D) * effect.height;
             int beamColor = argb(baseRgb, fade * 0.3f);
             WorldNanoRenderer.billboard(GLOW_TEXTURE, center.x, center.y + effect.height * 0.5D + beamHeight * 0.5D, center.z,
                     0.4f * scale, (float) (beamHeight * 2.2D), 0f, beamColor, Blend.ADDITIVE);
+            WorldNanoRenderer.billboard(GLOW_TEXTURE, center.x, center.y + effect.height * 0.5D + beamHeight * 0.5D, center.z,
+                    0.16f * scale, (float) (beamHeight * 2.0D), 0f, argb(0xFFFFFF, fade * 0.38f), Blend.ADDITIVE);
 
             for (int i = 0; i < 6; i++) {
                 double angle = i * Math.PI * 2.0 / 6.0 + effect.seed;
@@ -188,8 +206,9 @@ public class TotemPop extends Module {
                 double px = center.x + Math.cos(angle) * radius;
                 double pz = center.z + Math.sin(angle) * radius;
                 double py = center.y + 0.1D + Math.sin(progress * Math.PI) * 0.8D;
+                float sparkSize = Math.max(0.01f, 0.22f * scale * fade);
                 WorldNanoRenderer.billboard(SPARKLE_TEXTURE, px, py, pz,
-                        0.22f * scale * fade, 0.22f * scale * fade, progress * 200f + i * 60f,
+                        sparkSize, sparkSize, progress * 200f + i * 60f,
                         argb(baseRgb, fade * 0.9f), Blend.ADDITIVE);
             }
         }

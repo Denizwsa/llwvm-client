@@ -89,12 +89,15 @@ public class WorldCubes extends Module {
         int baseZ = mc.player.blockPosition().getZ();
         float lineWidth = 0.035f;
         double pulse = 0.75D + 0.25D * Math.sin(seconds * 2.0D);
-        int lineColor = argb(rgb, alpha);
-        int verticalColor = argb(rgb, alpha * 0.85f);
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
                 double wx = baseX + x;
                 double wz = baseZ + z;
+                double distance = Math.sqrt(x * x + z * z) / Math.max(1f, radius);
+                float falloff = 1f - 0.65f * (float) Math.clamp(
+                        (distance - 0.35D) / 0.65D, 0D, 1D);
+                int lineColor = argb(rgb, alpha * falloff * (0.88f + 0.12f * (float) pulse));
+                int verticalColor = argb(rgb, alpha * falloff * 0.78f);
                 for (int y = 0; y <= height; y++) {
                     double wy = baseY + y;
                     WorldNanoRenderer.beam(GLOW, wx, wy, wz, wx + 1.0D, wy, wz,
@@ -112,7 +115,8 @@ public class WorldCubes extends Module {
                             lineWidth, verticalColor, Blend.ADDITIVE, false);
                     if (showGlow.get() && ((x + z + y) & 1) == 0) {
                         float dotSize = (float) (0.12D + glowSize.get() * 0.85D);
-                        float dotAlpha = (float) Math.min(0.75D, alpha * glowBright.get() * 0.65D * pulse);
+                        float dotAlpha = (float) Math.min(0.75D,
+                                alpha * falloff * glowBright.get() * 0.65D * pulse);
                         WorldNanoRenderer.billboard(GLOW, wx, wy, wz, dotSize, dotSize, 0f,
                                 argb(rgb, dotAlpha), Blend.ADDITIVE, false);
                         WorldNanoRenderer.billboard(CIRCLE, wx, wy, wz, dotSize * 0.55f, dotSize * 0.55f, 0f,

@@ -402,6 +402,8 @@ public final class Hud {
         }
         int fill = effectsEnabled() ? Math.clamp(Math.round(alpha * 0.42f), 0, 255) : 255;
         vg.roundedRectangle(x, y, w, h, radius, Theme.surfaceContainerHigh(fill));
+        vg.roundedRectangleBorder(x, y, w, h, radius, 1f, Theme.outlineVariant(92),
+                org.nvgu.util.Border.INSIDE);
     }
 
     private static void flatPanel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
@@ -597,45 +599,70 @@ public final class Hud {
                 WsaTheme.text(vg, e.tag(), nameX + e.nameW() + 6f * scale, centerY,
                         MUTED, 200, tagFont, false, Alignment.LEFT_MIDDLE);
             }
+            int categoryIndex = e.module().moduleCategory == null ? 0 : e.module().moduleCategory.ordinal();
+            Color cat = Theme.categorical(categoryIndex);
+            float dotW = Math.max(2f, 2.2f * scale);
+            float dotH = 9f * scale;
+            vg.roundedRectangle(right - 5.4f * scale, centerY - dotH / 2f, dotW, dotH, dotW / 2f,
+                    new Color(cat.getRed(), cat.getGreen(), cat.getBlue(), 205));
         }
         WsaTheme.text(vg, active.size() + " ACTIVE", right - 6f, startY + totalH + 2f,
-                MUTED, 200, 9.5f * scale, true, Alignment.RIGHT_TOP);
+                ACCENT, 185, 9.5f * scale, true, Alignment.RIGHT_TOP);
         RECTS.put("array", new float[]{boxX, startY, maxW, totalH});
     }
 
     private void drawInfo(NVGU vg, float screenW) {
-        List<String> lines = new ArrayList<>();
+        List<InfoRow> rows = new ArrayList<>();
         Minecraft mc = Minecraft.getInstance();
         if (COORDS.get() && mc.player != null) {
-            lines.add(String.format(Locale.ROOT, "%.1f  %.1f  %.1f",
-                    mc.player.getX(), mc.player.getY(), mc.player.getZ()));
+            rows.add(new InfoRow("XYZ", String.format(Locale.ROOT, "%.1f  %.1f  %.1f",
+                    mc.player.getX(), mc.player.getY(), mc.player.getZ())));
         }
-        if (FPS.get()) lines.add(mc.getFps() + " fps");
-        if (TPS.get()) lines.add(String.format(Locale.ROOT, "%.1f tps", wsa.llwvm.utils.network.ServerTps.tps()));
+        if (FPS.get()) rows.add(new InfoRow("FPS", Integer.toString(mc.getFps())));
+        if (TPS.get()) {
+            rows.add(new InfoRow("TPS",
+                    String.format(Locale.ROOT, "%.1f", wsa.llwvm.utils.network.ServerTps.tps())));
+        }
         if (PING.get() && mc.getConnection() != null) {
             var info = mc.getConnection().getPlayerInfo(mc.getUser().getProfileId());
-            lines.add((info != null ? info.getLatency() : 0) + " ms");
+            rows.add(new InfoRow("PING", (info != null ? info.getLatency() : 0) + " ms"));
         }
         if (POTION_HUD.get() && mc.player != null) {
             for (var effect : mc.player.getActiveEffects()) {
-                lines.add(effect.getEffect().value().getDisplayName().getString()
-                        + " " + (effect.getAmplifier() + 1));
+                rows.add(new InfoRow("EFFECT",
+                        effect.getEffect().value().getDisplayName().getString()
+                                + " " + (effect.getAmplifier() + 1)));
             }
         }
-        if (lines.isEmpty()) return;
+        if (rows.isEmpty()) return;
         float scale = INFO_SCALE.getFloat();
-        float font = 11.5f * scale;
-        float rowH = 17f * scale;
-        float maxW = 0f;
-        for (String line : lines) maxW = Math.max(maxW, vg.textWidth(line, NVGFonts.INTER_MEDIUM.getIdentifier(), font));
-        float width = maxW + 20f * scale;
+        float labelFont = 8.6f * scale;
+        float valueFont = 11.2f * scale;
+        float rowH = 18f * scale;
+        float padX = 11f * scale;
+        float gap = 12f * scale;
+        float maxLabel = 0f;
+        float maxValue = 0f;
+        for (InfoRow row : rows) {
+            maxLabel = Math.max(maxLabel, vg.textWidth(row.label(),
+                    NVGFonts.INTER_SEMIBOLD.getIdentifier(), labelFont));
+            maxValue = Math.max(maxValue, vg.textWidth(row.value(),
+                    NVGFonts.INTER_MEDIUM.getIdentifier(), valueFont));
+        }
+        float width = padX * 2f + maxLabel + gap + maxValue;
         float x = screenW - INFO_X.getFloat() - width;
         float y = INFO_Y.getFloat();
-        float h = lines.size() * rowH + 10f * scale;
-        glassPanel(vg, x, y, width, h, 16f, 230);
-        for (int i = 0; i < lines.size(); i++) {
-            WsaTheme.text(vg, lines.get(i), x + width - 10f * scale, y + 5f * scale + i * rowH + font / 2f,
-                    TEXT, 235, font, false, Alignment.RIGHT_MIDDLE);
+        float h = rows.size() * rowH + 9f * scale;
+        glassPanel(vg, x, y, width, h, 14f, 230);
+        vg.roundedRectangle(x + 7f * scale, y + 8f * scale, Math.max(2f, 2.2f * scale), h - 16f * scale,
+                Math.max(1f, 1.1f * scale), ACCENT);
+        for (int i = 0; i < rows.size(); i++) {
+            InfoRow row = rows.get(i);
+            float centerY = y + 4.5f * scale + i * rowH + rowH / 2f;
+            WsaTheme.text(vg, row.label(), x + padX + 2f * scale, centerY, MUTED, 190,
+                    labelFont, true, Alignment.LEFT_MIDDLE);
+            WsaTheme.text(vg, row.value(), x + width - padX, centerY, TEXT, 240,
+                    valueFont, false, Alignment.RIGHT_MIDDLE);
         }
         RECTS.put("info", new float[]{x, y, width, h});
     }
@@ -917,6 +944,7 @@ public final class Hud {
         return null;
     }
 
+    private record InfoRow(String label, String value) {}
     private record ArrayRow(wsa.llwvm.hacks.Module module, String tag, float rowW, float nameW, float tagW) {}
     private record Row(float x, float y, float width, float height) implements WsaTheme.ConnectedGlassRect {}
 }

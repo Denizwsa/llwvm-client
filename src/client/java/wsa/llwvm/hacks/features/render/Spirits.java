@@ -116,6 +116,8 @@ public class Spirits extends Module {
         int trailSteps = Math.max(2, Math.round(trailLength.get() * 14f));
         boolean hurt = mc.player.hurtTime > 0;
         List<Vec3> trail = new ArrayList<>(trailSteps + 1);
+        List<Integer> trailColors = new ArrayList<>(trailSteps + 1);
+        List<Integer> glowColors = new ArrayList<>(trailSteps + 1);
         for (int i = 0; i < spiritCount; i++) {
             double phase = time * 1.55D + i * Math.PI * 2.0D / spiritCount;
             Color color = baseColor(i, time);
@@ -124,6 +126,8 @@ public class Spirits extends Module {
             color = brighten(color, brightness.get());
             int rgb = color.getRGB() & 0xFFFFFF;
             trail.clear();
+            trailColors.clear();
+            glowColors.clear();
             double headX = center.x, headY = midY, headZ = center.z;
             for (int step = trailSteps; step >= 0; step--) {
                 double angle = phase - step * 0.075D;
@@ -132,18 +136,21 @@ public class Spirits extends Module {
                 double pz = center.z + Math.sin(angle) * r;
                 double py = midY + Math.sin(time * 2.2D + i * 1.7D + step * 0.12D) * 0.26D * scale;
                 trail.add(new Vec3(px, py, pz));
+                float along = 1f - (float) step / Math.max(1, trailSteps);
+                float t = along * along * (3f - 2f * along);
+                trailColors.add(argb(rgb, t * 0.85f));
+                glowColors.add(argb(rgb, t * 0.30f));
                 if (step == 0) {
                     headX = px;
                     headY = py;
                     headZ = pz;
                 }
             }
-            int tailColor = argb(rgb, 0f);
-            int headColor = argb(rgb, 0.72f);
             float ribbonWidth = (float) (0.075D * trailWidth.get() * scale);
-            WorldNanoRenderer.ribbon(GLOW, trail, ribbonWidth * 2.2f, tailColor, headColor, Blend.GLOW);
-            WorldNanoRenderer.ribbon(SPARKLE, trail, ribbonWidth, tailColor,
-                    argb(rgb, 0.85f), Blend.ADDITIVE);
+            WorldNanoRenderer.ribbonGradient(GLOW, trail, ribbonWidth * 2.3f, glowColors,
+                    Blend.GLOW, false);
+            WorldNanoRenderer.ribbonGradient(SPARKLE, trail, ribbonWidth, trailColors,
+                    Blend.ADDITIVE, false);
             float headSize = (float) (0.34D * scale);
             WorldNanoRenderer.billboard(BLOOM, headX, headY, headZ, headSize, headSize, 0f,
                     argb(rgb, 0.9f), Blend.ADDITIVE);

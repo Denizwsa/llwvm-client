@@ -113,32 +113,36 @@ public class DashTrail extends Module {
         double seconds = now * 1.0E-9D;
         List<Vec3> all = new ArrayList<>(points.size());
         List<Integer> colors = new ArrayList<>(points.size());
+        List<Integer> glowColors = new ArrayList<>(points.size());
         for (Point point : points) {
             all.add(new Vec3(point.x, point.y, point.z));
             float progress = (now - point.startNanos) / (float) Math.max(1L, lifetime);
             float fade = Math.clamp(1f - progress, 0f, 1f);
+            fade *= fade * (3f - 2f * fade);
             Color color = trailColor(seconds, point);
-            colors.add(argb(color.getRGB() & 0xFFFFFF, fade * 0.82f));
+            int rgb = color.getRGB() & 0xFFFFFF;
+            int argb = argb(rgb, fade * 0.88f);
+            colors.add(argb);
+            glowColors.add(WorldNanoRenderer.withAlpha(argb, 0.18f));
         }
         float ribbonWidth = width.get() * 0.055f;
-        WorldNanoRenderer.ribbon(GLOW, all, ribbonWidth * 1.8f,
-                colors.get(0), colors.get(colors.size() - 1), Blend.ADDITIVE);
+        WorldNanoRenderer.ribbonGradient(GLOW, all, ribbonWidth * 1.8f, colors,
+                Blend.ADDITIVE, false);
         if (glow.get()) {
-            List<Vec3> wide = new ArrayList<>(all.size());
-            for (Vec3 p : all)
-                wide.add(p.add(0, 0.0D, 0));
-            WorldNanoRenderer.ribbon(SPARKLE, wide, ribbonWidth * 3.6f,
-                    WorldNanoRenderer.withAlpha(colors.get(0), 0.16f),
-                    WorldNanoRenderer.withAlpha(colors.get(colors.size() - 1), 0.16f), Blend.GLOW);
+            WorldNanoRenderer.ribbonGradient(SPARKLE, all, ribbonWidth * 3.8f, glowColors,
+                    Blend.GLOW, false);
         }
         Point head = points.peekLast();
         if (head != null) {
             Color headColor = trailColor(seconds, head);
+            int headRgb = headColor.getRGB() & 0xFFFFFF;
             float headSize = Math.max(0.18f, width.get() * 0.12f);
+            WorldNanoRenderer.billboard(GLOW, head.x, head.y, head.z, headSize * 2.4f, headSize * 2.4f,
+                    0f, argb(headRgb, 0.38f), Blend.ADDITIVE);
             WorldNanoRenderer.billboard(SPARKLE, head.x, head.y, head.z, headSize, headSize,
-                    (float) Math.toDegrees(seconds * 1.6D), argb(headColor.getRGB() & 0xFFFFFF, 0.75f), Blend.ADDITIVE);
-            WorldNanoRenderer.billboard(GLOW, head.x, head.y, head.z, headSize * 2.0f, headSize * 2.0f,
-                    0f, argb(headColor.getRGB() & 0xFFFFFF, 0.35f), Blend.ADDITIVE);
+                    (float) Math.toDegrees(seconds * 1.6D), argb(headRgb, 0.85f), Blend.ADDITIVE);
+            WorldNanoRenderer.billboard(SPARKLE, head.x, head.y, head.z, headSize * 0.55f, headSize * 0.55f,
+                    (float) Math.toDegrees(-seconds * 2.2D), argb(0xFFFFFF, 0.65f), Blend.ADDITIVE);
         }
     }
 
