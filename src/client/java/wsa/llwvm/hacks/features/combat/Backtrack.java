@@ -2,9 +2,9 @@ package wsa.llwvm.hacks.features.combat;
 
 import wsa.llwvm.utils.render.RenderColors;
 import wsa.llwvm.events.features.AttackEvent;
-import wsa.llwvm.events.features.MotionEvent;
 import wsa.llwvm.events.features.ReceivedPacketEvent;
 import wsa.llwvm.events.features.Render3DEvent;
+import wsa.llwvm.events.features.TickEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
@@ -15,6 +15,7 @@ import wsa.llwvm.utils.render.BacktrackEsp;
 import wsa.llwvm.utils.render.PathLines;
 import wsa.llwvm.utils.render.RenderUtil;
 import wsa.llwvm.utils.value.BooleanValue;
+import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.IntValue;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
@@ -39,14 +40,16 @@ public class Backtrack extends Module {
     private static final Object TARGET_LINE = new Object();
     private static final Object SELF_LINE = new Object();
     private static final long COMBAT_WINDOW_MILLIS = 1_000L;
-    private static final double REACH_MARGIN = 0.3D;
-    private static final double MAX_DRIFT = 4.0D;
+    private static final long TRACKING_BUFFER_MILLIS = 500L;
+    private static final double MIN_RANGE = 1.0D;
     private static final double ESP_ECHO_MIN_DISTANCE_SQUARED = 0.08D * 0.08D;
     private static final int MAX_ESP_ECHOES = 8;
-    private static final float READY_ATTACK_STRENGTH = 0.9F;
 
     @Setting
-    private final IntValue trackDelay = new IntValue("Track Delay", 200, 0, 2000, "ms");
+    private final IntValue trackDelay = new IntValue("Track Delay", 150, 0, 2000, "ms");
+
+    @Setting
+    private final FloatValue range = new FloatValue("Range", 3.0f, 0.5f, 6.0f, "m");
 
     @Setting
     private final BooleanValue esp = new BooleanValue("Backtrack ESP", true);
@@ -66,8 +69,9 @@ public class Backtrack extends Module {
     private Vec3 simulatedDeltaMovement = Vec3.ZERO;
     private float simulatedYaw = 0.0F;
     private float simulatedPitch = 0.0F;
-    private volatile boolean needFreeze = false;
     private long lastAttackMillis;
+    private long lastInRangeMillis;
+    private long currentDelayMillis;
     private boolean targetAttacked;
 
     public Backtrack() {
@@ -75,7 +79,7 @@ public class Backtrack extends Module {
     }
 
     public boolean isBacktracking() {
-        return tempEnabled && needFreeze;
+        return tempEnabled && isLagging();
     }
 
     @Override
@@ -86,11 +90,12 @@ public class Backtrack extends Module {
     @Override
     public void onEnable() {
         clearTracking();
+        rollDelay();
     }
 
     @Override
     public void onDisable() {
-        releasePackets();
+        stopBacktrack();
         clearTracking();
         BacktrackEsp.hide(this);
         PathLines.hide(this, TARGET_LINE);
@@ -100,7 +105,7 @@ public class Backtrack extends Module {
     @Override
     public void onRender3D(Render3DEvent event) {
         Entity target = lastAttackedEntity;
-        boolean tracking = target != null && (needFreeze || targetAttacked)
+        boolean tracking = target != null && targetAttacked
                 && target.isAlive() && !target.isRemoved();
         if (mc.player == null || mc.level == null) {
             BacktrackEsp.hide(this);
@@ -177,11 +182,8 @@ public class Backtrack extends Module {
     @Override
     public void onWorld(WorldEvent event) {
         ServerPositionTracker.reset();
-        synchronized (storageLock) {
-            storageEntityMove.clear();
-        }
-        BacktrackEsp.hide(this);
         clearTracking();
+        BacktrackEsp.hide(this);
     }
 
     @Override
@@ -189,8 +191,39 @@ public class Backtrack extends Module {
         Entity target = event.entity;
         if (target != null && target != mc.player && !(target instanceof FakePlayerEntity)) {
             setTarget(target);
-            lastAttackMillis = System.currentTimeMillis();
+            long now = System.currentTimeMillis();
+            lastAttackMillis = now;
+            lastInRangeMillis = now;
             targetAttacked = true;
+        }
+    }
+
+    @Override
+    public void onTick(TickEvent event) {
+        if (mc.player == null || mc.level == null)
+            return;
+
+        try {
+            long now = System.currentTimeMillis();
+
+            // Release everything that has been held back for longer than the current delay.
+            flushDuePackets(now);
+
+            if (!isLagging()) {
+                // The queue drained: roll a fresh randomised delay for the next lag window.
+                rollDelay();
+                if (targetAttacked && now - lastAttackMillis > COMBAT_WINDOW_MILLIS)
+                    targetAttacked = false;
+                return;
+            }
+
+            if (!validateTarget())
+                return;
+
+            if (!canBacktrack(now))
+                stopBacktrack();
+        } catch (Exception ignored) {
+            stopBacktrack();
         }
     }
 
@@ -212,47 +245,7 @@ public class Backtrack extends Module {
                 handlePositionSyncPacket(event, positionSyncPacket);
             }
         } catch (Exception ignored) {
-            releasePackets();
-        }
-    }
-
-    @Override
-    public void onMotion(MotionEvent event) {
-        if (mc.player == null || mc.level == null || !needFreeze)
-            return;
-
-        try {
-            long now = System.currentTimeMillis();
-            // Roll the delayed packets forward like a lag window instead of dumping
-            // the whole buffer at once when the timer ends. This keeps the target
-            // delayed by roughly trackDelay ms for as long as combat lasts.
-            flushDuePackets(now);
-            if (!needFreeze)
-                return;
-            if (!validateTarget())
-                return;
-
-            if (now - lastAttackMillis > COMBAT_WINDOW_MILLIS) {
-                releasePackets();
-                return;
-            }
-
-            boolean pendingEmpty;
-            synchronized (storageLock) {
-                pendingEmpty = storageEntityMove.isEmpty();
-            }
-            if (pendingEmpty) {
-                needFreeze = false;
-                return;
-            }
-
-            Entity target = lastAttackedEntity;
-            Vec3 position = getTrackedPosition(target);
-            if (target == null || position == null || shouldRelease(target, position)) {
-                releasePackets();
-            }
-        } catch (Exception ignored) {
-            releasePackets();
+            stopBacktrack();
         }
     }
 
@@ -262,15 +255,8 @@ public class Backtrack extends Module {
             return;
 
         ensureSimulationInitialized(entity);
-        Vec3 afterPosition = simulateMovePacket(entity, packet);
-
-        if (!needFreeze) {
-            if (!packet.hasPosition() || !shouldStartFreeze(entity, afterPosition))
-                return;
-            startFreeze();
-        }
-
-        storePacket(event, packet, entity, afterPosition);
+        Vec3 realPosition = simulateMovePacket(entity, packet);
+        processMovement(event, packet, entity, realPosition);
     }
 
     private void handleTeleportPacket(ReceivedPacketEvent event, ClientboundTeleportEntityPacket packet) {
@@ -282,14 +268,7 @@ public class Backtrack extends Module {
         PositionMoveRotation current = new PositionMoveRotation(simulatedPosition, simulatedDeltaMovement, simulatedYaw, simulatedPitch);
         PositionMoveRotation next = PositionMoveRotation.calculateAbsolute(current, packet.change(), packet.relatives());
         updateSimulation(next.position(), next.deltaMovement(), next.yRot(), next.xRot());
-
-        if (!needFreeze) {
-            if (!shouldStartFreeze(entity, next.position()))
-                return;
-            startFreeze();
-        }
-
-        storePacket(event, packet, entity, next.position());
+        processMovement(event, packet, entity, next.position());
     }
 
     private void handlePositionSyncPacket(ReceivedPacketEvent event, ClientboundEntityPositionSyncPacket packet) {
@@ -297,17 +276,184 @@ public class Backtrack extends Module {
         if (!(entity instanceof Player) || !isTarget(entity))
             return;
 
+        ensureSimulationInitialized(entity);
         // Position sync packets no longer carry a velocity since 26.3, so keep the simulated one.
         Vec3 position = packet.position().endPosition();
         updateSimulation(position, simulatedDeltaMovement, packet.yRot(), packet.xRot());
+        processMovement(event, packet, entity, position);
+    }
 
-        if (!needFreeze) {
-            if (!shouldStartFreeze(entity, position))
-                return;
-            startFreeze();
+    /**
+     * Decides what happens to a target movement packet while backtracking is armed.
+     * The rules follow the well-known backtrack behaviour:
+     * - never lag behind a target that is closer than what the client shows,
+     * - only hold packets while the shown target box is inside reach,
+     * - otherwise let the packet through untouched and catch the client up.
+     */
+    private void processMovement(ReceivedPacketEvent event, Packet<?> packet, Entity entity, Vec3 realPosition) {
+        long now = System.currentTimeMillis();
+
+        if (!canBacktrack(now)) {
+            stopBacktrack();
+            return;
         }
 
-        storePacket(event, packet, entity, position);
+        if (isRealCloserThanShown(entity, realPosition)) {
+            // The enemy is actually closer than the delayed position on screen.
+            // Catch up immediately and let this packet apply normally so the
+            // attack lands where the server really sees the target.
+            flushQueue();
+            return;
+        }
+
+        boolean overflow;
+        synchronized (storageLock) {
+            overflow = storageEntityMove.size() >= MAX_STORED_PACKETS;
+            if (!overflow) {
+                event.cancel();
+                storageEntityMove.addLast(new EntityPacketLoc(packet, entity, realPosition, now));
+            }
+        }
+
+        if (overflow)
+            flushQueue();
+    }
+
+    private boolean isRealCloserThanShown(Entity entity, Vec3 realPosition) {
+        Vec3 eye = mc.player.getEyePosition();
+        AABB shownBox = entity.getBoundingBox();
+        AABB realBox = shownBox.move(realPosition.subtract(entity.position()));
+        return realBox.distanceToSqr(eye) < shownBox.distanceToSqr(eye);
+    }
+
+    private boolean canBacktrack(long now) {
+        Entity target = lastAttackedEntity;
+        if (!targetAttacked || target == null || mc.player == null)
+            return false;
+        if (trackDelay.get() <= 0)
+            return false;
+        if (now - lastAttackMillis > COMBAT_WINDOW_MILLIS)
+            return false;
+
+        double distance = Math.sqrt(target.getBoundingBox().distanceToSqr(mc.player.getEyePosition()));
+        if (distance >= MIN_RANGE && distance <= range.get()) {
+            lastInRangeMillis = now;
+            return true;
+        }
+
+        return now - lastInRangeMillis <= TRACKING_BUFFER_MILLIS;
+    }
+
+    private void rollDelay() {
+        int delay = Math.clamp(trackDelay.get(), 0, 2000);
+        if (delay <= 0) {
+            currentDelayMillis = 0L;
+            return;
+        }
+        // Randomised per lag window (3/4 of Track Delay .. Track Delay) so the
+        // held-back stream does not become a fixed, machine-like pattern.
+        int spread = Math.max(1, delay / 4);
+        currentDelayMillis = delay - ThreadLocalRandom.current().nextInt(spread + 1);
+    }
+
+    private void flushDuePackets(long now) {
+        long delay = currentDelayMillis;
+        ArrayList<Packet<?>> due = null;
+        synchronized (storageLock) {
+            while (!storageEntityMove.isEmpty()) {
+                EntityPacketLoc loc = storageEntityMove.peekFirst();
+                if (delay > 0 && now - loc.receivedAtMillis < delay)
+                    break;
+                if (due == null)
+                    due = new ArrayList<>();
+                due.add(storageEntityMove.removeFirst().packet);
+            }
+        }
+        if (due == null)
+            return;
+
+        for (Packet<?> packet : due)
+            PacketUtil.handlePacket(packet);
+    }
+
+    private void flushQueue() {
+        ArrayList<EntityPacketLoc> pendingPackets;
+        synchronized (storageLock) {
+            if (storageEntityMove.isEmpty())
+                return;
+            pendingPackets = new ArrayList<>(storageEntityMove);
+            storageEntityMove.clear();
+        }
+
+        for (EntityPacketLoc pending : pendingPackets)
+            PacketUtil.handlePacket(pending.packet);
+    }
+
+    private void stopBacktrack() {
+        flushQueue();
+        targetAttacked = false;
+    }
+
+    private boolean isLagging() {
+        synchronized (storageLock) {
+            return !storageEntityMove.isEmpty();
+        }
+    }
+
+    private void clearTracking() {
+        synchronized (storageLock) {
+            storageEntityMove.clear();
+        }
+        resetTarget();
+        simulatedPosition = null;
+        simulatedDeltaMovement = Vec3.ZERO;
+        simulatedYaw = 0.0F;
+        simulatedPitch = 0.0F;
+        targetAttacked = false;
+        lastAttackMillis = 0L;
+        lastInRangeMillis = 0L;
+    }
+
+    private void setTarget(Entity target) {
+        boolean targetChanged = lastAttackedEntity != target;
+        if (lastAttackedEntityId != -1 && lastAttackedEntityId != target.getId())
+            flushQueue();
+
+        lastAttackedEntity = target;
+        lastAttackedEntityId = target.getId();
+        if (targetChanged || simulatedPosition == null) {
+            lastInRangeMillis = System.currentTimeMillis();
+            initializeSimulation(target);
+        }
+    }
+
+    private void resetTarget() {
+        lastAttackedEntity = null;
+        lastAttackedEntityId = -1;
+    }
+
+    private boolean isTarget(Entity entity) {
+        return entity != null && entity.getId() == lastAttackedEntityId && entity == lastAttackedEntity;
+    }
+
+    private boolean validateTarget() {
+        if (lastAttackedEntity == null || mc.player == null || mc.level == null) {
+            stopBacktrack();
+            resetTarget();
+            return false;
+        }
+
+        Entity worldEntity = mc.level.getEntity(lastAttackedEntityId);
+        if (worldEntity != lastAttackedEntity
+                || lastAttackedEntity.isRemoved()
+                || !lastAttackedEntity.isAlive()
+                || mc.player.distanceTo(lastAttackedEntity) > 10.0F) {
+            stopBacktrack();
+            resetTarget();
+            return false;
+        }
+
+        return true;
     }
 
     private Vec3 simulateMovePacket(Entity entity, ClientboundMoveEntityPacket packet) {
@@ -325,143 +471,6 @@ public class Backtrack extends Module {
         }
 
         return position;
-    }
-
-    private void storePacket(ReceivedPacketEvent event, Packet<?> packet, Entity entity, Vec3 position) {
-        int delay = Math.clamp(trackDelay.get(), 0, 2000);
-        if (delay <= 0) {
-            releasePackets();
-            return;
-        }
-        long releaseAt = System.currentTimeMillis() + delay
-                + ThreadLocalRandom.current().nextLong(delay / 5L + 1L);
-        boolean overflow;
-        synchronized (storageLock) {
-            if (!needFreeze)
-                return;
-            overflow = storageEntityMove.size() >= MAX_STORED_PACKETS;
-
-            if (!overflow) {
-                event.cancel();
-                storageEntityMove.addLast(new EntityPacketLoc(packet, entity, position, releaseAt));
-            }
-        }
-
-        if (overflow) {
-            releasePackets();
-            return;
-        }
-
-        if (needFreeze && shouldRelease(entity, position))
-            releasePackets();
-    }
-
-    private boolean shouldStartFreeze(Entity entity, Vec3 position) {
-        if (needFreeze || !targetAttacked)
-            return false;
-        if (trackDelay.get() <= 0)
-            return false;
-        if (System.currentTimeMillis() - lastAttackMillis > COMBAT_WINDOW_MILLIS * 2L)
-            return false;
-        return position.distanceToSqr(mc.player.getEyePosition()) <= 10.0D * 10.0D;
-    }
-
-    private boolean shouldRelease(Entity target, Vec3 serverPosition) {
-        if (serverPosition.distanceTo(target.position()) > MAX_DRIFT)
-            return true;
-        return serverPosition.distanceToSqr(mc.player.getEyePosition()) > 10.0D * 10.0D;
-    }
-
-    private void startFreeze() {
-        needFreeze = true;
-    }
-
-    private void flushDuePackets(long now) {
-        ArrayList<Packet<?>> due = null;
-        synchronized (storageLock) {
-            while (!storageEntityMove.isEmpty()
-                    && storageEntityMove.peekFirst().releaseAtMillis <= now) {
-                if (due == null)
-                    due = new ArrayList<>();
-                due.add(storageEntityMove.removeFirst().packet);
-            }
-        }
-        if (due == null)
-            return;
-        for (Packet<?> packet : due)
-            PacketUtil.handlePacket(packet);
-    }
-
-    private void releasePackets() {
-        ArrayList<EntityPacketLoc> pendingPackets;
-        synchronized (storageLock) {
-            pendingPackets = new ArrayList<>(storageEntityMove);
-            storageEntityMove.clear();
-            needFreeze = false;
-        }
-
-        for (EntityPacketLoc pending : pendingPackets)
-            PacketUtil.handlePacket(pending.packet);
-        targetAttacked = false;
-    }
-
-    private void clearTracking() {
-        synchronized (storageLock) {
-            storageEntityMove.clear();
-        }
-        resetTarget();
-        simulatedPosition = null;
-        simulatedDeltaMovement = Vec3.ZERO;
-        simulatedYaw = 0.0F;
-        simulatedPitch = 0.0F;
-        targetAttacked = false;
-        lastAttackMillis = 0L;
-        needFreeze = false;
-    }
-
-    private void setTarget(Entity target) {
-        if (lastAttackedEntityId != -1 && lastAttackedEntityId != target.getId()) {
-            releasePackets();
-        }
-
-        boolean targetChanged = lastAttackedEntity != target;
-        lastAttackedEntity = target;
-        lastAttackedEntityId = target.getId();
-        if (targetChanged || simulatedPosition == null)
-            initializeSimulation(target);
-    }
-
-    private void resetTarget() {
-        lastAttackedEntity = null;
-        lastAttackedEntityId = -1;
-    }
-
-    private boolean isTarget(Entity entity) {
-        return entity != null && entity.getId() == lastAttackedEntityId && entity == lastAttackedEntity;
-    }
-
-    private boolean validateTarget() {
-        if (lastAttackedEntity == null || mc.player == null || mc.level == null) {
-            if (needFreeze)
-                releasePackets();
-            resetTarget();
-            targetAttacked = false;
-            return false;
-        }
-
-        Entity worldEntity = mc.level.getEntity(lastAttackedEntityId);
-        if (worldEntity != lastAttackedEntity
-                || lastAttackedEntity.isRemoved()
-                || !lastAttackedEntity.isAlive()
-                || mc.player.distanceTo(lastAttackedEntity) > 10.0F) {
-            if (needFreeze)
-                releasePackets();
-            resetTarget();
-            targetAttacked = false;
-            return false;
-        }
-
-        return true;
     }
 
     private void ensureSimulationInitialized(Entity entity) {
@@ -519,21 +528,17 @@ public class Backtrack extends Module {
         );
     }
 
-    private int getCalculatedMaxHurtTime() {
-        return 6;
-    }
-
     private static class EntityPacketLoc {
         final Packet<?> packet;
         final Entity entity;
         final Vec3 position;
-        final long releaseAtMillis;
+        final long receivedAtMillis;
 
-        EntityPacketLoc(Packet<?> packet, Entity entity, Vec3 position, long releaseAtMillis) {
+        EntityPacketLoc(Packet<?> packet, Entity entity, Vec3 position, long receivedAtMillis) {
             this.packet = packet;
             this.entity = entity;
             this.position = position;
-            this.releaseAtMillis = releaseAtMillis;
+            this.receivedAtMillis = receivedAtMillis;
         }
     }
 }
