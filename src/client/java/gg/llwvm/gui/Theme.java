@@ -485,12 +485,12 @@ public final class Theme {
         if (fx) {
             vg.beginEffectBatch();
             vg.blurRoundedRectangle(0f, 0f, w, h, 0f,
-                    Math.clamp(Math.max(blur * 1.8f, blur + 8f), 0f, 24f), 0.94f);
+                    Math.clamp(Math.max(blur * 2f, blur + 10f), 0f, 24f), 0.92f);
             vg.flushEffectBatch();
         }
         if (fx) {
             // Light Material scrim keeps the blurred game/HUD visible through frosted surfaces.
-            int scrim = Math.round(Math.clamp(veil, 0, 200) * 0.34f);
+            int scrim = Math.round(Math.clamp(veil, 0, 200) * 0.22f);
             vg.rectangle(0f, 0f, w, h, new Color(0, 0, 0, scrim));
         } else {
             // Performance mode: fully opaque surface backdrop, no blur or transparency.

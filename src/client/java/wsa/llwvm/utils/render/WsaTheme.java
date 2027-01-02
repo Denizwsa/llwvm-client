@@ -105,9 +105,9 @@ public final class WsaTheme {
       }
       vg.beginEffectBatch();
       vg.blurRoundedRectangle(0f, 0f, width, height, 0f,
-            Math.clamp(Math.max(blur * 1.8f, blur + 8f), 0f, 24f), 0.94f);
+            Math.clamp(Math.max(blur * 2f, blur + 10f), 0f, 24f), 0.92f);
       vg.flushEffectBatch();
-      int scrim = Math.round(Math.clamp(veilAlpha, 0, 200) * 0.24f);
+      int scrim = Math.round(Math.clamp(veilAlpha, 0, 200) * 0.14f);
       vg.rectangle(0f, 0f, width, height, new Color(0, 0, 0, scrim));
    }
 

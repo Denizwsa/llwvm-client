@@ -38,6 +38,8 @@ import net.minecraft.network.chat.Component;
 import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
 import org.nvgu.util.Border;
+import org.nvgu.util.LinearGradientDirection;
+import org.nvgu.util.NVGUColour;
 import wsa.llwvm.Client;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
@@ -353,6 +355,9 @@ public final class ClickGui extends Screen {
     private String musicArtUrl = "";
     private String musicArtTexture = "";
     private String spotifyFeedback = "";
+    private int musicLibTab;
+    private boolean musicLibDetail;
+    private String musicLibDetailId = "";
 
     public ClickGui() { super(Component.literal("Llwvm Client")); }
 
@@ -2133,115 +2138,136 @@ public final class ClickGui extends Screen {
 
     private void renderMusicLibrary(NVGU vg, float x, float y, float w, float h) {
         GuiKit.card(vg, x, y, w, h, 20f, Theme.input(), 170, 185);
-        WsaTheme.label(vg, "LIBRARY", x + 16f, y + 14f, ACCENT, 225);
-        List<MusicPlayer.Track> tracks = MusicPlayer.tracks();
-        float btnH = 24f;
-        float importW = 78f;
-        float rescanW = 30f;
-        float bx = x + w - 16f - importW;
-        boolean importHover = contains(bx, y + 8f, importW, btnH, lastMouseX, lastMouseY);
-        vg.roundedRectangle(bx, y + 8f, importW, btnH, btnH / 2f,
-                importHover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.12f) : Theme.primary());
-        GuiKit.icon(vg, MaterialIcon.FOLDER_OPEN, bx + 17f, y + 8f + btnH / 2f, 12f,
-                Theme.onAccent(), 235, Alignment.CENTER_MIDDLE);
-        WsaTheme.text(vg, "Import", bx + 28f, y + 8f + btnH / 2f, Theme.onAccent(), 240, 9.2f,
-                true, Alignment.LEFT_MIDDLE);
-        musicHits.add(new RectHit(bx, y + 8f, importW, btnH, "IMPORT"));
 
-        float rx = bx - 6f - rescanW;
-        boolean rescanHover = contains(rx, y + 8f, rescanW, btnH, lastMouseX, lastMouseY);
-        if (rescanHover) vg.roundedRectangle(rx, y + 8f, rescanW, btnH, btnH / 2f, Theme.primary(18));
-        vg.roundedRectangleBorder(rx, y + 8f, rescanW, btnH, btnH / 2f, 1f, Theme.outline(), Border.INSIDE);
-        GuiKit.icon(vg, MaterialIcon.RELOAD, rx + rescanW / 2f, y + 8f + btnH / 2f, 12f,
-                rescanHover ? TEXT : MUTED, 230, Alignment.CENTER_MIDDLE);
-        musicHits.add(new RectHit(rx, y + 8f, rescanW, btnH, "RESCAN"));
-
-        float spW = 80f;
-        float spX = rx - 6f - spW;
-        if (spX < x + 92f) {
-            spW = 30f;
-            spX = rx - 6f - spW;
-        }
-        boolean spHover = contains(spX, y + 8f, spW, btnH, lastMouseX, lastMouseY);
-        boolean spConnected = SpotifyService.connected();
-        boolean spBusy = SpotifyService.status() == SpotifyService.Status.CONNECTING;
-        boolean spError = SpotifyService.status() == SpotifyService.Status.ERROR;
-        Color spFill = spConnected ? GuiKit.surface(Theme.secondaryContainer(), spHover ? 225 : 185)
-                : (spHover ? Theme.primary(32) : GuiKit.surface(Theme.surfaceContainerHighest(), 160));
-        vg.roundedRectangle(spX, y + 8f, spW, btnH, btnH / 2f, spFill);
-        vg.roundedRectangleBorder(spX, y + 8f, spW, btnH, btnH / 2f, 1f,
-                spConnected ? Theme.primary(120) : Theme.outlineVariant(140), Border.INSIDE);
-        Color spFg = spConnected ? Theme.onSecondaryContainer()
-                : (spError ? DANGER : (spHover ? TEXT : MUTED));
-        GuiKit.icon(vg, spBusy ? MaterialIcon.RELOAD : MaterialIcon.MUSIC_NOTE,
-                spX + (spW <= 32f ? spW / 2f : 16f), y + 8f + btnH / 2f, 12f,
-                spFg, 235, Alignment.CENTER_MIDDLE);
-        if (spW > 32f) {
-            WsaTheme.text(vg, "Spotify", spX + 28f, y + 8f + btnH / 2f, spFg, 235, 9.2f, true,
+        // Header: title + compact actions (import, rescan, Spotify, player).
+        float headerCy = y + 22f;
+        if (musicLibDetail) {
+            boolean backHover = contains(x + 10f, y + 8f, 28f, 28f, lastMouseX, lastMouseY);
+            GuiKit.iconButton(vg, x + 24f, headerCy, 26f, MaterialIcon.LEFT_ARROW,
+                    false, backHover, false);
+            musicHits.add(new RectHit(x + 10f, y + 8f, 28f, 28f, "LIB_BACK"));
+            WsaTheme.text(vg, "Playlist", x + 40f, headerCy, TEXT, 248, 11.8f, true,
+                    Alignment.LEFT_MIDDLE);
+        } else {
+            GuiKit.icon(vg, MaterialIcon.LIBRARY_MUSIC, x + 24f, headerCy, 13f,
+                    ACCENT, 230, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "Your Library", x + 37f, headerCy, TEXT, 248, 11.8f, true,
                     Alignment.LEFT_MIDDLE);
         }
-        if (spConnected) {
-            vg.circle(spX + spW - 8f, y + 8f + btnH / 2f, 2.4f, OK);
-        }
-        musicHits.add(new RectHit(spX, y + 8f, spW, btnH, "SPOTIFY_OPEN"));
 
-        float playerW = 82f;
-        float playerX = spX - 6f - playerW;
-        if (playerX < x + 84f) {
-            playerW = 30f;
-            playerX = spX - 6f - playerW;
-        }
-        boolean playerHover = contains(playerX, y + 8f, playerW, btnH, lastMouseX, lastMouseY);
-        vg.roundedRectangle(playerX, y + 8f, playerW, btnH, btnH / 2f,
-                playerHover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f)
-                        : GuiKit.surface(Theme.primaryContainer(), 185));
-        vg.roundedRectangleBorder(playerX, y + 8f, playerW, btnH, btnH / 2f, 1f,
-                Theme.primary(110), Border.INSIDE);
-        GuiKit.icon(vg, MaterialIcon.PLAY_ARROW, playerX + (playerW <= 32f ? playerW / 2f : 15f),
-                y + 8f + btnH / 2f, 12f, Theme.onPrimaryContainer(), 240, Alignment.CENTER_MIDDLE);
-        if (playerW > 32f) {
-            WsaTheme.text(vg, "Player", playerX + 26f, y + 8f + btnH / 2f,
-                    Theme.onPrimaryContainer(), 240, 9.2f, true, Alignment.LEFT_MIDDLE);
-        }
-        musicHits.add(new RectHit(playerX, y + 8f, playerW, btnH, "MUSIC_PLAYER"));
+        float actionSize = Math.clamp((w - 32f - 92f - 12f) / 4f, 20f, 26f);
+        float actionGap = 4f;
+        float actionCx = x + w - 12f - actionSize / 2f;
+        boolean playerHover = contains(actionCx - actionSize / 2f, headerCy - actionSize / 2f,
+                actionSize, actionSize, lastMouseX, lastMouseY);
+        vg.circle(actionCx, headerCy, actionSize / 2f,
+                playerHover ? Theme.mix(Theme.primaryContainer(), Theme.onPrimaryContainer(), 0.10f)
+                        : GuiKit.surface(Theme.primaryContainer(), 195));
+        GuiKit.icon(vg, MaterialIcon.PLAY_ARROW, actionCx, headerCy, actionSize * 0.54f,
+                Theme.onPrimaryContainer(), 240, Alignment.CENTER_MIDDLE);
+        musicHits.add(new RectHit(actionCx - actionSize / 2f - 2f, headerCy - actionSize / 2f - 2f,
+                actionSize + 4f, actionSize + 4f, "MUSIC_PLAYER"));
+        float spotifyCx = actionCx - actionSize - actionGap;
+        SpotifyService.Status spStatus = SpotifyService.status();
+        musicLibraryAction(vg, spotifyCx, headerCy, actionSize,
+                spStatus == SpotifyService.Status.CONNECTING ? MaterialIcon.RELOAD : MaterialIcon.MUSIC_NOTE,
+                "SPOTIFY_OPEN", spStatus == SpotifyService.Status.CONNECTED,
+                spStatus == SpotifyService.Status.ERROR, spStatus == SpotifyService.Status.CONNECTING);
+        float rescanCx = spotifyCx - actionSize - actionGap;
+        musicLibraryAction(vg, rescanCx, headerCy, actionSize, MaterialIcon.RELOAD,
+                "RESCAN", false, false, false);
+        float importCx = rescanCx - actionSize - actionGap;
+        musicLibraryAction(vg, importCx, headerCy, actionSize, MaterialIcon.FOLDER_OPEN,
+                "IMPORT", false, false, false);
 
-        GuiKit.hairline(vg, x + 14f, x + w - 14f, y + 38f, 155);
+        float listY;
+        if (musicLibDetail) {
+            GuiKit.hairline(vg, x + 14f, x + w - 14f, y + 45f, 140);
+            listY = y + 52f;
+        } else {
+            float chipY = y + 40f;
+            float chipGap = 5f;
+            float chipH = 24f;
+            float chipW = (w - 32f - chipGap * 3f) / 4f;
+            String[] labels = { "Playlists", "Liked", "Recent", "Local" };
+            for (int i = 0; i < labels.length; i++) {
+                float cx = x + 16f + i * (chipW + chipGap);
+                boolean hover = contains(cx, chipY, chipW, chipH, lastMouseX, lastMouseY);
+                float selectT = animStable("music:lib:chip:" + i, musicLibTab == i ? 1f : 0f, 18f);
+                float hoverT = animStable("music:lib:chipH:" + i, hover ? 1f : 0f, 20f);
+                GuiKit.chip(vg, cx, chipY, chipW, chipH, labels[i], selectT, hoverT);
+                musicHits.add(new RectHit(cx, chipY, chipW, chipH, "LIBTAB:" + i));
+            }
+            listY = y + 72f;
+        }
 
         String spotifyError = SpotifyService.connected() ? SpotifyService.errorMessage() : "";
         String error = !spotifyError.isBlank() ? spotifyError : MusicPlayer.errorMessage();
         String note = !error.isBlank() ? error : musicFeedback;
         float footerH = note.isBlank() ? 8f : 24f;
         musicListX = x;
-        musicListY = y + 46f;
+        musicListY = listY;
         musicListW = w;
-        musicListH = Math.max(20f, h - 46f - footerH - 4f);
-        float rowH = 42f;
-        float contentH = tracks.size() * rowH + 2f;
-        musicMaxScroll = Math.max(0f, contentH - musicListH);
-        musicScroll = Math.clamp(musicScroll, 0f, musicMaxScroll);
-        int currentIndex = MusicPlayer.currentIndex();
-        final float[] ryv = { musicListY - musicScroll };
-        List<RectHit> raw = new ArrayList<>();
+        musicListH = Math.max(20f, h - (listY - y) - footerH - 4f);
         final float viewTop = musicListY;
         final float viewBottom = musicListY + musicListH;
-        vg.scissor(x + 2f, musicListY, w - 4f, musicListH, () -> {
-            float ry = ryv[0];
-            for (int i = 0; i < tracks.size(); i++) {
-                if (ry + rowH > viewTop - 2f && ry < viewBottom + 2f) {
-                    renderMusicRow(vg, x + 10f, ry, w - 20f, rowH, i, tracks.get(i),
-                            i == currentIndex, raw);
+        final List<RectHit> raw = new ArrayList<>();
+
+        float contentH;
+        if (musicLibDetail) {
+            contentH = libraryDetailHeight();
+        } else {
+            contentH = switch (musicLibTab) {
+                case 1 -> {
+                    int count = SpotifyService.likedTracks().size();
+                    yield count == 0 ? 0f : 66f + count * 46f + 4f;
                 }
-                ry += rowH;
+                case 2 -> SpotifyService.recentTracks().size() * 46f + 4f;
+                case 3 -> MusicPlayer.tracks().size() * 42f + 2f;
+                default -> {
+                    int plCount = SpotifyService.playlists().size();
+                    boolean pinned = !SpotifyService.likedTracks().isEmpty();
+                    yield plCount == 0 ? 0f : (pinned ? 54f : 0f) + plCount * 48f + 4f;
+                }
+            };
+        }
+        musicMaxScroll = Math.max(0f, contentH - musicListH);
+        musicScroll = Math.clamp(musicScroll, 0f, musicMaxScroll);
+        final float scroll = musicScroll;
+
+        vg.scissor(x + 2f, viewTop, w - 4f, musicListH, () -> {
+            float ry = viewTop - scroll;
+            if (musicLibDetail) {
+                renderLibraryDetail(vg, x + 8f, ry, w - 16f, raw);
+            } else {
+                switch (musicLibTab) {
+                    case 1 -> renderLikedLibrary(vg, x + 8f, ry, w - 16f, raw);
+                    case 2 -> renderRecentLibrary(vg, x + 8f, ry, w - 16f, raw);
+                    case 3 -> renderLocalLibrary(vg, x + 8f, ry, w - 16f, raw);
+                    default -> renderPlaylistsLibrary(vg, x + 8f, ry, w - 16f, raw);
+                }
             }
-            if (tracks.isEmpty()) {
-                float mid = viewTop + musicListH * 0.5f;
-                GuiKit.icon(vg, MaterialIcon.QUEUE_MUSIC, x + w / 2f, mid - 28f, 28f,
-                        MUTED, 170, Alignment.CENTER_MIDDLE);
-                WsaTheme.text(vg, "Your library is empty", x + w / 2f, mid, TEXT, 220, 11f,
-                        true, Alignment.CENTER_MIDDLE);
-                GuiKit.textFitFont(vg, "Import MP3 or WAV files, or drop them on the window", x + w / 2f, mid + 17f, MUTED, 195, NVGFonts.INTER.getIdentifier(), 9.2f, Alignment.CENTER_MIDDLE, w - 32f);
+            // Empty, loading and error states stay fixed inside the viewport.
+            if (!musicLibDetail) {
+                float stateY = viewTop;
+                float stateH = musicListH;
+                if (musicLibTab == 0 && SpotifyService.playlists().isEmpty()) {
+                    renderPlaylistsEmptyState(vg, x + 8f, stateY, w - 16f, stateH, raw);
+                } else if (musicLibTab == 1 && SpotifyService.likedTracks().isEmpty()) {
+                    renderLikedEmptyState(vg, x + 8f, stateY, w - 16f, stateH, raw);
+                } else if (musicLibTab == 2 && SpotifyService.recentTracks().isEmpty()) {
+                    renderRecentEmptyState(vg, x + 8f, stateY, w - 16f, stateH, raw);
+                } else if (musicLibTab == 2 && SpotifyService.recentLoading()) {
+                    drawLibrarySkeleton(vg, x + 8f, stateY, w - 16f, 4);
+                } else if (musicLibTab == 3 && MusicPlayer.tracks().isEmpty()) {
+                    drawLibraryState(vg, x + 8f, stateY, w - 16f, stateH,
+                            MaterialIcon.FOLDER_OPEN, "No local tracks",
+                            "Import MP3 or WAV files, or drop them in llwvm/music",
+                            "Import", "IMPORT", ACCENT, raw);
+                }
             }
         });
+
         for (RectHit r : raw) {
             float ny1 = Math.max(r.y(), viewTop);
             float ny2 = Math.min(r.y() + r.h(), viewBottom);
@@ -2259,9 +2285,460 @@ public final class ClickGui extends Screen {
             vg.roundedRectangle(trackX, thumbY, 3f, thumbH, 1.5f, Theme.muted(165));
         }
         if (!note.isBlank()) {
-            GuiKit.textFitFont(vg, note, x + 16f, y + h - 15f, error.isBlank() ? MUTED : DANGER, 210, NVGFonts.INTER.getIdentifier(), 9f, Alignment.LEFT_MIDDLE, w - 32f);
+            GuiKit.textFitFont(vg, note, x + 16f, y + h - 15f, error.isBlank() ? MUTED : DANGER, 210,
+                    NVGFonts.INTER.getIdentifier(), 9f, Alignment.LEFT_MIDDLE, w - 32f);
         }
     }
+
+    private void musicLibraryAction(NVGU vg, float cx, float cy, float size, String glyph, String id,
+                                    boolean active, boolean alert, boolean busy) {
+        boolean hover = contains(cx - size / 2f, cy - size / 2f, size, size, lastMouseX, lastMouseY);
+        float r = size / 2f;
+        if (hover) {
+            vg.circle(cx, cy, r, Theme.onSurface(22));
+        } else if (active) {
+            vg.circle(cx, cy, r, GuiKit.surface(Theme.secondaryContainer(), 195));
+        }
+        Color fg = alert ? DANGER
+                : (active ? Theme.onSecondaryContainer() : (hover ? TEXT : MUTED));
+        GuiKit.icon(vg, glyph, cx, cy, size * 0.54f, fg, busy ? 135 : 235,
+                Alignment.CENTER_MIDDLE);
+        if (active) {
+            vg.circle(cx + r * 0.62f, cy - r * 0.62f, 2.2f, OK);
+        } else if (alert) {
+            vg.circle(cx + r * 0.62f, cy - r * 0.62f, 2.2f, DANGER);
+        }
+        musicHits.add(new RectHit(cx - r - 2f, cy - r - 2f, size + 4f, size + 4f, id));
+    }
+
+    private void renderPlaylistsLibrary(NVGU vg, float x, float y, float w, List<RectHit> raw) {
+        List<SpotifyService.Playlist> playlists = SpotifyService.playlists();
+        if (playlists.isEmpty()) return;
+        SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+        String activeContext = np != null && np.contextUri() != null ? np.contextUri() : "";
+        boolean activePlaying = np != null && np.playing();
+        float ry = y;
+        List<SpotifyService.Track> liked = SpotifyService.likedTracks();
+        if (!liked.isEmpty()) {
+            float rowH = 50f;
+            if (rowVisible(ry, rowH)) {
+            boolean hover = contains(x, ry + 2f, w, rowH - 4f, lastMouseX, lastMouseY);
+            if (hover) vg.roundedRectangle(x, ry + 2f, w, rowH - 4f, 14f, Theme.onSurface(18));
+            float coverSize = rowH - 14f;
+            float coverX = x + 6f;
+            float coverY = ry + 7f;
+            NVGUColour cover = vg.linearGradient(coverX, coverY, coverSize, coverSize,
+                    WsaTheme.withAlpha(Theme.primary(), 250),
+                    WsaTheme.withAlpha(Theme.mix(Theme.primary(), Theme.secondary(), 0.55f), 245),
+                    LinearGradientDirection.DIAGONAL_LEFT_TO_RIGHT_DOWN);
+            vg.roundedRectangle(coverX, coverY, coverSize, coverSize, 10f, cover);
+            GuiKit.icon(vg, MaterialIcon.HEART, coverX + coverSize / 2f, coverY + coverSize / 2f,
+                    14f, Theme.onPrimary(), 240, Alignment.CENTER_MIDDLE);
+            float tx = coverX + coverSize + 10f;
+            float right = x + w - 10f;
+            GuiKit.textFitFont(vg, "Liked Songs", tx, ry + rowH / 2f - 6f, hover ? TEXT : Theme.text(),
+                    245, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.6f, Alignment.LEFT_MIDDLE,
+                    Math.max(30f, right - 28f - tx));
+            GuiKit.textFitFont(vg, liked.size() + (liked.size() == 1 ? " song" : " songs"),
+                    tx, ry + rowH / 2f + 8f, MUTED, 190,
+                    NVGFonts.INTER.getIdentifier(), 8.7f, Alignment.LEFT_MIDDLE,
+                    Math.max(30f, right - 28f - tx));
+            if (hover) vg.circle(right - 10f, ry + rowH / 2f, 13f, Theme.onSurface(18));
+            GuiKit.icon(vg, MaterialIcon.PLAY_ARROW, right - 10f, ry + rowH / 2f, 13f,
+                    hover ? ACCENT : MUTED, hover ? 235 : 115, Alignment.CENTER_MIDDLE);
+            raw.add(new RectHit(x, ry, w, rowH, "SP_LIKED_TAB"));
+            raw.add(new RectHit(right - 26f, ry + 4f, 28f, rowH - 8f, "SP_LIKED_PLAY"));
+            }
+            ry += 54f;
+        }
+        for (int i = 0; i < playlists.size(); i++) {
+            SpotifyService.Playlist playlist = playlists.get(i);
+            if (rowVisible(ry, 48f)) {
+                renderSpotifyPlaylistRow(vg, x, ry, w, 48f, i, playlist,
+                        activePlaying && playlist.uri() != null && playlist.uri().equals(activeContext), raw);
+            }
+            ry += 48f;
+        }
+    }
+
+    private boolean rowVisible(float y, float h) {
+        return y + h >= musicListY - 2f && y <= musicListY + musicListH + 2f;
+    }
+
+    private void renderSpotifyPlaylistRow(NVGU vg, float x, float y, float w, float h, int index,
+                                          SpotifyService.Playlist playlist, boolean active,
+                                          List<RectHit> raw) {
+        boolean hover = contains(x, y + 2f, w, h - 4f, lastMouseX, lastMouseY);
+        if (active) {
+            vg.roundedRectangle(x, y + 2f, w, h - 4f, 14f,
+                    GuiKit.surface(Theme.secondaryContainer(), 185));
+        } else if (hover) {
+            vg.roundedRectangle(x, y + 2f, w, h - 4f, 14f, Theme.onSurface(18));
+        }
+        float coverSize = h - 14f;
+        drawLibraryCover(vg, playlist.imageUrl(), x + 6f, y + 7f, coverSize, 10f,
+                MaterialIcon.LIBRARY_MUSIC);
+        float tx = x + 6f + coverSize + 10f;
+        float right = x + w - 10f;
+        boolean showEq = active;
+        if (hover && !showEq) vg.circle(right - 10f, y + h / 2f, 12f, Theme.onSurface(18));
+        GuiKit.icon(vg, showEq ? MaterialIcon.GRAPHIC_EQ : MaterialIcon.PLAY_ARROW,
+                right - 10f, y + h / 2f, 13f,
+                showEq ? ACCENT : (hover ? ACCENT : MUTED),
+                showEq ? 240 : (hover ? 235 : 115), Alignment.CENTER_MIDDLE);
+        float textW = Math.max(24f, right - 28f - tx);
+        GuiKit.textFitFont(vg, playlist.name(), tx, y + h / 2f - 6f,
+                active ? Theme.onSecondaryContainer() : (hover ? TEXT : Theme.text()),
+                245, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.6f, Alignment.LEFT_MIDDLE, textW);
+        String owner = playlist.owner() == null || playlist.owner().isBlank()
+                ? "Spotify" : playlist.owner();
+        String meta = owner + "  ·  " + playlist.trackCount()
+                + (playlist.trackCount() == 1 ? " track" : " tracks");
+        GuiKit.textFitFont(vg, meta, tx, y + h / 2f + 8f,
+                active ? Theme.onSecondaryContainer(190) : MUTED, 190,
+                NVGFonts.INTER.getIdentifier(), 8.7f, Alignment.LEFT_MIDDLE, textW);
+        raw.add(new RectHit(x, y, w, h, "SP_PLAYLIST:" + index));
+        raw.add(new RectHit(right - 26f, y + 4f, 28f, h - 8f, "SP_PLAYLIST_PLAY:" + index));
+    }
+
+    private void renderLikedLibrary(NVGU vg, float x, float y, float w, List<RectHit> raw) {
+        List<SpotifyService.Track> tracks = SpotifyService.likedTracks();
+        if (tracks.isEmpty()) return;
+        renderLikedHero(vg, x, y, w, 58f, Math.max(SpotifyService.likedTotal(), tracks.size()), raw);
+        renderTrackListRows(vg, x, y + 66f, w, tracks, "SP_LIKED:", raw);
+    }
+
+    private void renderLikedHero(NVGU vg, float x, float y, float w, float h, int total,
+                                 List<RectHit> raw) {
+        boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
+        NVGUColour gradient = vg.linearGradient(x, y, w, h,
+                WsaTheme.withAlpha(Theme.mix(Theme.primary(), Theme.secondary(), 0.30f), 248),
+                WsaTheme.withAlpha(Theme.mix(Theme.primary(), Theme.secondary(), 0.72f), 242),
+                LinearGradientDirection.LEFT_TO_RIGHT);
+        vg.roundedRectangle(x, y, w, h, 16f, gradient);
+        vg.circle(x + 29f, y + h / 2f, 17f, new Color(255, 255, 255, 36));
+        GuiKit.icon(vg, MaterialIcon.HEART, x + 29f, y + h / 2f, 16f,
+                Theme.onPrimary(), 245, Alignment.CENTER_MIDDLE);
+        float tx = x + 54f;
+        float right = x + w - 14f;
+        float playSize = 30f;
+        GuiKit.textFitFont(vg, "Liked Songs", tx, y + h / 2f - 8f, Theme.onPrimary(), 250,
+                NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12f, Alignment.LEFT_MIDDLE,
+                Math.max(30f, right - playSize - 8f - tx));
+        GuiKit.textFitFont(vg, total + (total == 1 ? " song" : " songs"), tx, y + h / 2f + 9f,
+                Theme.onPrimary(205), 215, NVGFonts.INTER.getIdentifier(), 9f,
+                Alignment.LEFT_MIDDLE, Math.max(30f, right - playSize - 8f - tx));
+        float pcx = right - playSize / 2f;
+        vg.circle(pcx, y + h / 2f, playSize / 2f + (hover ? 1.5f : 0f),
+                new Color(255, 255, 255, hover ? 62 : 44));
+        GuiKit.icon(vg, MaterialIcon.PLAY_ARROW, pcx, y + h / 2f, 15f,
+                Theme.onPrimary(), 245, Alignment.CENTER_MIDDLE);
+        raw.add(new RectHit(x, y, w, h, "SP_LIKED_PLAY"));
+    }
+
+    private void renderRecentLibrary(NVGU vg, float x, float y, float w, List<RectHit> raw) {
+        List<SpotifyService.Track> tracks = SpotifyService.recentTracks();
+        if (tracks.isEmpty()) return;
+        renderTrackListRows(vg, x, y, w, tracks, "SP_RECENT:", raw);
+    }
+
+    private void renderTrackListRows(NVGU vg, float x, float y, float w,
+                                     List<SpotifyService.Track> tracks, String hitPrefix,
+                                     List<RectHit> raw) {
+        SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+        String activeId = np != null && np.id() != null ? np.id() : "";
+        boolean playing = np != null && np.playing();
+        float ry = y;
+        for (int i = 0; i < tracks.size(); i++) {
+            SpotifyService.Track track = tracks.get(i);
+            if (rowVisible(ry, 46f)) {
+                boolean active = !activeId.isBlank() && activeId.equals(track.id());
+                renderSpotifyTrackRow(vg, x, ry, w, 46f, i, track, hitPrefix,
+                        active, active && playing, raw);
+            }
+            ry += 46f;
+        }
+    }
+
+    private void renderSpotifyTrackRow(NVGU vg, float x, float y, float w, float h, int index,
+                                       SpotifyService.Track track, String hitPrefix,
+                                       boolean active, boolean activePlaying, List<RectHit> raw) {
+        boolean hover = contains(x, y + 2f, w, h - 4f, lastMouseX, lastMouseY);
+        if (active) {
+            vg.roundedRectangle(x, y + 2f, w, h - 4f, 14f,
+                    GuiKit.surface(Theme.secondaryContainer(), 185));
+        } else if (hover) {
+            vg.roundedRectangle(x, y + 2f, w, h - 4f, 14f, Theme.onSurface(18));
+        }
+        float coverSize = h - 14f;
+        drawLibraryCover(vg, track.imageUrl(), x + 6f, y + 7f, coverSize, 9f,
+                MaterialIcon.MUSIC_NOTE);
+        float tx = x + 6f + coverSize + 10f;
+        float right = x + w - 10f;
+        if (active) {
+            GuiKit.icon(vg, MaterialIcon.GRAPHIC_EQ, right - 11f, y + h / 2f, 13f,
+                    ACCENT, 240, Alignment.CENTER_MIDDLE);
+        } else if (hover) {
+            vg.circle(right - 11f, y + h / 2f, 12f, Theme.onSurface(18));
+            GuiKit.icon(vg, MaterialIcon.PLAY_ARROW, right - 11f, y + h / 2f, 13f,
+                    ACCENT, 235, Alignment.CENTER_MIDDLE);
+        } else {
+            WsaTheme.text(vg, formatTime(track.durationMs()), right, y + h / 2f, MUTED, 185,
+                    8.8f, true, Alignment.RIGHT_MIDDLE);
+        }
+        float textW = Math.max(24f, right - 28f - tx);
+        GuiKit.textFitFont(vg, track.title(), tx, y + h / 2f - 6f,
+                active ? Theme.onSecondaryContainer() : (hover ? TEXT : Theme.text()),
+                245, NVGFonts.INTER_MEDIUM.getIdentifier(), 10.2f, Alignment.LEFT_MIDDLE, textW);
+        String artists = track.artists() == null || track.artists().isBlank()
+                ? "Spotify" : track.artists();
+        GuiKit.textFitFont(vg, artists, tx, y + h / 2f + 8f,
+                active ? Theme.onSecondaryContainer(190) : MUTED, 190,
+                NVGFonts.INTER.getIdentifier(), 8.6f, Alignment.LEFT_MIDDLE, textW);
+        raw.add(new RectHit(x, y, w, h, hitPrefix + index));
+    }
+
+    private void renderLocalLibrary(NVGU vg, float x, float y, float w, List<RectHit> raw) {
+        List<MusicPlayer.Track> tracks = MusicPlayer.tracks();
+        if (tracks.isEmpty()) return;
+        int currentIndex = MusicPlayer.currentIndex();
+        float ry = y;
+        for (int i = 0; i < tracks.size(); i++) {
+            if (rowVisible(ry, 42f)) {
+                renderMusicRow(vg, x, ry, w, 42f, i, tracks.get(i), i == currentIndex, raw);
+            }
+            ry += 42f;
+        }
+    }
+
+    private void renderPlaylistsEmptyState(NVGU vg, float x, float y, float w, float h,
+                                           List<RectHit> raw) {
+        if (SpotifyService.playlistsLoading()) {
+            drawLibrarySkeleton(vg, x, y, w, 4);
+            return;
+        }
+        String error = SpotifyService.playlistsError();
+        if (error != null && !error.isBlank()) {
+            drawLibraryState(vg, x, y, w, h, MaterialIcon.SYNC_PROBLEM,
+                    "Couldn't load playlists", error, "Retry", "LIB_REFRESH", DANGER, raw);
+            return;
+        }
+        SpotifyService.Status status = SpotifyService.status();
+        if (!SpotifyService.connected()) {
+            boolean connecting = status == SpotifyService.Status.CONNECTING;
+            drawLibraryState(vg, x, y, w, h, MaterialIcon.MUSIC_NOTE,
+                    "Connect Spotify",
+                    connecting ? "Waiting for your browser login" : "Sync playlists, liked songs and recently played",
+                    connecting ? "Cancel" : "Connect", "LIB_CONNECT", ACCENT, raw);
+            return;
+        }
+        drawLibraryState(vg, x, y, w, h, MaterialIcon.LIBRARY_MUSIC, "No playlists yet",
+                "Playlists from your Spotify account will show up here", null, null, MUTED, raw);
+    }
+
+    private void renderLikedEmptyState(NVGU vg, float x, float y, float w, float h,
+                                       List<RectHit> raw) {
+        if (SpotifyService.likedLoading()) {
+            drawLibrarySkeleton(vg, x, y, w, 4);
+            return;
+        }
+        if (!SpotifyService.connected()) {
+            boolean connecting = SpotifyService.status() == SpotifyService.Status.CONNECTING;
+            drawLibraryState(vg, x, y, w, h, MaterialIcon.HEART, "Connect Spotify",
+                    connecting ? "Waiting for your browser login" : "Sync playlists, liked songs and recently played",
+                    connecting ? "Cancel" : "Connect", "LIB_CONNECT", ACCENT, raw);
+            return;
+        }
+        drawLibraryState(vg, x, y, w, h, MaterialIcon.HEART, "No liked songs yet",
+                "Tap the heart on any track to save it here", null, null, MUTED, raw);
+    }
+
+    private void renderRecentEmptyState(NVGU vg, float x, float y, float w, float h,
+                                        List<RectHit> raw) {
+        if (SpotifyService.recentLoading()) {
+            drawLibrarySkeleton(vg, x, y, w, 4);
+            return;
+        }
+        if (!SpotifyService.connected()) {
+            boolean connecting = SpotifyService.status() == SpotifyService.Status.CONNECTING;
+            drawLibraryState(vg, x, y, w, h, MaterialIcon.CLOCK, "Connect Spotify",
+                    connecting ? "Waiting for your browser login" : "Sync playlists, liked songs and recently played",
+                    connecting ? "Cancel" : "Connect", "LIB_CONNECT", ACCENT, raw);
+            return;
+        }
+        drawLibraryState(vg, x, y, w, h, MaterialIcon.CLOCK, "Nothing played yet",
+                "Play something on Spotify and it will appear here", null, null, MUTED, raw);
+    }
+
+    private void drawLibraryState(NVGU vg, float x, float y, float w, float h,
+                                  String icon, String title, String body,
+                                  String actionLabel, String actionId, Color tint,
+                                  List<RectHit> raw) {
+        boolean compact = h < 128f;
+        float cy = y + (compact ? h * 0.30f : Math.min(h * 0.30f, 86f));
+        float radius = compact ? 18f : 24f;
+        vg.circle(x + w / 2f, cy, radius, GuiKit.surface(Theme.secondaryContainer(), 185));
+        GuiKit.icon(vg, icon, x + w / 2f, cy, compact ? 15f : 20f, tint, 235,
+                Alignment.CENTER_MIDDLE);
+        float titleY = cy + (compact ? 25f : 37f);
+        float bodyY = titleY + 16f;
+        GuiKit.textFitFont(vg, title, x + w / 2f, titleY, TEXT, 240,
+                NVGFonts.INTER_SEMIBOLD.getIdentifier(), compact ? 10f : 11f,
+                Alignment.CENTER_MIDDLE, w - 24f);
+        GuiKit.textFitFont(vg, body, x + w / 2f, bodyY, MUTED, 205,
+                NVGFonts.INTER.getIdentifier(), 8.9f, Alignment.CENTER_MIDDLE, w - 30f);
+        if (actionLabel != null && actionId != null) {
+            if (compact) {
+                raw.add(new RectHit(x, y, w, h, actionId));
+            } else {
+                float bw = 112f;
+                float bh = 28f;
+                float bx = x + (w - bw) / 2f;
+                float by = bodyY + 24f;
+                boolean hover = contains(bx, by, bw, bh, lastMouseX, lastMouseY);
+                vg.roundedRectangle(bx, by, bw, bh, bh / 2f,
+                        hover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f) : Theme.primary());
+                GuiKit.textFitFont(vg, actionLabel, bx + bw / 2f, by + bh / 2f,
+                        Theme.onAccent(), 245, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.2f,
+                        Alignment.CENTER_MIDDLE, bw - 18f);
+                raw.add(new RectHit(bx, by, bw, bh, actionId));
+            }
+        }
+    }
+
+    private void drawLibrarySkeleton(NVGU vg, float x, float y, float w, int rows) {
+        float pulse = 0.55f + 0.45f * (float) (0.5 + 0.5 * Math.sin(System.nanoTime() * 0.000000004));
+        int alpha = Math.round(70f + 65f * pulse);
+        for (int i = 0; i < rows; i++) {
+            float ry = y + 5f + i * 46f;
+            vg.roundedRectangle(x + 6f, ry, 32f, 32f, 10f,
+                    Theme.surfaceContainerHighest(alpha));
+            vg.roundedRectangle(x + 48f, ry + 5f, Math.min(w * 0.46f, 150f), 8f, 4f,
+                    Theme.surfaceContainerHighest(alpha));
+            vg.roundedRectangle(x + 48f, ry + 19f, Math.min(w * 0.30f, 96f), 6f, 3f,
+                    Theme.surfaceContainerHighest(Math.round(alpha * 0.72f)));
+        }
+    }
+
+    private void drawLibraryCover(NVGU vg, String url, float x, float y, float size,
+                                  float radius, String fallbackIcon) {
+        String texture = ensureLibraryTexture(vg, url);
+        boolean drawn = false;
+        if (texture != null) {
+            try {
+                vg.texturedRoundedRectangle(x, y, size, size, radius, texture);
+                drawn = true;
+            } catch (Exception ignored) {
+            }
+        }
+        if (!drawn) {
+            vg.roundedRectangle(x, y, size, size, radius,
+                    GuiKit.surface(Theme.surfaceContainerHighest(), 190));
+            GuiKit.icon(vg, fallbackIcon, x + size / 2f, y + size / 2f, size * 0.42f,
+                    MUTED, 220, Alignment.CENTER_MIDDLE);
+        }
+        vg.roundedRectangleBorder(x, y, size, size, radius, 1f,
+                Theme.outlineVariant(95), Border.INSIDE);
+    }
+
+    private String ensureLibraryTexture(NVGU vg, String url) {
+        if (url == null || url.isBlank()) return null;
+        String key = "llwvm-art-" + Integer.toHexString(url.hashCode());
+        if (vg.hasTexture(key)) return key;
+        byte[] bytes = SpotifyService.imageBytes(url);
+        if (bytes == null || bytes.length == 0) return null;
+        try {
+            vg.createTexture(key, new java.io.ByteArrayInputStream(bytes));
+        } catch (Exception ignored) {
+            return null;
+        }
+        return vg.hasTexture(key) ? key : null;
+    }
+
+    private float libraryDetailHeight() {
+        SpotifyService.Detail detail = SpotifyService.detail();
+        int count = detail == null ? 0 : detail.tracks().size();
+        if (SpotifyService.detailLoading() && count == 0) return 0f;
+        return 82f + Math.max(count, 1) * 46f + 4f;
+    }
+
+    private void renderLibraryDetail(NVGU vg, float x, float y, float w, List<RectHit> raw) {
+        SpotifyService.Detail detail = SpotifyService.detail();
+        boolean loading = SpotifyService.detailLoading();
+        String error = SpotifyService.detailError();
+        if (detail == null || (loading && detail.tracks().isEmpty())) {
+            drawLibrarySkeleton(vg, x, y + 8f, w, 5);
+            return;
+        }
+        if (error != null && !error.isBlank() && detail.tracks().isEmpty()) {
+            drawLibraryState(vg, x, y, w, musicListH, MaterialIcon.SYNC_PROBLEM,
+                    "Couldn't load playlist", error, "Retry", "LIB_DETAIL_RETRY", DANGER, raw);
+            return;
+        }
+        float hy = y + 8f;
+        drawLibraryCover(vg, detail.imageUrl(), x + 6f, hy, 56f, 14f,
+                MaterialIcon.LIBRARY_MUSIC);
+        float tx = x + 72f;
+        float right = x + w - 8f;
+        float playSize = 30f;
+        float titleW = Math.max(30f, right - playSize - 8f - tx);
+        GuiKit.textFitFont(vg, detail.title() == null || detail.title().isBlank() ? "Playlist" : detail.title(),
+                tx, hy + 16f, TEXT, 248, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 12f,
+                Alignment.LEFT_MIDDLE, titleW);
+        String sub = detail.subtitle() == null || detail.subtitle().isBlank()
+                ? "Spotify" : detail.subtitle();
+        GuiKit.textFitFont(vg, sub, tx, hy + 34f, MUTED, 205,
+                NVGFonts.INTER.getIdentifier(), 9f, Alignment.LEFT_MIDDLE, titleW);
+        int count = detail.tracks().size();
+        GuiKit.textFitFont(vg, count + (count == 1 ? " track" : " tracks"), tx, hy + 49f,
+                MUTED, 185, NVGFonts.INTER.getIdentifier(), 8.7f, Alignment.LEFT_MIDDLE, titleW);
+        float pcx = right - playSize / 2f;
+        boolean playHover = contains(pcx - playSize / 2f, hy + 28f - playSize / 2f,
+                playSize, playSize, lastMouseX, lastMouseY);
+        vg.circle(pcx, hy + 28f, playSize / 2f,
+                playHover ? Theme.mix(Theme.primary(), Theme.onPrimary(), 0.10f) : Theme.primary());
+        GuiKit.icon(vg, MaterialIcon.PLAY_ARROW, pcx, hy + 28f, 15f,
+                Theme.onAccent(), 245, Alignment.CENTER_MIDDLE);
+        raw.add(new RectHit(pcx - playSize / 2f, hy + 28f - playSize / 2f, playSize, playSize,
+                "SP_DETAIL_PLAY"));
+
+        float rowY = y + 82f;
+        if (detail.tracks().isEmpty()) {
+            GuiKit.textFitFont(vg, "No tracks in this playlist", x + w / 2f,
+                    rowY + 18f, MUTED, 205, NVGFonts.INTER.getIdentifier(), 9.4f,
+                    Alignment.CENTER_MIDDLE, w - 24f);
+            return;
+        }
+        SpotifyService.NowPlaying np = SpotifyService.nowPlaying();
+        String activeId = np != null && np.id() != null ? np.id() : "";
+        boolean playing = np != null && np.playing();
+        for (int i = 0; i < detail.tracks().size(); i++) {
+            SpotifyService.Track track = detail.tracks().get(i);
+            if (rowVisible(rowY, 46f)) {
+                boolean active = !activeId.isBlank() && activeId.equals(track.id());
+                renderSpotifyTrackRow(vg, x, rowY, w, 46f, i, track, "SP_DETAIL:",
+                        active, active && playing, raw);
+            }
+            rowY += 46f;
+        }
+    }
+
+    private void playSpotifyTracks(List<SpotifyService.Track> tracks, int startIndex) {
+        if (tracks == null || tracks.isEmpty()) return;
+        if (!SpotifyService.connected()) {
+            spotifyFeedback = "Connect Spotify to play";
+            openSpotifyDialog();
+            return;
+        }
+        List<String> uris = new ArrayList<>(tracks.size());
+        for (SpotifyService.Track track : tracks) {
+            if (track.uri() != null && !track.uri().isBlank()) uris.add(track.uri());
+        }
+        if (uris.isEmpty()) return;
+        MusicPlayer.useSpotifySource();
+        SpotifyService.playUris(uris, Math.clamp(startIndex, 0, uris.size() - 1), null);
+    }
+
 
     private void renderMusicRow(NVGU vg, float x, float y, float w, float h, int index,
                                 MusicPlayer.Track track, boolean current, List<RectHit> raw) {
@@ -3198,6 +3675,105 @@ public final class ClickGui extends Screen {
                 } else if (id.startsWith("TRACK:")) {
                     try {
                         MusicPlayer.playIndex(Integer.parseInt(id.substring(6)));
+                    } catch (NumberFormatException ignored) {
+                    }
+                } else if (id.startsWith("LIBTAB:")) {
+                    try {
+                        int next = Integer.parseInt(id.substring(7));
+                        if (next != musicLibTab || musicLibDetail) {
+                            musicLibTab = Math.clamp(next, 0, 3);
+                            musicScroll = 0f;
+                        }
+                        if (musicLibDetail) {
+                            musicLibDetail = false;
+                            musicLibDetailId = "";
+                            SpotifyService.clearDetail();
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                } else if (id.equals("LIB_BACK")) {
+                    musicLibDetail = false;
+                    musicLibDetailId = "";
+                    musicScroll = 0f;
+                    SpotifyService.clearDetail();
+                } else if (id.equals("LIB_REFRESH")) {
+                    if (SpotifyService.connected()) SpotifyService.refreshLibrary();
+                    else openSpotifyDialog();
+                } else if (id.equals("LIB_CONNECT")) {
+                    openSpotifyDialog();
+                } else if (id.equals("LIB_DETAIL_RETRY")) {
+                    if (!musicLibDetailId.isBlank()) SpotifyService.openPlaylist(musicLibDetailId);
+                } else if (id.equals("SP_LIKED_TAB")) {
+                    musicLibTab = 1;
+                    musicScroll = 0f;
+                } else if (id.equals("SP_LIKED_PLAY")) {
+                    playSpotifyTracks(SpotifyService.likedTracks(), 0);
+                } else if (id.startsWith("SP_LIKED:")) {
+                    try {
+                        playSpotifyTracks(SpotifyService.likedTracks(),
+                                Integer.parseInt(id.substring(9)));
+                    } catch (NumberFormatException ignored) {
+                    }
+                } else if (id.startsWith("SP_RECENT:")) {
+                    try {
+                        playSpotifyTracks(SpotifyService.recentTracks(),
+                                Integer.parseInt(id.substring(10)));
+                    } catch (NumberFormatException ignored) {
+                    }
+                } else if (id.startsWith("SP_PLAYLIST_PLAY:")) {
+                    try {
+                        List<SpotifyService.Playlist> playlists = SpotifyService.playlists();
+                        int idx = Integer.parseInt(id.substring(17));
+                        if (idx >= 0 && idx < playlists.size()) {
+                            SpotifyService.Playlist playlist = playlists.get(idx);
+                            if (!SpotifyService.connected()) {
+                                spotifyFeedback = "Connect Spotify to play";
+                                openSpotifyDialog();
+                            } else {
+                                MusicPlayer.useSpotifySource();
+                                SpotifyService.playContext(playlist.uri());
+                                musicFeedback = "Playing " + playlist.name();
+                            }
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                } else if (id.startsWith("SP_PLAYLIST:")) {
+                    try {
+                        List<SpotifyService.Playlist> playlists = SpotifyService.playlists();
+                        int idx = Integer.parseInt(id.substring(12));
+                        if (idx >= 0 && idx < playlists.size()) {
+                            SpotifyService.Playlist playlist = playlists.get(idx);
+                            musicLibDetail = true;
+                            musicLibDetailId = playlist.id();
+                            musicScroll = 0f;
+                            SpotifyService.openPlaylist(playlist.id());
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                } else if (id.equals("SP_DETAIL_PLAY")) {
+                    SpotifyService.Detail detail = SpotifyService.detail();
+                    if (detail != null) playSpotifyTracks(detail.tracks(), 0);
+                } else if (id.startsWith("SP_DETAIL:")) {
+                    try {
+                        SpotifyService.Detail detail = SpotifyService.detail();
+                        if (detail != null) {
+                            int idx = Integer.parseInt(id.substring(10));
+                            if (!SpotifyService.connected()) {
+                                spotifyFeedback = "Connect Spotify to play";
+                                openSpotifyDialog();
+                            } else {
+                                List<String> uris = new ArrayList<>();
+                                for (SpotifyService.Track track : detail.tracks()) {
+                                    if (track.uri() != null && !track.uri().isBlank()) uris.add(track.uri());
+                                }
+                                if (!uris.isEmpty()) {
+                                    MusicPlayer.useSpotifySource();
+                                    SpotifyService.playUris(uris,
+                                            Math.clamp(idx, 0, uris.size() - 1),
+                                            detail.contextUri());
+                                }
+                            }
+                        }
                     } catch (NumberFormatException ignored) {
                     }
                 }

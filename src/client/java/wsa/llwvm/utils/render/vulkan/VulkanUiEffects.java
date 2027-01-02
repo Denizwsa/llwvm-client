@@ -775,7 +775,7 @@ public final class VulkanUiEffects {
         long pixels = (long) width * height;
         if (pixels >= 7_000_000L)
             return 4;
-        if (pixels >= 2_000_000L)
+        if (pixels >= 4_000_000L)
             return 3;
         return HUD_BLUR_BASE_DOWNSCALE;
     }

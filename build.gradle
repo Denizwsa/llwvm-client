@@ -66,11 +66,11 @@ dependencies {
     // NanoVG UI stack
     implementation platform("org.lwjgl:lwjgl-bom:3.4.3")
     implementation 'org.lwjgl:lwjgl-nanovg'
-    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3") { transitive = false })
-    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-windows") { transitive = false })
-    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-linux") { transitive = false })
-    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-macos") { transitive = false })
-    include(implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-macos-arm64") { transitive = false })
+    implementation("org.lwjgl:lwjgl-nanovg:3.4.3") { transitive = false }
+    implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-windows") { transitive = false }
+    implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-linux") { transitive = false }
+    implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-macos") { transitive = false }
+    implementation("org.lwjgl:lwjgl-nanovg:3.4.3:natives-macos-arm64") { transitive = false }
     implementation 'org.lwjgl:lwjgl-stb'
     runtimeOnly 'org.lwjgl:lwjgl-stb::natives-windows'
     runtimeOnly 'org.lwjgl:lwjgl-stb::natives-linux'
@@ -113,4 +113,20 @@ java {
     sourceCompatibility = javaVersion
     targetCompatibility = javaVersion
     withSourcesJar()
+}
+
+// Unpack LWJGL NanoVG classes and natives into the root mod jar so they never
+// depend on nested-jar loading (prevents NoClassDefFoundError for NVGGlyphPosition).
+tasks.named('jar', Jar).configure {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from({
+        configurations.runtimeClasspath
+                .filter { it.name.startsWith('lwjgl-nanovg-3.4.3') }
+                .collect { zipTree(it) }
+    }) {
+        exclude 'META-INF/**'
+        exclude 'fabric.mod.json'
+        exclude '**/module-info.class'
+        exclude '**/*.sha1'
+    }
 }

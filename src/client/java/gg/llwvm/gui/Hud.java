@@ -24,6 +24,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
+import org.nvgu.util.NVGUColour;
 import wsa.llwvm.Client;
 import wsa.llwvm.feature.hud.HudLayout;
 import wsa.llwvm.hacks.ModuleManager;
@@ -146,6 +147,7 @@ public final class Hud {
     private static float appear;
     private static long lastTargetNanos;
     private static float lastTargetHealth = -1f;
+    private static float dispTargetHealth = 1f;
     private static int lastTargetHurtTime;
     private static long damageFlashStartNanos;
     private static long lastParticleNanos;
@@ -791,9 +793,9 @@ public final class Hud {
         }
 
         float scale = TARGET_SCALE.getFloat();
-        float w = 198f * scale;
-        float h = 56f * scale;
-        float radius = 16f * scale;
+        float w = 226f * scale;
+        float h = 68f * scale;
+        float radius = 18f * scale;
         boolean editor = isEditorActive();
         long now = System.nanoTime();
         float dt = lastTargetNanos == 0 ? 0.016f
@@ -829,15 +831,19 @@ public final class Hud {
         }
 
         UUID id = player.getUUID();
+        float health = player.getHealth();
+        float maxHealth = Math.max(1f, player.getMaxHealth());
+        float ratio = Math.clamp(health / maxHealth, 0f, 1f);
         if (!id.equals(lastTargetId)) {
             resetHeadRequest();
             lastTargetId = id;
             dispX = desiredX;
             dispY = desiredY;
             appear = editor ? 1f : 0f;
-            lastTargetHealth = player.getHealth();
+            lastTargetHealth = health;
             lastTargetHurtTime = player.hurtTime;
             damageFlashStartNanos = 0L;
+            dispTargetHealth = ratio;
             PARTICLES.clear();
         }
         if (editor) {
@@ -849,11 +855,12 @@ public final class Hud {
             dispY = WsaTheme.approach(dispY, desiredY, dt, 11f);
             appear = WsaTheme.approach(appear, 1f, dt, 7f);
         }
+        dispTargetHealth = WsaTheme.approach(dispTargetHealth, ratio, dt, 9f);
+        float shownRatio = Math.clamp(dispTargetHealth, 0f, 1f);
         float x = dispX;
-        float y = dispY + (1f - appear) * 8f * scale;
+        float y = dispY + (1f - appear) * 10f * scale;
 
         // Hit feedback: health drop or a fresh hurt-time pulse on the current target.
-        float health = player.getHealth();
         int hurtTime = player.hurtTime;
         boolean damaged = health < lastTargetHealth - 0.01f
                 || (hurtTime > lastTargetHurtTime && hurtTime >= 8);
@@ -876,54 +883,139 @@ public final class Hud {
             }
         }
         float fade = Math.clamp(appear, 0f, 1f);
-        if (flash > 0.01f) {
-            WsaTheme.glow(vg, x - 1f, y - 1f, w + 2f, h + 2f, radius, DANGER,
-                    (int) (235 * flash * fade));
-        }
-        glassPanel(vg, x, y, w, h, radius, (int) (182 * fade));
-        if (flash > 0.01f) {
-            vg.roundedRectangleBorder(x, y, w, h, radius, 1.4f,
-                    new Color(DANGER.getRed(), DANGER.getGreen(), DANGER.getBlue(),
-                            (int) (230 * flash * fade)), org.nvgu.util.Border.INSIDE);
-        }
+        Color healthColor = healthColour(ratio);
+        float pulse = 0.5f + 0.5f * (float) Math.sin(now * 0.0000000032);
+        Color glowColor = Theme.mix(ACCENT, healthColor, 0.55f);
+        final float targetX = x;
+        final float targetY = y;
+        final float targetFlash = flash;
+        final float healthRatio = ratio;
 
-        float headSize = 40f * scale;
-        float headX = x + 8f * scale;
-        float headY = y + 8f * scale;
-        String headTex = ensureHeadTexture(vg, player);
-        if (headTex != null) {
-            try {
-                vg.texturedRoundedRectangle(headX, headY, headSize, headSize, 11f * scale, headTex);
-            } catch (Exception ignored) {
+        vg.globalAlpha(fade, () -> {
+            if (effectsEnabled()) {
+                vg.beginEffectBatch();
+                vg.shadowRoundedRectangle(targetX, targetY, w, h, radius, 18f * scale,
+                        1.2f * scale, 0f, 1.5f * scale,
+                        WsaTheme.withAlpha(glowColor, Math.round(62f + 34f * pulse)));
+                if (targetFlash > 0.01f) {
+                    vg.shadowRoundedRectangle(targetX - 2f * scale, targetY - 2f * scale,
+                            w + 4f * scale, h + 4f * scale, radius + 2f * scale,
+                            24f * scale, 2f * scale, 0f, 0f,
+                            WsaTheme.withAlpha(DANGER, Math.round(150f * targetFlash)));
+                }
+                WsaTheme.renderPanelEffects(vg, targetX, targetY, w, h, radius, 1f);
+                vg.flushEffectBatch();
+            }
+
+            Color panelTop = Theme.mix(Theme.surfaceContainerHigh(), glowColor, 0.16f);
+            Color panelBottom = Theme.mix(Theme.surfaceContainerLow(), healthColor, 0.05f);
+            int panelFill = effectsEnabled() ? Math.round(118f + 26f * targetFlash) : 255;
+            NVGUColour panelGradient = vg.linearGradient(targetX, targetY, w, h,
+                    WsaTheme.withAlpha(panelTop, panelFill), WsaTheme.withAlpha(panelBottom, panelFill),
+                    org.nvgu.util.LinearGradientDirection.TOP_TO_BOTTOM);
+            vg.roundedRectangle(targetX, targetY, w, h, radius, panelGradient);
+            vg.roundedRectangleBorder(targetX, targetY, w, h, radius, 1f,
+                    WsaTheme.withAlpha(Theme.outlineVariant(), 118), org.nvgu.util.Border.INSIDE);
+
+            if (targetFlash > 0.01f) {
+                vg.roundedRectangle(targetX, targetY, w, h, radius,
+                        WsaTheme.withAlpha(DANGER, Math.round(42f * targetFlash)));
+                vg.roundedRectangleBorder(targetX, targetY, w, h, radius, 1.6f * scale,
+                        WsaTheme.withAlpha(DANGER, Math.round(235f * targetFlash)), org.nvgu.util.Border.INSIDE);
+            }
+
+            float headSize = 46f * scale;
+            float headX = targetX + 11f * scale;
+            float headY = targetY + 11f * scale;
+            vg.roundedRectangle(headX - 3f * scale, headY - 3f * scale, headSize + 6f * scale,
+                    headSize + 6f * scale, 15f * scale,
+                    WsaTheme.withAlpha(glowColor, 44));
+            String headTex = ensureHeadTexture(vg, player);
+            if (headTex != null) {
+                try {
+                    vg.texturedRoundedRectangle(headX, headY, headSize, headSize, 12f * scale, headTex);
+                } catch (Exception ignored) {
+                    drawFallbackHead(vg, player, headX, headY, headSize, scale);
+                }
+            } else {
                 drawFallbackHead(vg, player, headX, headY, headSize, scale);
             }
-        } else {
-            drawFallbackHead(vg, player, headX, headY, headSize, scale);
-        }
+            vg.roundedRectangleBorder(headX - 1f, headY - 1f, headSize + 2f * scale,
+                    headSize + 2f * scale, 13f * scale, 2f * scale,
+                    WsaTheme.withAlpha(healthColor, Math.round(190f + 55f * targetFlash)),
+                    org.nvgu.util.Border.INSIDE);
 
-        int alpha = (int) (245 * fade);
-        float textX = headX + headSize + 10f * scale;
-        WsaTheme.text(vg, player.getName().getString(), textX, y + 8f * scale,
-                TEXT, alpha, 12.5f * scale, true, Alignment.LEFT_TOP);
-        WsaTheme.text(vg, String.format(Locale.ROOT, "%.0f/%.0f", player.getHealth(), player.getMaxHealth()),
-                x + w - 10f * scale, y + 9f * scale, MUTED, (int) (225 * fade), 10.5f * scale,
-                false, Alignment.RIGHT_TOP);
-        float barW = w - (textX - x) - 10f * scale;
-        float ratio = Math.clamp(player.getHealth() / Math.max(1f, player.getMaxHealth()), 0f, 1f);
-        vg.roundedRectangle(textX, y + 30f * scale, barW, 5f * scale, 2.5f * scale, TRACK);
-        vg.roundedRectangle(textX, y + 30f * scale, barW * ratio, 5f * scale, 2.5f * scale,
-                ratio > 0.4f ? OK : DANGER);
-        WsaTheme.text(vg, String.format(Locale.ROOT, "%.1f m", mc.player.distanceTo(player)),
-                textX, y + 42f * scale, MUTED, (int) (210 * fade), 10f * scale,
-                false, Alignment.LEFT_TOP);
+            float textX = headX + headSize + 12f * scale;
+            float rightEdge = targetX + w - 12f * scale;
+            String name = player.getName().getString();
+            float nameSize = 13.5f * scale;
+            String hpText = String.format(Locale.ROOT, "%.1f", health);
+            float hpSize = 12.5f * scale;
+            String hpFont = NVGFonts.INTER_MEDIUM.getIdentifier();
+            float hpWidth = vg.textWidth(hpText, hpFont, hpSize);
+            GuiKit.icon(vg, MaterialIcon.HEART, rightEdge - hpWidth - 4f * scale, targetY + 17f * scale,
+                    10f * scale, healthColor, 240, Alignment.RIGHT_MIDDLE);
+            GuiKit.textFit(vg, hpText, rightEdge, targetY + 11.5f * scale, healthColor, 250,
+                    hpSize, true, Alignment.RIGHT_TOP, 58f * scale);
+            float nameMax = Math.max(20f * scale, rightEdge - hpWidth - 16f * scale - textX);
+            GuiKit.textFit(vg, name, textX, targetY + 10.5f * scale, TEXT, 250,
+                    nameSize, true, Alignment.LEFT_TOP, nameMax);
 
-        drawDamageParticles(vg, now, fade);
-        RECTS.put("target", new float[]{x, y, w, h});
+            float barX = textX;
+            float barY = targetY + 34f * scale;
+            float barW = rightEdge - barX;
+            float barH = 8f * scale;
+            vg.roundedRectangle(barX, barY, barW, barH, barH / 2f,
+                    WsaTheme.withAlpha(Theme.surfaceContainerHighest(), effectsEnabled() ? 150 : 255));
+            vg.roundedRectangleBorder(barX, barY, barW, barH, barH / 2f, 1f,
+                    WsaTheme.withAlpha(Theme.outlineVariant(), 70), org.nvgu.util.Border.INSIDE);
+            float fillW = barW * Math.clamp(shownRatio, 0f, 1f);
+            if (fillW > 0.5f) {
+                float clampedFill = Math.max(fillW, barH);
+                Color fillStart = Theme.mix(healthColor, Color.WHITE, 0.12f);
+                Color fillEnd = healthColor;
+                NVGUColour fillGradient = vg.linearGradient(barX, barY, clampedFill, barH,
+                        WsaTheme.withAlpha(fillStart, 250), WsaTheme.withAlpha(fillEnd, 250),
+                        org.nvgu.util.LinearGradientDirection.LEFT_TO_RIGHT);
+                vg.roundedRectangle(barX, barY, Math.min(clampedFill, barW), barH, barH / 2f, fillGradient);
+                float capX = barX + Math.min(clampedFill, barW) - barH / 2f;
+                vg.circle(capX, barY + barH / 2f, barH * 0.30f,
+                        new Color(255, 255, 255, 175));
+                vg.circle(barX + Math.min(clampedFill, barW) * 0.5f, barY + barH * 0.30f,
+                        barH * 0.16f, new Color(255, 255, 255, 85));
+            }
+            float dist = mc.player.distanceTo(player);
+            GuiKit.icon(vg, MaterialIcon.CORDS, textX, targetY + 49.5f * scale, 10f * scale,
+                    MUTED, 215, Alignment.LEFT_MIDDLE);
+            WsaTheme.text(vg, String.format(Locale.ROOT, "%.1f m", dist),
+                    textX + 13f * scale, targetY + 45f * scale, MUTED, 225,
+                    9.8f * scale, false, Alignment.LEFT_TOP);
+            String status = String.format(Locale.ROOT, "%.0f%%", healthRatio * 100f);
+            WsaTheme.text(vg, status, rightEdge, targetY + 45f * scale, healthColor, 230,
+                    9.8f * scale, true, Alignment.RIGHT_TOP);
+            float dotX = textX + vg.textWidth(String.format(Locale.ROOT, "%.1f m", dist),
+                    NVGFonts.INTER.getIdentifier(), 9.8f * scale) + 21f * scale;
+            float dotAlpha = 130f + 110f * pulse;
+            vg.circle(dotX, targetY + 50f * scale, 5.2f * scale,
+                    WsaTheme.withAlpha(glowColor, Math.round(dotAlpha * 0.28f)));
+            vg.circle(dotX, targetY + 50f * scale, 2.2f * scale,
+                    WsaTheme.withAlpha(glowColor, Math.round(dotAlpha)));
+
+            drawDamageParticles(vg, now, 1f);
+            RECTS.put("target", new float[]{targetX, targetY, w, h});
+        });
+    }
+
+    private static Color healthColour(float ratio) {
+        float r = Math.clamp(ratio, 0f, 1f);
+        if (r >= 0.5f) return Theme.mix(Theme.warning(), OK, (r - 0.5f) * 2f);
+        return Theme.mix(DANGER, Theme.warning(), r * 2f);
     }
 
     private static void clearTargetState() {
         lastTargetId = null;
         lastTargetHealth = -1f;
+        dispTargetHealth = 1f;
         lastTargetHurtTime = 0;
         appear = 0f;
         damageFlashStartNanos = 0L;

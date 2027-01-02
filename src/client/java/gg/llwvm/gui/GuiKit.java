@@ -51,7 +51,7 @@ final class GuiKit {
     static Color surface(Color color, int glassAlpha) {
         Color base = color == null ? Theme.surfaceContainerHigh() : color;
         if (!glass()) return a(base, 255);
-        int readable = Math.clamp(Math.round(112f + glassAlpha * 0.60f), 180, 240);
+        int readable = Math.clamp(Math.round(24f + glassAlpha * 0.42f), 48, 152);
         return a(base, readable);
     }
 
@@ -65,7 +65,7 @@ final class GuiKit {
         if (w <= 0f || h <= 0f) return;
         if (glass()) {
             Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
-            int alpha = Math.clamp(Math.round(150f + fillAlpha * 0.38f), 200, 232);
+            int alpha = Math.clamp(Math.round(34f + fillAlpha * 0.34f), 72, 118);
             vg.roundedRectangle(x, y, w, h, radius, a(base, alpha));
             if (borderAlpha > 0) {
                 vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
@@ -92,7 +92,7 @@ final class GuiKit {
             WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 1f);
             vg.flushEffectBatch();
             Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
-            int fill = Math.clamp(Math.round(alpha * 0.40f), 40, 112);
+            int fill = Math.clamp(Math.round(alpha * 0.34f), 32, 96);
             vg.roundedRectangle(x, y, w, h, radius, a(base, fill));
             vg.roundedRectangleBorder(x, y, w, h, radius, 1f, Theme.outlineVariant(96), Border.INSIDE);
         } else {
@@ -109,7 +109,7 @@ final class GuiKit {
             WsaTheme.renderPanelEffects(vg, x, y, w, h, radius, 1f);
             vg.flushEffectBatch();
             Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
-            int alpha = Math.clamp(Math.round(48f + fillAlpha * 0.22f), 80, 106);
+            int alpha = Math.clamp(Math.round(34f + fillAlpha * 0.24f), 60, 100);
             vg.roundedRectangle(x, y, w, h, radius, a(base, alpha));
             if (borderAlpha > 0) {
                 vg.roundedRectangleBorder(x, y, w, h, radius, 1f,
@@ -337,7 +337,7 @@ final class GuiKit {
     static void panel(NVGU vg, float x, float y, float w, float h, float radius, int alpha) {
         if (w <= 0f || h <= 0f) return;
         if (glass()) {
-            int fill = Math.clamp(Math.round(alpha * 0.85f), 208, 236);
+            int fill = Math.clamp(Math.round(alpha * 0.68f), 160, 204);
             Color base = Theme.mix(Theme.surfaceContainerHigh(), Theme.primaryContainer(), 0.07f);
             vg.roundedRectangle(x, y, w, h, radius, a(base, fill));
             vg.roundedRectangleBorder(x, y, w, h, radius, 1f, Theme.outlineVariant(120), Border.INSIDE);

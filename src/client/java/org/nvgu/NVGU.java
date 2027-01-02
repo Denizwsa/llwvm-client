@@ -107,6 +107,15 @@ public class NVGU {
     private final float[] textAscender = new float[1];
     private final float[] textDescender = new float[1];
     private final float[] textLineHeight = new float[1];
+    private static final String FALLBACK_ATLAS_TEXTURE = "__nvgu_unifont_atlas";
+    private static final int FALLBACK_CELL_SIZE = 18;
+    private static final int FALLBACK_ATLAS_COLUMNS = 32;
+    private static final int FALLBACK_ATLAS_WIDTH = FALLBACK_CELL_SIZE * FALLBACK_ATLAS_COLUMNS;
+    private final Map<Integer, FallbackGlyph> fallbackGlyphs = new HashMap<>();
+    private ByteBuffer fallbackAtlasPixels;
+    private int fallbackAtlasHeight;
+    private int fallbackNextCell;
+    private boolean fallbackAtlasDirty;
 
     // retain all buffers to prevent them being GCed
     private final List<ByteBuffer> bufferRegistry = new ArrayList<>();
@@ -318,6 +327,7 @@ public class NVGU {
         textures.clear();
         textureSizes.clear();
         displayFonts.clear();
+        resetFallbackAtlas();
         clearTextFilterCache();
         colourPool.clear();
         paintPool.clear();
@@ -1483,6 +1493,9 @@ public class NVGU {
         if (hasMinecraftFormatting(filteredText))
             return formattedText(filteredText, x, y, colour, font, size, alignment, shadow, shadowOffsetX, shadowOffsetY);
 
+        if (hasFallbackGlyphs(filteredText, font))
+            return drawMixedText(filteredText, x, y, colour, font, size, alignment, shadow, shadowOffsetX, shadowOffsetY);
+
         boolean drawShadow = shadow && hasVisibleShadow(colour);
         float drawY = y + 1;
 
@@ -1505,6 +1518,228 @@ public class NVGU {
         nvgClosePath(handle);
 
         return this;
+    }
+
+    private NVGU drawMixedText(String text, float x, float y, Color colour, String font, float size, Alignment alignment,
+                               boolean shadow, float shadowOffsetX, float shadowOffsetY) {
+        float startX = getAlignedTextStartX(text, x, font, size, alignment);
+        float drawY = y + 1;
+        Alignment drawAlignment = leftAligned(alignment);
+        prepareFallbackGlyphs(text, font);
+
+        nvgBeginPath(handle);
+        if (shadow && hasVisibleShadow(colour)) {
+            drawMixedLine(text, startX + shadowOffsetX, drawY + shadowOffsetY, shadowColour(colour),
+                    font, size, drawAlignment);
+        }
+        drawMixedLine(text, startX, drawY, colour, font, size, drawAlignment);
+        nvgClosePath(handle);
+        return this;
+    }
+
+    private float drawMixedLine(String text, float startX, float drawY, Color colour,
+                                String font, float size, Alignment drawAlignment) {
+        if (text == null || text.isEmpty()) return startX;
+        STBTTFontinfo displayFont = displayFonts.get(font);
+        nvgFontFace(handle, font);
+        nvgFontSize(handle, size);
+        nvgTextAlign(handle, drawAlignment.getTextAlignment());
+        nvgTextMetrics(handle, textAscender, textDescender, null);
+        float baseline = baselineFor(drawY, drawAlignment, textAscender[0], textDescender[0]);
+
+        float pen = startX;
+        StringBuilder run = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            int charCount = Character.charCount(codePoint);
+            if (needsFallbackGlyph(codePoint, displayFont)) {
+                pen = flushNativeRun(run, pen, drawY, colour, font, size, drawAlignment);
+                FallbackGlyph glyph = fallbackGlyphs.get(codePoint);
+                if (glyph != null) {
+                    drawFallbackGlyph(codePoint, glyph, pen, baseline, size, colour);
+                    pen += glyph.width == 16 ? size : size * 0.5f;
+                }
+            } else {
+                run.append(text, i, i + charCount);
+            }
+            i += charCount;
+        }
+        return flushNativeRun(run, pen, drawY, colour, font, size, drawAlignment);
+    }
+
+    private float flushNativeRun(StringBuilder run, float pen, float drawY, Color colour,
+                                 String font, float size, Alignment drawAlignment) {
+        if (run.isEmpty()) return pen;
+        String value = run.toString();
+        run.setLength(0);
+        nvgFontFace(handle, font);
+        nvgFontSize(handle, size);
+        nvgTextAlign(handle, drawAlignment.getTextAlignment());
+        nvgFillColor(handle, createAndStoreColour(colour));
+        return TrackedNanoVG.nvgText(handle, pen, drawY, (CharSequence) value);
+    }
+
+    private static float baselineFor(float drawY, Alignment alignment, float ascender, float descender) {
+        return switch (alignment) {
+            case LEFT_TOP, CENTER_TOP, RIGHT_TOP -> drawY + ascender;
+            case LEFT_MIDDLE, CENTER_MIDDLE, RIGHT_MIDDLE -> drawY + (ascender + descender) * 0.5f;
+            case LEFT_BOTTOM, CENTER_BOTTOM, RIGHT_BOTTOM -> drawY + descender;
+        };
+    }
+
+    private static Color shadowColour(Color colour) {
+        return new Color(
+                Math.round(colour.getRed() * SHADOW_BRIGHTNESS),
+                Math.round(colour.getGreen() * SHADOW_BRIGHTNESS),
+                Math.round(colour.getBlue() * SHADOW_BRIGHTNESS),
+                Math.round(colour.getAlpha() * SHADOW_OPACITY));
+    }
+
+    private void prepareFallbackGlyphs(String text, String font) {
+        STBTTFontinfo displayFont = displayFonts.get(font);
+        if (displayFont == null || text == null || text.isEmpty()) return;
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            i += Character.charCount(codePoint);
+            if (needsFallbackGlyph(codePoint, displayFont))
+                fallbackGlyph(codePoint);
+        }
+        uploadFallbackAtlasIfDirty();
+    }
+
+    private FallbackGlyph fallbackGlyph(int codePoint) {
+        FallbackGlyph existing = fallbackGlyphs.get(codePoint);
+        if (existing != null) return existing;
+        if (handle == -1) return null;
+        UnifontGlyphs data = UnifontGlyphs.get();
+        if (data == null) return null;
+        int index = data.indexOf(codePoint);
+        if (index < 0) return null;
+
+        if (fallbackAtlasPixels == null) {
+            fallbackAtlasHeight = FALLBACK_CELL_SIZE * 8;
+            fallbackAtlasPixels = BufferUtils.createByteBuffer(
+                    FALLBACK_ATLAS_WIDTH * fallbackAtlasHeight * 4);
+            fillTransparentWhite(fallbackAtlasPixels, 0, fallbackAtlasPixels.capacity());
+        }
+        int cell = fallbackNextCell;
+        int neededHeight = (cell / FALLBACK_ATLAS_COLUMNS + 1) * FALLBACK_CELL_SIZE;
+        if (neededHeight > fallbackAtlasHeight) {
+            int oldCapacity = fallbackAtlasPixels.capacity();
+            while (fallbackAtlasHeight < neededHeight)
+                fallbackAtlasHeight *= 2;
+            ByteBuffer grown = BufferUtils.createByteBuffer(
+                    FALLBACK_ATLAS_WIDTH * fallbackAtlasHeight * 4);
+            fillTransparentWhite(grown, 0, oldCapacity);
+            ByteBuffer oldCopy = fallbackAtlasPixels.duplicate();
+            oldCopy.clear();
+            for (int i = 0; i < oldCapacity; i++)
+                grown.put(i, oldCopy.get(i));
+            fillTransparentWhite(grown, oldCapacity, grown.capacity() - oldCapacity);
+            fallbackAtlasPixels = grown;
+            for (FallbackGlyph glyph : fallbackGlyphs.values())
+                updateFallbackGlyphUv(glyph);
+        }
+        fallbackNextCell++;
+
+        int glyphX = (cell % FALLBACK_ATLAS_COLUMNS) * FALLBACK_CELL_SIZE + 1;
+        int glyphY = (cell / FALLBACK_ATLAS_COLUMNS) * FALLBACK_CELL_SIZE + 1;
+        boolean wide = data.isWide(index);
+        int pixelWidth = wide ? 16 : 8;
+        for (int y = 0; y < 16; y++) {
+            int bits = data.rowBits(index, y);
+            if (bits == 0) continue;
+            for (int x = 0; x < pixelWidth; x++) {
+                if ((bits & (1 << (pixelWidth - 1 - x))) != 0) {
+                    int offset = ((glyphY + y) * FALLBACK_ATLAS_WIDTH + glyphX + x) * 4;
+                    fallbackAtlasPixels.put(offset + 3, (byte) 255);
+                }
+            }
+        }
+
+        FallbackGlyph glyph = new FallbackGlyph(cell, pixelWidth);
+        updateFallbackGlyphUv(glyph);
+        fallbackGlyphs.put(codePoint, glyph);
+        fallbackAtlasDirty = true;
+        return glyph;
+    }
+
+    private static void fillTransparentWhite(ByteBuffer buffer, int offset, int length) {
+        for (int i = 0; i < length; i += 4) {
+            buffer.put(offset + i, (byte) 255);
+            buffer.put(offset + i + 1, (byte) 255);
+            buffer.put(offset + i + 2, (byte) 255);
+            buffer.put(offset + i + 3, (byte) 0);
+        }
+    }
+
+    private void updateFallbackGlyphUv(FallbackGlyph glyph) {
+        int glyphX = (glyph.cell % FALLBACK_ATLAS_COLUMNS) * FALLBACK_CELL_SIZE + 1;
+        int glyphY = (glyph.cell / FALLBACK_ATLAS_COLUMNS) * FALLBACK_CELL_SIZE + 1;
+        glyph.u0 = glyphX / (float) FALLBACK_ATLAS_WIDTH;
+        glyph.u1 = (glyphX + glyph.width) / (float) FALLBACK_ATLAS_WIDTH;
+        glyph.v0 = glyphY / (float) fallbackAtlasHeight;
+        glyph.v1 = (glyphY + 16) / (float) fallbackAtlasHeight;
+    }
+
+    private void uploadFallbackAtlasIfDirty() {
+        if (!fallbackAtlasDirty || fallbackAtlasPixels == null || handle == -1) return;
+        fallbackAtlasPixels.position(0);
+        createOrUpdateTextureRGBA(FALLBACK_ATLAS_TEXTURE, FALLBACK_ATLAS_WIDTH,
+                fallbackAtlasHeight, fallbackAtlasPixels, 0);
+        fallbackAtlasPixels.position(0);
+        fallbackAtlasDirty = false;
+    }
+
+    private void resetFallbackAtlas() {
+        fallbackGlyphs.clear();
+        fallbackAtlasPixels = null;
+        fallbackAtlasHeight = 0;
+        fallbackNextCell = 0;
+        fallbackAtlasDirty = false;
+    }
+
+    private void drawFallbackGlyph(int codePoint, FallbackGlyph glyph, float x, float baseline,
+                                   float size, Color colour) {
+        Integer imageHandle = textures.get(FALLBACK_ATLAS_TEXTURE);
+        if (imageHandle == null || imageHandle <= 0) return;
+        float du = glyph.u1 - glyph.u0;
+        float dv = glyph.v1 - glyph.v0;
+        if (du <= 0f || dv <= 0f) return;
+        float drawWidth = glyph.width == 16 ? size : size * 0.5f;
+        float drawHeight = size;
+        float top = baseline - size * 14f / 16f;
+        float scaleX = drawWidth / du;
+        float scaleY = drawHeight / dv;
+        float originX = x - glyph.u0 * scaleX;
+        float originY = top - glyph.v0 * scaleY;
+
+        NVGPaint paint = createAndStorePaint();
+        nvgImagePattern(handle, originX, originY, scaleX, scaleY, 0f, imageHandle, 1f, paint);
+        float red = colour.getRed() / 255f;
+        float green = colour.getGreen() / 255f;
+        float blue = colour.getBlue() / 255f;
+        paint.innerColor().r(red).g(green).b(blue).a(1f);
+        paint.outerColor().r(red).g(green).b(blue).a(1f);
+
+        nvgBeginPath(handle);
+        nvgRect(handle, x, top, drawWidth, drawHeight);
+        nvgFillPaint(handle, paint);
+        nvgGlobalAlpha(handle, currentGlobalAlpha * (colour.getAlpha() / 255f));
+        nvgFill(handle);
+        nvgGlobalAlpha(handle, currentGlobalAlpha);
+        nvgClosePath(handle);
+    }
+
+    private static final class FallbackGlyph {
+        private final int cell;
+        private final int width;
+        private float u0, v0, u1, v1;
+
+        private FallbackGlyph(int cell, int width) {
+            this.cell = cell;
+            this.width = width;
+        }
     }
 
     public interface GlyphColour {
@@ -1530,6 +1765,9 @@ public class NVGU {
         if (colours == null || hasMinecraftFormatting(filteredText))
             return drawText(filteredText, x, y, colours == null ? Color.WHITE : colours.colourAt(x), font, size, alignment,
                     shadow, shadowOffsetX, shadowOffsetY);
+
+        if (hasFallbackGlyphs(filteredText, font))
+            return drawMixedGradientText(filteredText, x, y, font, size, alignment, colours, shadow, shadowOffsetX, shadowOffsetY);
 
         ByteBuffer encodedText = gradientTextBuffer(filteredText);
         int textEnd = encodedText.limit();
@@ -1578,6 +1816,59 @@ public class NVGU {
 
         nvgClosePath(handle);
 
+        return this;
+    }
+
+    private NVGU drawMixedGradientText(String text, float x, float y, String font, float size, Alignment alignment,
+                                       GlyphColour colours, boolean shadow, float shadowOffsetX, float shadowOffsetY) {
+        float startX = getAlignedTextStartX(text, x, font, size, alignment);
+        float drawY = y + 1;
+        Alignment drawAlignment = leftAligned(alignment);
+        prepareFallbackGlyphs(text, font);
+
+        float totalWidth = textWidth(text, font, size);
+        Color shadowColour = colours.colourAt(startX + totalWidth * 0.5f);
+        boolean drawShadow = shadow && shadowColour != null && hasVisibleShadow(shadowColour);
+        if (drawShadow) {
+            drawMixedLine(text, startX + shadowOffsetX, drawY + shadowOffsetY, shadowColour(shadowColour),
+                    font, size, drawAlignment);
+        }
+
+        STBTTFontinfo displayFont = displayFonts.get(font);
+        nvgFontFace(handle, font);
+        nvgFontSize(handle, size);
+        nvgTextAlign(handle, drawAlignment.getTextAlignment());
+        nvgTextMetrics(handle, textAscender, textDescender, null);
+        float baseline = baselineFor(drawY, drawAlignment, textAscender[0], textDescender[0]);
+
+        float pen = startX;
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            int charCount = Character.charCount(codePoint);
+            float advance;
+            if (needsFallbackGlyph(codePoint, displayFont)) {
+                FallbackGlyph glyph = fallbackGlyphs.get(codePoint);
+                advance = glyph == null ? 0f : (glyph.width == 16 ? size : size * 0.5f);
+                Color colour = colours.colourAt(pen + advance * 0.5f);
+                if (glyph != null && colour != null)
+                    drawFallbackGlyph(codePoint, glyph, pen, baseline, size, colour);
+            } else {
+                String atom = text.substring(i, i + charCount);
+                nvgFontFace(handle, font);
+                nvgFontSize(handle, size);
+                nvgTextAlign(handle, drawAlignment.getTextAlignment());
+                float measured = nvgTextBounds(handle, 0f, 0f, atom, textBounds);
+                advance = measured > 0f ? measured : 0f;
+                Color colour = colours.colourAt(pen + advance * 0.5f);
+                if (colour != null) {
+                    nvgFillColor(handle, createAndStoreColour(colour));
+                    pen = TrackedNanoVG.nvgText(handle, pen, drawY, (CharSequence) atom);
+                    advance = 0f;
+                }
+            }
+            pen += advance;
+            i += charCount;
+        }
         return this;
     }
 
@@ -1702,6 +1993,8 @@ public class NVGU {
             return true;
         if (hasMinecraftFormatting(filteredText))
             return glyphFallback("formatted text");
+        if (hasFallbackGlyphs(filteredText, font))
+            return glyphFallback("fallback glyphs");
 
         STBTTFontinfo fontInfo = displayFonts.get(font);
         if (fontInfo == null)
@@ -1898,6 +2191,23 @@ public class NVGU {
         float drawY = y + 1;
         Alignment drawAlignment = leftAligned(alignment);
 
+        if (hasFallbackGlyphs(text, font)) {
+            prepareFallbackGlyphs(text, font);
+            if (shadow) {
+                float drawX = startX + shadowOffsetX;
+                for (TextSegment segment : segments) {
+                    drawX = drawMixedLine(segment.text, drawX, drawY + shadowOffsetY,
+                            shadowColour(segment.colour), font, size, drawAlignment);
+                }
+            }
+            float drawX = startX;
+            for (TextSegment segment : segments) {
+                drawX = drawMixedLine(segment.text, drawX, drawY, segment.colour,
+                        font, size, drawAlignment);
+            }
+            return this;
+        }
+
         nvgBeginPath(handle);
 
         nvgFontFace(handle, font);
@@ -2079,9 +2389,40 @@ public class NVGU {
         Arrays.fill(filterCacheResult, null);
     }
 
-    private static boolean canRenderCodePoint(int codePoint, STBTTFontinfo displayFont) {
+    private boolean canRenderCodePoint(int codePoint, STBTTFontinfo displayFont) {
         if (!isRenderableCodePoint(codePoint)) return false;
-        return displayFont == null || isTextWhitespace(codePoint) || stbtt_FindGlyphIndex(displayFont, codePoint) != 0;
+        if (displayFont == null || isTextWhitespace(codePoint) || stbtt_FindGlyphIndex(displayFont, codePoint) != 0)
+            return true;
+        return fallbackHasGlyph(codePoint);
+    }
+
+    private static boolean fallbackHasGlyph(int codePoint) {
+        if (isTextWhitespace(codePoint) || Character.isISOControl(codePoint)) return false;
+        UnifontGlyphs data = UnifontGlyphs.get();
+        return data != null && data.indexOf(codePoint) >= 0;
+    }
+
+    private static boolean needsFallbackGlyph(int codePoint, STBTTFontinfo displayFont) {
+        return displayFont != null && !isTextWhitespace(codePoint) && !Character.isISOControl(codePoint)
+                && stbtt_FindGlyphIndex(displayFont, codePoint) == 0 && fallbackHasGlyph(codePoint);
+    }
+
+    private boolean hasFallbackGlyphs(String text, String font) {
+        if (text == null || text.isEmpty()) return false;
+        STBTTFontinfo displayFont = displayFonts.get(font);
+        if (displayFont == null) return false;
+        for (int i = 0; i < text.length(); ) {
+            char c = text.charAt(i);
+            if (c < 0x80) {
+                i++;
+                continue;
+            }
+            int codePoint = text.codePointAt(i);
+            i += Character.charCount(codePoint);
+            if (needsFallbackGlyph(codePoint, displayFont))
+                return true;
+        }
+        return false;
     }
 
     private static boolean isRenderableCodePoint(int codePoint) {
@@ -2118,7 +2459,31 @@ public class NVGU {
             nvgFontFace(handle, font);
             nvgFontSize(handle, size);
             nvgTextAlign(handle, Alignment.LEFT_TOP.getTextAlignment());
-            return nvgTextBounds(handle, 0f, 0f, text, textBounds);
+            if (!hasFallbackGlyphs(text, font))
+                return nvgTextBounds(handle, 0f, 0f, text, textBounds);
+            STBTTFontinfo displayFont = displayFonts.get(font);
+            float width = 0f;
+            StringBuilder run = new StringBuilder(text.length());
+            for (int i = 0; i < text.length(); ) {
+                int codePoint = text.codePointAt(i);
+                int charCount = Character.charCount(codePoint);
+                if (needsFallbackGlyph(codePoint, displayFont)) {
+                    if (!run.isEmpty()) {
+                        width += nvgTextBounds(handle, 0f, 0f, run.toString(), textBounds);
+                        run.setLength(0);
+                    }
+                    UnifontGlyphs data = UnifontGlyphs.get();
+                    int index = data == null ? -1 : data.indexOf(codePoint);
+                    if (index >= 0)
+                        width += data.isWide(index) ? size : size * 0.5f;
+                } else {
+                    run.append(text, i, i + charCount);
+                }
+                i += charCount;
+            }
+            if (!run.isEmpty())
+                width += nvgTextBounds(handle, 0f, 0f, run.toString(), textBounds);
+            return width;
         } finally {
             restore();
         }
