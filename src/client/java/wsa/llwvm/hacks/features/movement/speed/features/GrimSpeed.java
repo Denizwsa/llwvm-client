@@ -24,11 +24,16 @@ public class GrimSpeed implements SpeedEvent {
     public void onUpdate(UpdateEvent event) {
         if (mc.player == null) return;
 
+        // GrimAC predicts the player's velocity from vanilla physics.
+        // Sprint only while actually moving forward and hop on the exact
+        // ground tick; never inject an absolute velocity here. 1.0 used to be
+        // passed to strafe() (block/tick = 20 bps) which instantly desynced
+        // the prediction and got the player set back.
         if (mc.player.isSprinting() && MovementUtil.isMoving() && mc.player.onGround())
             mc.player.input.makeJump();
 
-        if (MovementUtil.isMoving())
-            MovementUtil.strafe(1.0F);
+        if (MovementUtil.isMoving() && MovementUtil.isMovingForward() && !mc.player.isSprinting())
+            mc.player.setSprinting(true);
     }
 
     @Override

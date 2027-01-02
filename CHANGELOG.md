@@ -102,6 +102,10 @@ This project is in **alpha** — formats and features may change without notice.
 - KillAura: new "Grim Reach" toggle (on by default) and "Grim Reach Range" slider (default 3.0m,
   up to 6.0m) that raises target/attack reach; works with Grim's 3.0 attack-range threshold and
   vanilla's 6.0 server-side attack range window
+- Grim Speed "Grim" lowhop: removed the absolute 1.0 block/tick (20 bps) strafe injection
+  that desynced Grim's prediction; sprint is only re-enabled on real forward input and hops
+  happen on the exact ground tick, so velocity stays prediction-exact
+
 ### Fixed
 - JVM crash (SIGSEGV) when NanoVG Vulkan texture callbacks delivered bogus
   pointers: addresses are now validated before GPU upload
