@@ -322,26 +322,22 @@ public final class SpotifyService {
         if (!connected())
             return;
         boolean shouldPause = current != null && current.playing();
+        boolean nextPlaying = !shouldPause;
         String endpoint = shouldPause ? "pause" : "play";
         long pos = positionMs();
-        long now = System.nanoTime();
-        if (current != null) {
-            synchronized (LOCK) {
-                NowPlaying c = nowPlaying;
-                if (c != null) {
-                    nowPlaying = new NowPlaying(c.id(), c.title(), c.artists(), c.album(),
-                            c.imageUrl(), c.durationMs(), pos, !shouldPause, now,
-                            c.contextUri(), c.shuffle(), c.repeatState(), c.volumePercent());
-                }
-            }
-        }
+        optimistic(c -> withState(c, pos, nextPlaying, null, null, null));
         IO.execute(() -> {
             ApiResponse response = runPlayerCommand("Spotify playback control failed", "PUT",
-                    "https://api.spotify.com/v1/me/player/" + endpoint, null, null, !shouldPause);
-            if (commandSucceeded(response.code()))
+                    "https://api.spotify.com/v1/me/player/" + endpoint, null, null, nextPlaying);
+            if (commandSucceeded(response.code())) {
+                clearCommandError();
                 queuePoll(450L);
-            else
+            } else if (SonoraCli.toggle()) {
+                clearCommandError();
+                queuePoll(250L);
+            } else {
                 queuePoll(1500L);
+            }
         });
     }
 
@@ -351,8 +347,13 @@ public final class SpotifyService {
         IO.execute(() -> {
             ApiResponse response = runPlayerCommand("Spotify skip failed", "POST",
                     "https://api.spotify.com/v1/me/player/next", "", null, false);
-            if (commandSucceeded(response.code()))
+            if (commandSucceeded(response.code())) {
+                clearCommandError();
                 queuePoll(700L);
+            } else if (SonoraCli.next()) {
+                clearCommandError();
+                queuePoll(250L);
+            }
         });
     }
 
@@ -362,8 +363,13 @@ public final class SpotifyService {
         IO.execute(() -> {
             ApiResponse response = runPlayerCommand("Spotify previous failed", "POST",
                     "https://api.spotify.com/v1/me/player/previous", "", null, false);
-            if (commandSucceeded(response.code()))
+            if (commandSucceeded(response.code())) {
+                clearCommandError();
                 queuePoll(700L);
+            } else if (SonoraCli.previous()) {
+                clearCommandError();
+                queuePoll(250L);
+            }
         });
     }
 
@@ -371,23 +377,22 @@ public final class SpotifyService {
         if (!connected())
             return;
         long target = Math.max(0L, ms);
-        synchronized (LOCK) {
-            NowPlaying c = nowPlaying;
-            if (c != null) {
-                long clamped = c.durationMs() > 0 ? Math.min(target, c.durationMs()) : target;
-                nowPlaying = new NowPlaying(c.id(), c.title(), c.artists(), c.album(),
-                        c.imageUrl(), c.durationMs(), clamped, c.playing(), System.nanoTime(),
-                        c.contextUri(), c.shuffle(), c.repeatState(), c.volumePercent());
-            }
-        }
+        optimistic(c -> withState(c,
+                c.durationMs() > 0 ? Math.min(target, c.durationMs()) : target,
+                null, null, null, null));
         IO.execute(() -> {
             ApiResponse response = runPlayerCommand("Spotify seek failed", "PUT",
                     "https://api.spotify.com/v1/me/player/seek?position_ms=" + target,
                     null, null, false);
-            if (commandSucceeded(response.code()))
+            if (commandSucceeded(response.code())) {
+                clearCommandError();
                 queuePoll(900L);
-            else
+            } else if (SonoraCli.seekMs(target)) {
+                clearCommandError();
+                queuePoll(300L);
+            } else {
                 queuePoll(1500L);
+            }
         });
     }
 
@@ -542,9 +547,11 @@ public final class SpotifyService {
     }
     /** Local optimistic update while dragging the volume slider; sends nothing. */
     public static void previewVolume(int percent) {
+        int volume = Math.clamp(percent, 0, 100);
         synchronized (LOCK) {
-            volumePercent = Math.clamp(percent, 0, 100);
+            volumePercent = volume;
         }
+        optimistic(c -> withState(c, c.progressMs(), null, null, null, volume));
     }
     private static Device activeDeviceLocked() {
         for (Device device : deviceList) {
@@ -608,6 +615,16 @@ public final class SpotifyService {
         IO.execute(() -> {
             ApiResponse response = apiGet("https://api.spotify.com/v1/me/playlists?limit=50");
             if (response.code() != 200) {
+                List<Playlist> local = SonoraCli.playlists();
+                if (local != null) {
+                    synchronized (LOCK) {
+                        playlists.clear();
+                        playlists.addAll(local);
+                    }
+                    playlistsError = "";
+                    playlistsLoading = false;
+                    return;
+                }
                 playlistsLoading = false;
                 playlistsError = apiError(response, "Could not load playlists");
                 return;
@@ -647,6 +664,19 @@ public final class SpotifyService {
         IO.execute(() -> {
             ApiResponse response = apiGet("https://api.spotify.com/v1/me/tracks?limit=100");
             if (response.code() != 200) {
+                List<Track> local = SonoraCli.likedTracks();
+                if (local != null) {
+                    synchronized (LOCK) {
+                        likedTracks.clear();
+                        likedTracks.addAll(local);
+                        likedIds.clear();
+                        for (Track track : local)
+                            likedIds.add(track.id());
+                    }
+                    likedTotal = local.size();
+                    likedLoading = false;
+                    return;
+                }
                 likedLoading = false;
                 return;
             }
@@ -687,6 +717,15 @@ public final class SpotifyService {
         IO.execute(() -> {
             ApiResponse response = apiGet("https://api.spotify.com/v1/me/player/recently-played?limit=30");
             if (response.code() != 200) {
+                List<Track> local = SonoraCli.recentTracks();
+                if (local != null) {
+                    synchronized (LOCK) {
+                        recentTracks.clear();
+                        recentTracks.addAll(local);
+                    }
+                    recentLoading = false;
+                    return;
+                }
                 recentLoading = false;
                 return;
             }
@@ -737,6 +776,15 @@ public final class SpotifyService {
             if (gen != searchGeneration)
                 return;
             if (response.code() != 200) {
+                SearchResults local = SonoraCli.search(query);
+                if (gen != searchGeneration)
+                    return;
+                if (local != null) {
+                    searchResults = local;
+                    searchLoading = false;
+                    searchError = "";
+                    return;
+                }
                 searchLoading = false;
                 searchError = apiError(response, "Search failed");
                 return;
@@ -806,6 +854,15 @@ public final class SpotifyService {
             if (gen != detailGeneration)
                 return;
             if (response.code() != 200) {
+                Detail local = SonoraCli.playlistDetail(playlistId);
+                if (gen != detailGeneration)
+                    return;
+                if (local != null) {
+                    detail = local;
+                    detailError = "";
+                    detailLoading = false;
+                    return;
+                }
                 detailLoading = false;
                 detailError = apiError(response, "Could not load playlist");
                 return;
@@ -859,6 +916,15 @@ public final class SpotifyService {
             if (gen != detailGeneration)
                 return;
             if (response.code() != 200) {
+                Detail local = SonoraCli.albumDetail(albumId);
+                if (gen != detailGeneration)
+                    return;
+                if (local != null) {
+                    detail = local;
+                    detailError = "";
+                    detailLoading = false;
+                    return;
+                }
                 detailLoading = false;
                 detailError = apiError(response, "Could not load album");
                 return;
@@ -905,6 +971,15 @@ public final class SpotifyService {
             if (gen != detailGeneration)
                 return;
             if (response.code() != 200) {
+                Detail local = SonoraCli.artistDetail(artistId);
+                if (gen != detailGeneration)
+                    return;
+                if (local != null) {
+                    detail = local;
+                    detailError = "";
+                    detailLoading = false;
+                    return;
+                }
                 detailLoading = false;
                 detailError = apiError(response, "Could not load artist");
                 return;
@@ -955,7 +1030,15 @@ public final class SpotifyService {
     public static void playContext(String contextUri) {
         if (!connected() || contextUri == null || contextUri.isBlank())
             return;
-        IO.execute(() -> sendPlay("{\"context_uri\":\"" + escape(contextUri) + "\"}"));
+        IO.execute(() -> {
+            boolean ok = sendPlay("{\"context_uri\":\"" + escape(contextUri) + "\"}");
+            if (!ok && SonoraCli.play(List.of(SonoraCli.link(contextUri))))
+                ok = true;
+            if (ok) {
+                clearCommandError();
+                queuePoll(300L);
+            }
+        });
     }
 
     public static void playContextAt(String contextUri, String offsetUri) {
@@ -965,7 +1048,16 @@ public final class SpotifyService {
         if (offsetUri != null && !offsetUri.isBlank())
             body += ",\"offset\":{\"uri\":\"" + escape(offsetUri) + "\"}";
         String payload = body + "}";
-        IO.execute(() -> sendPlay(payload));
+        String fallbackUri = offsetUri != null && !offsetUri.isBlank() ? offsetUri : contextUri;
+        IO.execute(() -> {
+            boolean ok = sendPlay(payload);
+            if (!ok && SonoraCli.play(List.of(SonoraCli.link(fallbackUri))))
+                ok = true;
+            if (ok) {
+                clearCommandError();
+                queuePoll(300L);
+            }
+        });
     }
 
     public static void playUris(List<String> uris, int startIndex, String contextUri) {
@@ -987,35 +1079,43 @@ public final class SpotifyService {
             body.append('"').append(escape(uri)).append('"');
         }
         body.append("],\"offset\":{\"position\":").append(offset).append("}}");
-        IO.execute(() -> sendPlay(body.toString()));
+        List<String> fallback = SonoraCli.linksFrom(uris, offset);
+        IO.execute(() -> {
+            boolean ok = sendPlay(body.toString());
+            if (!ok && SonoraCli.play(fallback))
+                ok = true;
+            if (ok) {
+                clearCommandError();
+                queuePoll(300L);
+            }
+        });
     }
 
-    private static void sendPlay(String jsonBody) {
+    private static boolean sendPlay(String jsonBody) {
         ApiResponse response = runPlayerCommand("Spotify play failed", "PUT",
                 "https://api.spotify.com/v1/me/player/play", jsonBody, "application/json", true);
-        if (commandSucceeded(response.code()))
+        if (commandSucceeded(response.code())) {
+            clearCommandError();
             queuePoll(700L);
+            return true;
+        }
+        return false;
     }
 
     public static void setShuffle(boolean enabled) {
         if (!connected())
             return;
-        NowPlaying current = nowPlaying();
-        if (current != null) {
-            synchronized (LOCK) {
-                NowPlaying c = nowPlaying;
-                if (c != null) {
-                    nowPlaying = new NowPlaying(c.id(), c.title(), c.artists(), c.album(),
-                            c.imageUrl(), c.durationMs(), positionMs(), c.playing(), System.nanoTime(),
-                            c.contextUri(), enabled, c.repeatState(), c.volumePercent());
-                }
-            }
-        }
+        optimistic(c -> withState(c, positionMs(), null, enabled, null, null));
         IO.execute(() -> {
             ApiResponse response = runPlayerCommand("Spotify shuffle failed", "PUT",
                     "https://api.spotify.com/v1/me/player/shuffle?state=" + enabled, null, null, false);
-            if (commandSucceeded(response.code()))
+            if (commandSucceeded(response.code())) {
+                clearCommandError();
                 queuePoll(700L);
+            } else if (SonoraCli.shuffle(enabled)) {
+                clearCommandError();
+                queuePoll(300L);
+            }
         });
     }
 
@@ -1026,22 +1126,17 @@ public final class SpotifyService {
         if (!repeat.equals("track") && !repeat.equals("context"))
             repeat = "off";
         final String chosen = repeat;
-        NowPlaying current = nowPlaying();
-        if (current != null) {
-            synchronized (LOCK) {
-                NowPlaying c = nowPlaying;
-                if (c != null) {
-                    nowPlaying = new NowPlaying(c.id(), c.title(), c.artists(), c.album(),
-                            c.imageUrl(), c.durationMs(), positionMs(), c.playing(), System.nanoTime(),
-                            c.contextUri(), c.shuffle(), chosen, c.volumePercent());
-                }
-            }
-        }
+        optimistic(c -> withState(c, positionMs(), null, null, chosen, null));
         IO.execute(() -> {
             ApiResponse response = runPlayerCommand("Spotify repeat failed", "PUT",
                     "https://api.spotify.com/v1/me/player/repeat?state=" + chosen, null, null, false);
-            if (commandSucceeded(response.code()))
+            if (commandSucceeded(response.code())) {
+                clearCommandError();
                 queuePoll(700L);
+            } else if (SonoraCli.repeat(chosen)) {
+                clearCommandError();
+                queuePoll(300L);
+            }
         });
     }
 
@@ -1050,17 +1145,28 @@ public final class SpotifyService {
             return;
         int volume = Math.clamp(percent, 0, 100);
         previewVolume(volume);
-        IO.execute(() -> runPlayerCommand("Spotify volume failed", "PUT",
-                "https://api.spotify.com/v1/me/player/volume?volume_percent=" + volume,
-                null, null, false));
+        IO.execute(() -> {
+            ApiResponse response = runPlayerCommand("Spotify volume failed", "PUT",
+                    "https://api.spotify.com/v1/me/player/volume?volume_percent=" + volume,
+                    null, null, false);
+            if (commandSucceeded(response.code())) {
+                clearCommandError();
+            } else if (SonoraCli.volume(volume)) {
+                clearCommandError();
+            }
+        });
     }
 
     public static void addToQueue(String trackUri) {
         if (!connected() || trackUri == null || trackUri.isBlank())
             return;
-        IO.execute(() -> runPlayerCommand("Spotify queue failed", "POST",
-                "https://api.spotify.com/v1/me/player/queue?uri="
-                        + URLEncoder.encode(trackUri, StandardCharsets.UTF_8), null, null, false));
+        IO.execute(() -> {
+            ApiResponse response = runPlayerCommand("Spotify queue failed", "POST",
+                    "https://api.spotify.com/v1/me/player/queue?uri="
+                            + URLEncoder.encode(trackUri, StandardCharsets.UTF_8), null, null, false);
+            if (!commandSucceeded(response.code()) && SonoraCli.addToQueue(SonoraCli.link(trackUri)))
+                clearCommandError();
+        });
     }
 
     public static void toggleLiked(String trackId) {
@@ -1080,6 +1186,9 @@ public final class SpotifyService {
             if (response.code() >= 200 && response.code() < 300) {
                 refreshLiked();
             } else {
+                NowPlaying current = nowPlaying();
+                if (current != null && trackId.equals(current.id()) && SonoraCli.setLiked(nowLiked))
+                    return;
                 if (nowLiked)
                     likedIds.remove(trackId);
                 else
@@ -1097,8 +1206,17 @@ public final class SpotifyService {
             try {
                 ApiResponse response = apiGet("https://api.spotify.com/v1/me/player/devices");
                 if (response.code() != 200) {
-                    if (response.code() > 0)
+                    if (mprisNowPlaying != null || SonoraCli.current() != null) {
+                        synchronized (LOCK) {
+                            deviceList.clear();
+                            deviceList.add(new Device("sonora", "Sonora", true));
+                            selectedDeviceId = "sonora";
+                        }
+                        clearCommandError();
+                        devicesFetchedAtMs = System.currentTimeMillis();
+                    } else if (response.code() > 0) {
                         setError(apiFailure("Spotify devices failed", response.code()));
+                    }
                     return;
                 }
                 applyDevices(response.body());
@@ -1115,6 +1233,11 @@ public final class SpotifyService {
         synchronized (LOCK) {
             selectedDeviceId = deviceId;
         }
+        if ("sonora".equals(deviceId)) {
+            clearCommandError();
+            queuePoll(250L);
+            return;
+        }
         String body = "{\"device_ids\":[\"" + escape(deviceId) + "\"],\"play\":" + play + "}";
         IO.execute(() -> {
             ApiResponse response = apiRequest("PUT", "https://api.spotify.com/v1/me/player",
@@ -1122,6 +1245,9 @@ public final class SpotifyService {
             if (commandSucceeded(response.code())) {
                 clearCommandError();
                 queuePoll(900L);
+            } else if (mprisNowPlaying != null) {
+                clearCommandError();
+                queuePoll(300L);
             } else {
                 reportCommandError("Spotify device transfer failed", response.code());
             }
@@ -1224,6 +1350,25 @@ public final class SpotifyService {
 
     private static boolean commandSucceeded(int code) {
         return code >= 200 && code < 300;
+    }
+
+    private static NowPlaying withState(NowPlaying c, long progressMs, Boolean playing,
+                                        Boolean shuffle, String repeat, Integer volume) {
+        return new NowPlaying(c.id(), c.title(), c.artists(), c.album(), c.imageUrl(),
+                c.durationMs(), progressMs, playing == null ? c.playing() : playing,
+                System.nanoTime(), c.contextUri(),
+                shuffle == null ? c.shuffle() : shuffle,
+                repeat == null ? c.repeatState() : repeat,
+                volume == null ? c.volumePercent() : volume);
+    }
+
+    private static void optimistic(java.util.function.UnaryOperator<NowPlaying> update) {
+        synchronized (LOCK) {
+            if (nowPlaying != null)
+                nowPlaying = update.apply(nowPlaying);
+            if (mprisNowPlaying != null)
+                mprisNowPlaying = update.apply(mprisNowPlaying);
+        }
     }
 
     private static void clearCommandError() {
@@ -1701,6 +1846,8 @@ public final class SpotifyService {
             }
         } catch (Exception ignored) {
         }
+        if (next == null)
+            next = SonoraCli.current();
         NowPlaying previous = mprisNowPlaying;
         mprisNowPlaying = next;
         if (next == null) {
@@ -1713,6 +1860,8 @@ public final class SpotifyService {
         synchronized (LOCK) {
             if (status == Status.CONNECTED)
                 errorMessage = "";
+            if (next.volumePercent() >= 0)
+                volumePercent = next.volumePercent();
         }
         boolean started = next.playing() && (!next.id().equals(mprisLastKey) || !mprisLastPlaying);
         mprisLastKey = next.id();

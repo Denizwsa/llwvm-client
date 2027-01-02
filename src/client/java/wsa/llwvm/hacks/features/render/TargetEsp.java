@@ -61,10 +61,20 @@ public class TargetEsp extends Module {
     private static final Identifier CIRCLE = WorldNanoRenderer.texture("particles/circle.png");
     private static final Identifier SPARKLE = WorldNanoRenderer.texture("particles/sparkle.png");
 
+    private static final double FADE_OUT_SECONDS = 0.55D;
+    private static final double FADE_IN_SECONDS = 0.18D;
+
     private final double[] cubeCorners = new double[24];
 
     private Entity attackedTarget;
     private long attackedAtNanos;
+    private Vec3 fadeBase;
+    private double fadeHeight;
+    private double fadeScale = 1.0D;
+    private int fadeRgb;
+    private float fadeAlpha;
+    private float effectAlpha = 1.0F;
+    private long lastRenderNanos;
 
     public TargetEsp() {
         super("Target ESP", ModuleCategory.Render, Keys.KEY_UNKNOWN, false, true);
@@ -93,6 +103,13 @@ public class TargetEsp extends Module {
     private void clear() {
         attackedTarget = null;
         attackedAtNanos = 0L;
+        fadeBase = null;
+        fadeHeight = 0.0D;
+        fadeScale = 1.0D;
+        fadeRgb = 0;
+        fadeAlpha = 0.0F;
+        effectAlpha = 1.0F;
+        lastRenderNanos = 0L;
     }
 
     @Override
@@ -139,18 +156,44 @@ public class TargetEsp extends Module {
     public void onRender3D(Render3DEvent event) {
         if (mc.player == null || mc.level == null)
             return;
-        Entity target = resolveTarget();
-        if (target == null)
-            return;
         if (!WorldNanoRenderer.ready())
             return;
-        double seconds = System.nanoTime() * 1.0E-9D;
+        long now = System.nanoTime();
+        double delta = lastRenderNanos == 0L ? 0.0D
+                : Math.clamp((now - lastRenderNanos) * 1.0E-9D, 0.0D, 0.1D);
+        lastRenderNanos = now;
+        double seconds = now * 1.0E-9D;
+        Entity target = resolveTarget();
+        Vec3 base;
+        double height;
+        double scale;
+        int rgb;
+        if (target != null) {
+            base = RenderUtil.INSTANCE.getLerpedPos(target, event.partialTicks);
+            height = Math.max(0.6D, target.getBbHeight());
+            scale = size.get();
+            rgb = targetColor(target, seconds).getRGB() & 0xFFFFFF;
+            fadeBase = base;
+            fadeHeight = height;
+            fadeScale = scale;
+            fadeRgb = rgb;
+            fadeAlpha = (float) Math.min(1.0D, fadeAlpha + delta / FADE_IN_SECONDS);
+        } else if (fadeBase != null && fadeAlpha > 0.0F) {
+            base = fadeBase;
+            height = fadeHeight;
+            scale = fadeScale;
+            rgb = fadeRgb;
+            fadeAlpha = (float) Math.max(0.0D, fadeAlpha - delta / FADE_OUT_SECONDS);
+            if (fadeAlpha <= 0.0F) {
+                clear();
+                return;
+            }
+        } else {
+            fadeAlpha = 0.0F;
+            return;
+        }
+        effectAlpha = fadeAlpha;
         double time = seconds * speed.get();
-        double scale = size.get();
-        Vec3 base = RenderUtil.INSTANCE.getLerpedPos(target, event.partialTicks);
-        double height = Math.max(0.6D, target.getBbHeight());
-        Color color = targetColor(target, seconds);
-        int rgb = color.getRGB() & 0xFFFFFF;
         switch (mode.get()) {
             case "Ghost Ring" -> renderGhostRing(base, height, scale, time, rgb);
             case "Emblem" -> renderEmblem(base, height, scale, time, rgb);
@@ -457,8 +500,8 @@ public class TargetEsp extends Module {
         return (r << 16) | (g << 8) | b;
     }
 
-    private static int argb(int rgb, float alpha) {
-        int a = Math.clamp((int) (alpha * 255f), 0, 255);
+    private int argb(int rgb, float alpha) {
+        int a = Math.clamp((int) (alpha * effectAlpha * 255f), 0, 255);
         return (a << 24) | (rgb & 0xFFFFFF);
     }
 }

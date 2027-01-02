@@ -171,6 +171,11 @@ public class DynamicIsland extends Module {
                 && ModuleManager.getModuleState(KillAura.class);
     }
 
+    /** True while the Spotify widget is hosted inside the island. */
+    public static boolean hostsMusic() {
+        return ModuleManager.getModuleState(DynamicIsland.class) && music.get();
+    }
+
     private static void resetTargetVisuals() {
         shownTargetId = null;
         shownHealth = 20f;

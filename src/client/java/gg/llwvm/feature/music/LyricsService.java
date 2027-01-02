@@ -74,9 +74,10 @@ public final class LyricsService {
         }
     };
     private static final Set<String> PENDING = new HashSet<>();
-    private static final Map<String, Boolean> ATTEMPTED = new LinkedHashMap<>(32, 0.75f, true) {
+    private static final long RETRY_DELAY_NANOS = 15_000_000_000L;
+    private static final Map<String, Long> ATTEMPTED = new LinkedHashMap<>(32, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
             return size() > 64;
         }
     };
@@ -119,13 +120,17 @@ public final class LyricsService {
             return;
         }
         boolean startFetch = false;
+        long now = System.nanoTime();
         synchronized (LOCK) {
             if (!key.equals(currentKey)) {
                 currentKey = key;
                 current = CACHE.get(key);
-                loading = current == null && !ATTEMPTED.containsKey(key);
+                Long nextRetry = ATTEMPTED.get(key);
+                loading = current == null && (nextRetry == null || now >= nextRetry);
             }
-            if (current == null && !ATTEMPTED.containsKey(key) && !PENDING.contains(key)) {
+            Long nextRetry = ATTEMPTED.get(key);
+            if (current == null && (nextRetry == null || now >= nextRetry)
+                    && !PENDING.contains(key)) {
                 PENDING.add(key);
                 loading = true;
                 startFetch = true;
@@ -142,26 +147,61 @@ public final class LyricsService {
     private static void fetch(String key, String title, String artist, String album, long durationMs) {
         Lyrics result = null;
         try {
-            String primaryArtist = primaryArtist(artist);
-            result = fetchExact(key, title, artist, album, durationMs);
-            if (result == null && !primaryArtist.equals(artist))
-                result = fetchExact(key, title, primaryArtist, album, durationMs);
-            if (result == null)
-                result = fetchSearch(key, title, artist, durationMs);
-            if (result == null && !primaryArtist.equals(artist))
-                result = fetchSearch(key, title, primaryArtist, durationMs);
+            result = fetchSonora(key, title, artist);
+            if (result == null) {
+                String primaryArtist = primaryArtist(artist);
+                result = fetchExact(key, title, artist, album, durationMs);
+                if (result == null && !primaryArtist.equals(artist))
+                    result = fetchExact(key, title, primaryArtist, album, durationMs);
+                if (result == null)
+                    result = fetchSearch(key, title, artist, durationMs);
+                if (result == null && !primaryArtist.equals(artist))
+                    result = fetchSearch(key, title, primaryArtist, durationMs);
+            }
         } catch (Exception ignored) {
         }
         synchronized (LOCK) {
             PENDING.remove(key);
-            ATTEMPTED.put(key, Boolean.TRUE);
-            if (result != null)
+            if (result != null) {
+                ATTEMPTED.remove(key);
                 CACHE.put(key, result);
+            } else {
+                ATTEMPTED.put(key, System.nanoTime() + RETRY_DELAY_NANOS);
+            }
             if (key.equals(currentKey)) {
                 current = result;
                 loading = false;
             }
         }
+    }
+
+    /** Uses Sonora's lyrics, including its on-disk cache when Sonora is not running. */
+    private static Lyrics fetchSonora(String key, String title, String artist) {
+        if (key == null || !key.startsWith("spotify:"))
+            return null;
+        int idEnd = key.indexOf(':', 8);
+        String trackId = idEnd > 8 ? key.substring(8, idEnd) : "";
+        SonoraCli.LyricsPayload payload = null;
+        SpotifyService.NowPlaying current = SonoraCli.current();
+        if (current != null) {
+            boolean sameId = !trackId.isBlank() && trackId.equals(current.id());
+            boolean sameTitle = normalize(title).equals(normalize(current.title()))
+                    && (artist == null || artist.isBlank()
+                    || normalize(artist).contains(normalize(primaryArtist(current.artists())))
+                    || normalize(current.artists()).contains(normalize(primaryArtist(artist))));
+            if (sameId || sameTitle)
+                payload = SonoraCli.lyrics();
+        }
+        if ((payload == null || payload.lines().isEmpty()) && !trackId.isBlank())
+            payload = SonoraCli.cachedLyrics(trackId);
+        if (payload == null || payload.lines().isEmpty())
+            return null;
+        return new Lyrics(key, payload.synced(), payload.lines());
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : value.toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("\\s+", " ").trim();
     }
 
     private static Lyrics fetchExact(String key, String title, String artist, String album, long durationMs)

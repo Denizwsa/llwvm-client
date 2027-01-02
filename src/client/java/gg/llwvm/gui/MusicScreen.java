@@ -589,6 +589,8 @@ public final class MusicScreen extends Screen {
             if (rowY + rowH < listTop - 2f || rowY > listBottom + 2f) continue;
             int idx = shownTracks.size();
             shownTracks.add(track);
+            // Row hit goes first so the icon hits added later are checked before it.
+            hits.add(new Hit(x, rowY, w, rowH - 4f, "TPLAY:" + idx));
             boolean hover = contains(x, rowY, w, rowH - 4f, mouseX, mouseY);
             if (hover) vg.roundedRectangle(x, rowY, w, rowH - 4f, 14f, Theme.onSurface(14));
             drawCover(vg, track.imageUrl(), x + 6f, rowY + 3f, 40f, 12f, MaterialIcon.MUSIC_NOTE);
@@ -618,7 +620,6 @@ public final class MusicScreen extends Screen {
             String sub = track.artists() == null || track.artists().isBlank() ? "Spotify" : track.artists();
             WsaTheme.text(vg, GuiKit.fit(vg, sub, NVGFonts.INTER.getIdentifier(), 9f, textW),
                     x + 56f, rowY + 30f, WsaTheme.muted(), 205, 9f, false, Alignment.LEFT_MIDDLE);
-            hits.add(new Hit(x, rowY, w, rowH - 4f, "TPLAY:" + idx));
         }
         return ry + tracks.size() * rowH;
     }

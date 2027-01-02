@@ -324,7 +324,7 @@ public final class Hud {
         if (!ModuleManager.getModuleState(wsa.llwvm.hacks.features.render.Interface.class)) {
             DynamicIsland.render(vg);
         }
-        if (SPOTIFY_HUD.get()) drawSpotifyHud(vg, h);
+        if (SPOTIFY_HUD.get() && !DynamicIsland.hostsMusic()) drawSpotifyHud(vg, h);
         if (editor) {
             drawEditorGuides(vg, w, h);
             glassPanel(vg, w / 2f - 96f, 10f, 192f, 26f, 13f, 240);

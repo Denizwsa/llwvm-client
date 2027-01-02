@@ -50,7 +50,7 @@ public final class WsaTheme {
                                    float radius, float opacity, float blurRadius) {
       if (!effectsEnabled() || width <= 0f || height <= 0f || opacity <= 0.001f)
          return;
-      float blurAlpha = Math.clamp(0.58f + opacity * 0.34f, 0f, 0.92f);
+      float blurAlpha = Math.clamp(0.68f + opacity * 0.28f, 0f, 0.96f);
       vg.blurRoundedRectangle(x, y, width, height, radius, blurRadius, blurAlpha);
    }
 
@@ -105,9 +105,9 @@ public final class WsaTheme {
       }
       vg.beginEffectBatch();
       vg.blurRoundedRectangle(0f, 0f, width, height, 0f,
-            Math.clamp(Math.max(blur * 1.55f, blur + 6f), 0f, 24f), 0.92f);
+            Math.clamp(Math.max(blur * 1.8f, blur + 8f), 0f, 24f), 0.94f);
       vg.flushEffectBatch();
-      int scrim = Math.round(Math.clamp(veilAlpha, 0, 200) * 0.26f);
+      int scrim = Math.round(Math.clamp(veilAlpha, 0, 200) * 0.24f);
       vg.rectangle(0f, 0f, width, height, new Color(0, 0, 0, scrim));
    }
 
@@ -125,7 +125,7 @@ public final class WsaTheme {
       float opacity = Math.clamp(alpha / 255f, 0f, 1f);
       boolean blur = effectsEnabled();
       if (blur)
-         blurSurface(vg, x, y, width, height, radius, opacity, 18f);
+         blurSurface(vg, x, y, width, height, radius, opacity, 22f);
       int fillAlpha = blur ? Math.round(104f * opacity) : Math.round(255f * opacity);
       vg.roundedRectangle(x, y, width, height, radius, Theme.surfaceContainerHigh(fillAlpha));
    }
@@ -218,7 +218,7 @@ public final class WsaTheme {
       if (!effectsEnabled() || width <= 0f || height <= 0f)
          return;
       float opacity = Math.clamp(alpha, 0f, 1f);
-      blurSurface(vg, x, y, width, height, radius, opacity, 18f);
+      blurSurface(vg, x, y, width, height, radius, opacity, 22f);
    }
 
    public static void renderPanel(NVGU vg, float x, float y, float width, float height,
@@ -245,7 +245,7 @@ public final class WsaTheme {
       if (!effectsEnabled() || width <= 0f || height <= 0f)
          return;
       float opacity = Math.clamp(alpha, 0f, 1f);
-      blurSurface(vg, x, y, width, height, radius, opacity, 14f);
+      blurSurface(vg, x, y, width, height, radius, opacity, 16f);
    }
 
    public static void renderCompact(NVGU vg, float x, float y, float width, float height,
@@ -291,7 +291,7 @@ public final class WsaTheme {
       for (ConnectedGlassRect entry : entries) {
          if (entry == null || entry.width() <= 0f || entry.height() <= 0f)
             continue;
-         blurSurface(vg, entry.x(), entry.y(), entry.width(), entry.height(), radius, opacity, 14f);
+         blurSurface(vg, entry.x(), entry.y(), entry.width(), entry.height(), radius, opacity, 16f);
       }
    }
 

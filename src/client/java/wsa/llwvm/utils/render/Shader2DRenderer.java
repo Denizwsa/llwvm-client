@@ -2312,15 +2312,18 @@ public final class Shader2DRenderer {
 
     private static int hudBlurDownscale(int viewportWidth, int viewportHeight) {
         long pixels = (long) viewportWidth * viewportHeight;
-        if (pixels >= 500_000L)
+        if (pixels >= 7_000_000L)
             return 4;
+        if (pixels >= 2_000_000L)
+            return 3;
         return HUD_BLUR_BASE_DOWNSCALE;
     }
 
+    /** Keeps the Krs-style smooth blur radius instead of snapping to coarse 4px steps. */
     private static float quantizeBlurRadius(float radius) {
         if (radius <= 0.01f)
             return 0f;
-        return clamp(Math.round(radius / 4f) * 4f, 4f, 24f);
+        return clamp(Math.round(radius), 1f, 24f);
     }
 
     private int drawBlurRequestBatch(float frameWidth, float frameHeight, GLState state,

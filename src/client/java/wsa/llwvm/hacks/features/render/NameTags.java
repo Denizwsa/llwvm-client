@@ -143,9 +143,38 @@ public class NameTags extends Module {
             List<NameTagRenderEntry> visibleEntries = buildVisibleEntries(entries);
             if (visibleEntries.isEmpty()) return;
 
-            // Name tags are intentionally text-only: no glass, blur or solid background.
+            vg.beginEffectBatch();
             for (NameTagRenderEntry entry : visibleEntries) {
-                drawNameTagText(entry);
+                drawNameTagEffects(vg, entry);
+            }
+            vg.flushEffectBatch();
+
+            int backgroundCount = 0;
+            for (NameTagRenderEntry entry : visibleEntries) {
+                if (!entry.fullyVisible) {
+                    renderVisibleRegions(vg, entry);
+                    continue;
+                }
+
+                int offset = backgroundCount++ * 8;
+                backgroundGeometry[offset] = entry.rectX;
+                backgroundGeometry[offset + 1] = entry.rectY;
+                backgroundGeometry[offset + 2] = entry.width;
+                backgroundGeometry[offset + 3] = entry.height;
+                backgroundGeometry[offset + 4] = WsaTheme.RADIUS_LABEL;
+                backgroundGeometry[offset + 5] = WsaTheme.RADIUS_LABEL;
+                backgroundGeometry[offset + 6] = WsaTheme.RADIUS_LABEL;
+                backgroundGeometry[offset + 7] = WsaTheme.RADIUS_LABEL;
+            }
+
+            if (backgroundCount > 0) {
+                int fillAlpha = WsaTheme.effectsEnabled() ? 96 : 255;
+                Color pill = WsaTheme.withAlpha(WsaTheme.compactBackground(), fillAlpha);
+                vg.roundedRectangles(backgroundGeometry, backgroundCount, pill);
+                for (NameTagRenderEntry entry : visibleEntries) {
+                    if (entry.fullyVisible)
+                        drawNameTagText(entry);
+                }
             }
         });
     }
