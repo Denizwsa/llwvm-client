@@ -171,6 +171,11 @@ public abstract class LocalPlayerMixin extends Player {
         krs$sendChangesRealInput = null;
     }
 
+    @Inject(method = "sendChanges", at = @At("RETURN"))
+    private void grimResyncAfterSendChanges(CallbackInfo ci) {
+        GrimResyncEngine.afterSendChanges((LocalPlayer) (Object) this);
+    }
+
     @Inject(method = "rideTick", at = @At("HEAD"))
     private void freecamRideTickInputHead(CallbackInfo ci) {
         krs$swapFreecamInput();

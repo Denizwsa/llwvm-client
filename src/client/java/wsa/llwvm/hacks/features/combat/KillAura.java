@@ -141,6 +141,22 @@ public class KillAura extends Module {
     );
 
     @Setting
+    public static final BooleanValue grimReach = new BooleanValue(
+            "Grim Reach",
+            true
+    );
+
+    @Setting
+    public static final FloatValue grimReachRange = new FloatValue(
+            "Grim Reach Range",
+            3f,
+            1f,
+            6f,
+            "m",
+            grimReach::get
+    );
+
+    @Setting
     private final ListValue apsMode = new ListValue(
             "APS Mode",
             new String[]{"Cooldown", "Randomized CPS", "Hurt Math", "No Delay"},
@@ -577,6 +593,9 @@ public class KillAura extends Module {
     private float getRealTargetReach() {
         float reach = targetRange.get();
 
+        if (grimReach.get())
+            reach = Math.max(reach, grimReachRange.get());
+
         if (mc.player.isCreative() && reach <= 4.5f)
             reach += 1.5f;
 
@@ -588,6 +607,9 @@ public class KillAura extends Module {
 
     private float getRealAttackReach() {
         float reach = attackRange.get();
+
+        if (grimReach.get())
+            reach = Math.max(reach, grimReachRange.get());
 
         if (mc.player.isCreative() && reach <= 4.5f)
             reach += 1.5f;

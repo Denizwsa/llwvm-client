@@ -93,6 +93,15 @@ This project is in **alpha** — formats and features may change without notice.
 - Alt Manager: Microsoft device-code login, session/cookie import, token
   expiry checks
 
+- Grim Fly / Grim Speed resync: silent START_FALL_FLYING and spoofed position packets are now
+  emitted after LocalPlayer.sendChanges(), so no entity-action packet trails the tick movement
+  packet and Grim 2.3.75 Post no longer flags; resync transactions are accepted as soon as the
+  held teleport and its follow-up ping arrive instead of waiting for three pings, so the speed
+  boost commits every cycle and the player moves forward
+- Grim Speed dev module now defaults to Grim Resync (ground-speed style, hover off by default)
+- KillAura: new "Grim Reach" toggle (on by default) and "Grim Reach Range" slider (default 3.0m,
+  up to 6.0m) that raises target/attack reach; works with Grim's 3.0 attack-range threshold and
+  vanilla's 6.0 server-side attack range window
 ### Fixed
 - JVM crash (SIGSEGV) when NanoVG Vulkan texture callbacks delivered bogus
   pointers: addresses are now validated before GPU upload

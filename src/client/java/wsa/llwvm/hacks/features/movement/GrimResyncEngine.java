@@ -111,6 +111,7 @@ public final class GrimResyncEngine implements IMinecraft {
     private static boolean gotVelocity;
     private static boolean replaying;
     private static boolean stepPacketSent;
+    private static boolean glideSent;
     private static boolean inputOverridden;
     private static int ackPings;
     private static int waitTicks;
@@ -222,16 +223,7 @@ public final class GrimResyncEngine implements IMinecraft {
     public static boolean onTravel(LocalPlayer player) {
         if (config == null || player == null || player != pilot || !tickActive) return false;
 
-        if (sendGlide && player.connection != null) {
-            PacketUtil.sendPacketAsSilent(new ServerboundPlayerCommandPacket(player,
-                    ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
-        }
-
         if (phase == Phase.INJECTING) {
-            if (currentStep != null && !stepPacketSent) {
-                sendStepPacket(player, currentStep);
-                stepPacketSent = true;
-            }
             return true;
         }
         if (phase == Phase.RECOVERING) return true;
@@ -248,6 +240,30 @@ public final class GrimResyncEngine implements IMinecraft {
             else if (probe.intent() == Intent.BOOST) player.setOnGround(false);
         }
         return false;
+    }
+
+    /**
+     * Called at the end of LocalPlayer.sendChanges(), after the vanilla movement/input
+     * packets for this tick were already sent (or suppressed by onMotionEvent).
+     * Every silent packet of the grimsync injection (START_FALL_FLYING + spoofed Pos)
+     * is emitted here so no entity-action packet can follow the tick's movement packet,
+     * which is exactly what Grim's Post check flags.
+     */
+    public static void afterSendChanges(LocalPlayer p) {
+        if (p == null || p != pilot || !tickActive) return;
+        if (phase != Phase.INJECTING) return;
+
+        if (sendGlide && !glideSent) {
+            glideSent = true;
+            if (p.connection != null) {
+                PacketUtil.sendPacketAsSilent(new ServerboundPlayerCommandPacket(p,
+                        ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+            }
+        }
+        if (currentStep != null && !stepPacketSent) {
+            stepPacketSent = true;
+            sendStepPacket(p, currentStep);
+        }
     }
 
     public static void onMotionEvent(MotionEvent event) {
@@ -302,7 +318,6 @@ public final class GrimResyncEngine implements IMinecraft {
                 return false;
             }
             gotVelocity = gotSetback;
-            ackPings = 0;
             return heldPackets.offer(vel);
         }
 
@@ -314,7 +329,7 @@ public final class GrimResyncEngine implements IMinecraft {
     }
 
     private static void tryFlushAck(LocalPlayer p) {
-        boolean ready = gotSetback && ackPings >= (gotVelocity ? 1 : 3);
+        boolean ready = gotSetback && ackPings >= 1;
         if (phase == Phase.RECOVERING && (ready || --recoveryTicks <= 0)) {
             recoveryTicks = 0;
             replayInbound(p);
@@ -334,6 +349,7 @@ public final class GrimResyncEngine implements IMinecraft {
         tickActive = false;
         currentStep = null;
         stepPacketSent = false;
+        glideSent = false;
         sendGlide = sendJump = sendSneak = false;
 
         Config cfg = config;
@@ -363,7 +379,7 @@ public final class GrimResyncEngine implements IMinecraft {
 
         if (phase == Phase.INJECTING && probe != null) {
             if (!probe.steps().isEmpty()) currentStep = probe.steps().poll();
-            else if (!(gotSetback && ackPings >= (gotVelocity ? 1 : 3))) waitTicks++;
+            else if (!(gotSetback && ackPings >= 1)) waitTicks++;
             sendSneak = probe.intent() == Intent.BOOST;
             if (waitTicks > MAX_WAIT_TICKS) {
                 replayInbound(p);
@@ -707,6 +723,7 @@ public final class GrimResyncEngine implements IMinecraft {
         tickActive = forcePos = false;
         recoveryTicks = 0;
         stepPacketSent = false;
+        glideSent = false;
     }
 
     private static void reset(boolean dropInbound) {

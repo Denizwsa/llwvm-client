@@ -24,7 +24,7 @@ public class GrimSpeedModule extends Module {
     private static final ListValue mode = new ListValue(
             "Mode",
             new String[]{"Grim", "Grim Resync"},
-            "Grim"
+            "Grim Resync"
     );
 
     @Setting
@@ -34,7 +34,7 @@ public class GrimSpeedModule extends Module {
 
     @Setting
     public static final BooleanValue grimResyncHover = new BooleanValue(
-            "Grim Resync Hover", true,
+            "Grim Resync Hover", false,
             () -> mode.get().equalsIgnoreCase("grim resync"));
 
     @Setting
