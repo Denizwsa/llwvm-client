@@ -106,6 +106,15 @@ This project is in **alpha** — formats and features may change without notice.
   that desynced Grim's prediction; sprint is only re-enabled on real forward input and hops
   happen on the exact ground tick, so velocity stays prediction-exact
 
+- ClickGUI: search now has an inline × clear action and an ACTIVE chip that filters to enabled
+  modules only (shows the live match count), while the existing category chips/fuzzy search
+  stay in place
+- HUD ArrayList: new per-row slide/fade animations for toggles, animated row widths, and new
+  options in the HUD tab (panel style Glass/Flat/Outline with alpha control, sort by
+  length/alphabet/category, optional tags and category color bars)
+- Proxy Manager: searchable proxy list with multi-key filtering (host/port/type/auth), a
+  List/Latency/Host sort cycle, filtered/total counts and a proper no-matches state
+- Alt Manager: account search now offers an inline × clear button and truncates text to fit
 ### Fixed
 - JVM crash (SIGSEGV) when NanoVG Vulkan texture callbacks delivered bogus
   pointers: addresses are now validated before GPU upload

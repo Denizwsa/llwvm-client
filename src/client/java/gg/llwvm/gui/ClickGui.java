@@ -183,6 +183,7 @@ public final class ClickGui extends Screen {
 
     private String search = "";
     private boolean searchFocused;
+    private boolean activeOnly;
     private Module settingsModule;
     private ModuleCategory focusCategory = ModuleCategory.Combat;
     private Module focusModule;
@@ -711,6 +712,7 @@ public final class ClickGui extends Screen {
         String q = search.trim().toLowerCase(Locale.ROOT);
         List<Module> out = new ArrayList<>();
         for (Module m : WsaBridge.byCategory(category)) {
+            if (activeOnly && !m.tempEnabled) continue;
             if (q.isEmpty() || fuzzyMatch(q, m.moduleName.toLowerCase(Locale.ROOT))) out.add(m);
         }
         if (q.isEmpty()) {
@@ -727,6 +729,7 @@ public final class ClickGui extends Screen {
         List<Module> out = new ArrayList<>();
         for (Module m : WsaBridge.allModules()) {
             if (m.moduleCategory == null) continue;
+            if (activeOnly && !m.tempEnabled) continue;
             if (fuzzyMatch(q, m.moduleName.toLowerCase(Locale.ROOT))) out.add(m);
         }
         Set<String> favs = favorites();
@@ -800,7 +803,18 @@ public final class ClickGui extends Screen {
         GuiKit.icon(vg, MaterialIcon.SEARCH, searchX + 20f, searchY + searchH / 2f, 14f,
                 Theme.mix(MUTED, ACCENT, searchFocusT), 225, Alignment.CENTER_MIDDLE);
         String searchText = search.isEmpty() ? "Search modules" : search;
-        GuiKit.textFitFont(vg, searchText + (searchFocused ? "_" : ""), searchX + 38f, searchY + searchH / 2f, search.isEmpty() ? MUTED : TEXT, 235, NVGFonts.INTER.getIdentifier(), 11.5f, Alignment.LEFT_MIDDLE, searchW - 48f);
+        GuiKit.textFitFont(vg, searchText + (searchFocused ? "_" : ""), searchX + 38f, searchY + searchH / 2f, search.isEmpty() ? MUTED : TEXT, 235, NVGFonts.INTER.getIdentifier(), 11.5f, Alignment.LEFT_MIDDLE, searchW - 68f);
+        if (!search.isEmpty()) {
+            float clearX = searchX + searchW - 21f;
+            float clearY = searchY + searchH / 2f;
+            boolean clearHover = contains(clearX - 9f, clearY - 9f, 18f, 18f, lastMouseX, lastMouseY);
+            vg.roundedRectangle(clearX - 9f, clearY - 9f, 18f, 18f, 9f,
+                    clearHover ? Theme.onSurface(28) : Theme.onSurface(0));
+            GuiKit.icon(vg, MaterialIcon.CLOSE, clearX, clearY, 10f,
+                    clearHover ? TEXT : MUTED, 225, Alignment.CENTER_MIDDLE);
+            chipHits.add(new RectHit(clearX - 9f, clearY - 9f, 18f, 18f, "SEARCH_CLEAR"));
+        }
+        List<Module> mods = browserModules();
 
         // Category chips
         float chipsX = browserX + 12f;
@@ -823,12 +837,24 @@ public final class ClickGui extends Screen {
             chipHits.add(new RectHit(chipX, chipY, cw, 26f, "CAT:" + c.name()));
             chipX += cw + 6f;
         }
+        {
+            String label = activeOnly ? "ACTIVE " + mods.size() : "ACTIVE";
+            float cw = Math.max(58f, vg.textWidth(label, NVGFonts.INTER_MEDIUM.getIdentifier(), 9.5f) + 20f);
+            if (chipX + cw > maxChipX && chipX > chipsX) {
+                chipX = chipsX;
+                chipY += 31f;
+            }
+            boolean hover = contains(chipX, chipY, cw, 26f, lastMouseX, lastMouseY);
+            float selT = animStable("chip:__active__", activeOnly ? 1f : 0f, 16f);
+            float hovT = animStable("chiphover:__active__", hover ? 1f : 0f, 18f);
+            GuiKit.chip(vg, chipX, chipY, cw, 26f, label, selT, hovT);
+            chipHits.add(new RectHit(chipX, chipY, cw, 26f, "CAT:__ACTIVE__"));
+        }
 
         float listTop = chipY + 26f + 10f;
         float listBottom = browserY + browserH - 12f;
         moduleViewY = listTop;
         moduleViewH = Math.max(36f, listBottom - listTop);
-        List<Module> mods = browserModules();
         float totalH = mods.size() * BODY_ROW_H + 8f;
         moduleMaxScroll = Math.max(0f, totalH - moduleViewH);
         moduleScroll = Math.clamp(moduleScroll, 0f, moduleMaxScroll);
@@ -1569,6 +1595,15 @@ public final class ClickGui extends Screen {
                             vg.roundedRectangle(innerX, barY, Math.max(6f, barW * ratio), 6f, 3f, ACCENT);
                         }
                         vg.circle(innerX + barW * ratio, barY + 3f, 6f, ACCENT);
+                    } else if (s instanceof Setting.Choice choice) {
+                        WsaTheme.text(vg, s.name, innerX, rowY + rh / 2f, TEXT, 235, 12f, false,
+                                Alignment.LEFT_MIDDLE);
+                        WsaTheme.text(vg, "‹", innerX + innerW - 112f, rowY + rh / 2f,
+                                MUTED, 220, 13f, false, Alignment.CENTER_MIDDLE);
+                        WsaTheme.text(vg, String.valueOf(choice.get()), innerX + innerW - 52f, rowY + rh / 2f,
+                                ACCENT, 240, 11.5f, true, Alignment.CENTER_MIDDLE);
+                        WsaTheme.text(vg, "›", innerX + innerW + 8f, rowY + rh / 2f,
+                                MUTED, 220, 13f, false, Alignment.CENTER_MIDDLE);
                     } else {
                         WsaTheme.text(vg, s.name, innerX, rowY + rh / 2f, TEXT, 235, 12f, false,
                                 Alignment.LEFT_MIDDLE);
@@ -3944,6 +3979,14 @@ public final class ClickGui extends Screen {
             colorSetting = null;
         }
 
+        for (RectHit r : chipHits) {
+            if ("SEARCH_CLEAR".equals(r.id()) && contains(r, mx, my)) {
+                search = "";
+                moduleScroll = 0f;
+                setSearchFocused(false);
+                return true;
+            }
+        }
         boolean overSearch = contains(searchX, searchY, searchW, searchH, mx, my);
         if (overSearch) {
             setSearchFocused(true);
@@ -4003,6 +4046,11 @@ public final class ClickGui extends Screen {
 
         for (RectHit r : chipHits) {
             if (!contains(r, mx, my)) continue;
+            if ("CAT:__ACTIVE__".equals(r.id())) {
+                activeOnly = !activeOnly;
+                moduleScroll = 0f;
+                return true;
+            }
             if (r.id().startsWith("CAT:")) {
                 ModuleCategory cat = ModuleCategory.valueOf(r.id().substring(4));
                 filterCategory = cat;
@@ -4188,6 +4236,7 @@ public final class ClickGui extends Screen {
             Setting<?> s = Hud.uiSettings().stream().filter(x -> x.name.equals(pendingHudSetting))
                     .findFirst().orElse(null);
             if (s instanceof Setting.Bool b) b.toggle();
+            else if (s instanceof Setting.Choice choice) choice.cycle(1);
             else if (s instanceof Setting.Number n && !pendingRight)
                 n.setClamped(Math.min(n.max, n.get() + n.step));
             else if (s instanceof Setting.Number n && pendingRight) n.reset();

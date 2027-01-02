@@ -83,7 +83,7 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private enum Field {
-      HOST, USER, PASS, TARGET, RULE_PATTERN, IMPORT_TEXT, IMPORT_URL
+      HOST, USER, PASS, TARGET, RULE_PATTERN, IMPORT_TEXT, IMPORT_URL, SEARCH
    }
 
    private enum View {
@@ -135,6 +135,9 @@ public final class ProxyManagerScreen extends Screen {
    private Field focusedField;
    private String editingId;
    private String formError = "";
+   private String proxySearch = "";
+   private int proxySortMode;
+
 
    private float scroll;
    private float scrollTarget;
@@ -1009,14 +1012,16 @@ public final class ProxyManagerScreen extends Screen {
    }
 
    private void renderProxyList(NVGU vg, float x, float y, float w, float h, float alpha, long nowMs) {
-      List<ProxyEntry> entries = LlwvmProxies.all();
+      List<ProxyEntry> entries = filteredProxies();
       boolean enabled = LlwvmProxies.isEnabled();
       String selectedId = LlwvmProxies.activeId();
 
       vg.save();
       vg.globalAlpha(alpha, () -> {
          panelBox(vg, x, y, w, h, 190);
-         WsaTheme.label(vg, "PROXIES (" + entries.size() + ")", x + 16f, y + 12f, ACCENT, 230);
+         int proxyTotal = LlwvmProxies.all().size();
+         WsaTheme.label(vg, "PROXIES (" + (entries.size() == proxyTotal ? entries.size()
+               : entries.size() + "/" + proxyTotal) + ")", x + 16f, y + 12f, ACCENT, 230);
 
          float sw = 40f;
          float sh = 22f;
@@ -1027,9 +1032,11 @@ public final class ProxyManagerScreen extends Screen {
          WsaTheme.text(vg, stateLabel, sx - 10f, sy + sh / 2f, stateColor, 225, 9f, true, Alignment.RIGHT_MIDDLE);
          toggleSwitch(vg, "master", sx, sy, enabled, !entries.isEmpty(), () -> LlwvmProxies.setEnabled(!LlwvmProxies.isEnabled()));
 
+         renderProxySearch(vg, x, y + 40f, w);
+
          float footerH = 48f;
-         float listTop = y + 46f;
-         float listHeight = Math.max(40f, h - 46f - footerH);
+         float listTop = y + 48f + 36f;
+         float listHeight = Math.max(40f, h - 48f - 36f - footerH);
          float rowH = 64f;
          float gap = 8f;
          float step = rowH + gap;
@@ -1042,8 +1049,13 @@ public final class ProxyManagerScreen extends Screen {
          listAreaW = w;
          listAreaH = listHeight;
 
-         if (entries.isEmpty()) {
+         if (entries.isEmpty() && proxySearch.isBlank()) {
             renderEmptyState(vg, x, listTop, w, listHeight, nowMs);
+         } else if (entries.isEmpty()) {
+            WsaTheme.text(vg, "No matching proxies", x + w / 2f, listTop + listHeight * 0.35f,
+                  MUTED, 205, 11f, true, Alignment.CENTER_MIDDLE);
+            WsaTheme.text(vg, "Change your search or clear it with ×", x + w / 2f,
+                  listTop + listHeight * 0.35f + 20f, MUTED, 190, 9.5f, false, Alignment.CENTER_MIDDLE);
          } else {
             float baseScroll = scroll;
             vg.scissor(x + 1f, listTop, w - 2f, listHeight, () -> {
@@ -1095,6 +1107,64 @@ public final class ProxyManagerScreen extends Screen {
                });
       });
       vg.restore();
+   }
+
+   private List<ProxyEntry> filteredProxies() {
+      List<ProxyEntry> found = new ArrayList<>();
+      String query = proxySearch.trim().toLowerCase(Locale.ROOT);
+      for (ProxyEntry p : LlwvmProxies.all()) {
+         if (!query.isEmpty()) {
+            String haystack = (p.type + " " + p.host + ":" + p.port + " " + p.label() + " " + p.username
+                  + " " + (p.hasAuth() ? "auth lock" : "noauth")).toLowerCase(Locale.ROOT);
+            if (!haystack.contains(query))
+               continue;
+         }
+         found.add(p);
+      }
+      if (proxySortMode == 1) {
+         found.sort((a, b) -> Long.compare(latencyOf(a), latencyOf(b)));
+      } else if (proxySortMode == 2) {
+         found.sort((a, b) -> a.label().compareToIgnoreCase(b.label()));
+      }
+      return found;
+   }
+
+   private static long latencyOf(ProxyEntry p) {
+      ProxyChecker.Result res = ProxyChecker.result(p.id);
+      if (res == null || res.state != ProxyChecker.State.OK)
+         return Long.MAX_VALUE;
+      long latency = res.latencyMs;
+      return latency < 0 ? Long.MAX_VALUE : latency;
+   }
+
+   private void renderProxySearch(NVGU vg, float x, float y, float w) {
+      float sortW = 76f;
+      float sortGap = 8f;
+      float sw = w - 24f - sortW - sortGap;
+      float sh = 28f;
+      vg.roundedRectangle(x + 12f, y, sw, sh, 14f, Theme.surfaceContainerHighest());
+      if (focusedField == Field.SEARCH) {
+         vg.roundedRectangleBorder(x + 12f, y, sw, sh, 14f, 1.5f, ACCENT, Border.INSIDE);
+      }
+      icon(vg, MaterialIcon.SEARCH, x + 12f + 16f, y + sh / 2f, 11f, focusedField == Field.SEARCH ? ACCENT : MUTED,
+            Alignment.CENTER_MIDDLE);
+      String shown = proxySearch.isEmpty() ? "Search proxies / auth / type" : proxySearch + (focusedField == Field.SEARCH ? "_" : "");
+      WsaTheme.text(vg, fitText(vg, shown, NVGFonts.INTER.getIdentifier(), 9.5f, sw - 56f),
+            x + 12f + 29f, y + sh / 2f, proxySearch.isEmpty() ? MUTED : TEXT, 220, 9.5f, false,
+            Alignment.LEFT_MIDDLE);
+      if (!proxySearch.isEmpty()) {
+         float cx = x + 12f + sw - 15f;
+         WsaTheme.text(vg, "×", cx, y + sh / 2f, MUTED, 210, 14f, false, Alignment.CENTER_MIDDLE);
+         targets.add(new ClickTarget(cx - 8f, y + 2f, 22f, sh - 4f, () -> {
+            setFieldText(Field.SEARCH, "");
+            setFocusedField(null);
+         }));
+      }
+      targets.add(new ClickTarget(x + 12f, y, sw - 16f, sh, () -> setFocusedField(Field.SEARCH)));
+      String[] sortLabels = {"List", "Latency", "Host"};
+      pillButton(vg, "proxy:sort", x + w - 12f - sortW, y, sortW, sh,
+            sortLabels[proxySortMode % sortLabels.length].toUpperCase(Locale.ROOT), null, false, true, true,
+            () -> proxySortMode = (proxySortMode + 1) % 3);
    }
 
    private void renderEmptyState(NVGU vg, float x, float y, float w, float h, long nowMs) {
@@ -1794,6 +1864,7 @@ public final class ProxyManagerScreen extends Screen {
          case RULE_PATTERN -> rulePattern;
          case IMPORT_TEXT -> importText;
          case IMPORT_URL -> importUrl;
+         case SEARCH -> proxySearch;
       };
    }
 
@@ -1806,6 +1877,7 @@ public final class ProxyManagerScreen extends Screen {
          case RULE_PATTERN -> rulePattern = value;
          case IMPORT_TEXT -> importText = value;
          case IMPORT_URL -> importUrl = value;
+         case SEARCH -> proxySearch = value;
       }
    }
 

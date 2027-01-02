@@ -24,6 +24,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import org.nvgu.NVGU;
 import org.nvgu.util.Alignment;
+import org.nvgu.util.Border;
 import org.nvgu.util.NVGUColour;
 import wsa.llwvm.Client;
 import wsa.llwvm.feature.hud.HudLayout;
@@ -62,6 +63,12 @@ public final class Hud {
     public static final Setting.Bool HUD_ENABLED = LlwvmClient.HUD_ENABLED;
     public static final Setting.Bool WATERMARK = new Setting.Bool("Watermark", true);
     public static final Setting.Bool ARRAY_LIST = new Setting.Bool("ArrayList", true);
+    public static final Setting.Choice ARRAY_STYLE = new Setting.Choice("Array Style", "Glass", "Glass", "Flat", "Outline");
+    public static final Setting.Choice ARRAY_SORT = new Setting.Choice("Array Sort", "Length", "Length", "Alphabet", "Category");
+    public static final Setting.Bool ARRAY_ANIMATE = new Setting.Bool("Array Animations", true);
+    public static final Setting.Bool ARRAY_TAGS = new Setting.Bool("Array Tags", true);
+    public static final Setting.Bool ARRAY_CATEGORY_BARS = new Setting.Bool("Array Category Bars", true);
+    public static final Setting.Number ARRAY_ALPHA = new Setting.Number("Array Panel Alpha", 1.0, 0.25, 1.0, 0.05);
     public static final Setting.Bool COORDS = new Setting.Bool("Coords", true);
     public static final Setting.Bool FPS = new Setting.Bool("FPS", true);
     public static final Setting.Bool TPS = new Setting.Bool("TPS", false);
@@ -97,6 +104,7 @@ public final class Hud {
 
     private static final List<Setting<?>> UI_SETTINGS = List.of(
             HUD_ENABLED, WATERMARK, ARRAY_LIST, COORDS, FPS, TPS, PING, TARGET_HUD, SPOTIFY_HUD, POTION_HUD, NOTIFICATIONS, STATS_GRAPH, GRIM_HUD,
+            ARRAY_STYLE, ARRAY_SORT, ARRAY_ANIMATE, ARRAY_TAGS, ARRAY_CATEGORY_BARS, ARRAY_ALPHA,
             ARRAY_X, ARRAY_Y, ARRAY_SCALE, INFO_X, INFO_Y, INFO_SCALE,
             TARGET_X, TARGET_Y, TARGET_SCALE,
             STYLE_SCOREBOARD, STYLE_CHAT, STYLE_TABLIST, STYLE_BOSSBAR,
@@ -655,68 +663,166 @@ public final class Hud {
         LlwvmLogo.wordmark(vg, x + 10f, y + 12f, 11f, TEXT);
     }
 
+    private static final class ArrayAnim {
+        float visible;
+        float width;
+        boolean primed;
+    }
+
+    private static final Map<String, ArrayAnim> ARRAY_ANIMS = new HashMap<>();
+    private static long arrayLastFrameAt;
+    private static final Map<String, wsa.llwvm.hacks.Module> ARRAY_MODULE_BY_NAME = new HashMap<>();
+
+    /** Eased per-row visibility/width animation; removed modules fade out first. */
+    private float animateArrayRow(ArrayAnim anim, float targetVisible, float targetWidth, float dt) {
+        float rate = ARRAY_ANIMATE.get() ? 22f : 1000f;
+        anim.visible = WsaTheme.approach(anim.visible, targetVisible, dt, rate);
+        if (!anim.primed) {
+            anim.width = targetWidth;
+            anim.primed = true;
+        }
+        anim.width = WsaTheme.approach(anim.width, targetWidth, dt, rate);
+        return anim.visible;
+    }
+
     private void drawArrayList(NVGU vg, float screenW) {
         List<wsa.llwvm.hacks.Module> active = new ArrayList<>();
+        ARRAY_MODULE_BY_NAME.clear();
         for (wsa.llwvm.hacks.Module m : WsaBridge.allModules()) {
+            ARRAY_MODULE_BY_NAME.put(m.moduleName, m);
             if (m.tempEnabled && m.showOnArray) active.add(m);
         }
-        if (active.isEmpty()) return;
+
+        long now = System.currentTimeMillis();
+        float dt = arrayLastFrameAt == 0L ? 1f / 60f
+                : Math.clamp((now - arrayLastFrameAt) / 1000f, 0.002f, 0.05f);
+        arrayLastFrameAt = now;
         float scale = ARRAY_SCALE.getFloat();
         float font = 11.5f * scale;
         float tagFont = 10f * scale;
         float rowH = 17f * scale;
         float right = screenW - ARRAY_X.getFloat();
         float startY = ARRAY_Y.getFloat();
-        List<ArrayRow> entries = new ArrayList<>(active.size());
+        boolean showTags = ARRAY_TAGS.get();
+        String sort = ARRAY_SORT.get();
+
+        List<ArrayRow> entries = new ArrayList<>();
         for (wsa.llwvm.hacks.Module m : active) {
-            float nameW = vg.textWidth(m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(), font);
-            String tag = m.tag();
+            String tag = showTags ? m.tag() : null;
             boolean hasTag = tag != null && !tag.isBlank();
+            float nameW = vg.textWidth(m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(), font);
             float tagW = hasTag ? 6f * scale + vg.textWidth(tag, NVGFonts.INTER_MEDIUM.getIdentifier(), tagFont) : 0f;
-            entries.add(new ArrayRow(m, hasTag ? tag : null, nameW + tagW + 20f * scale, nameW, tagW));
+            float rowW = nameW + tagW + 20f * scale;
+            entries.add(new ArrayRow(m, hasTag ? tag : null, rowW, nameW, tagW));
         }
-        // Longest rendered label on top, shortest at the bottom; stable by name.
-        entries.sort(Comparator.comparingDouble(ArrayRow::rowW).reversed()
-                .thenComparing(e -> e.module().moduleName, String.CASE_INSENSITIVE_ORDER));
+        // Keep just-toggled-off modules around for the slide/fade-out animation.
+        if (ARRAY_ANIMATE.get()) {
+            for (Map.Entry<String, ArrayAnim> e : new ArrayList<>(ARRAY_ANIMS.entrySet())) {
+                ArrayAnim anim = e.getValue();
+                if (anim.visible <= 0.005f && entries.stream().noneMatch(r -> r.module().moduleName.equals(e.getKey()))) {
+                    ARRAY_ANIMS.remove(e.getKey());
+                }
+            }
+            for (Map.Entry<String, ArrayAnim> e : ARRAY_ANIMS.entrySet()) {
+                if (entries.stream().anyMatch(r -> r.module().moduleName.equals(e.getKey()))) continue;
+                wsa.llwvm.hacks.Module m = ARRAY_MODULE_BY_NAME.get(e.getKey());
+                if (m == null) continue;
+                String tag = showTags ? m.tag() : null;
+                boolean hasTag = tag != null && !tag.isBlank();
+                float nameW = vg.textWidth(m.moduleName, NVGFonts.INTER_MEDIUM.getIdentifier(), font);
+                float tagW = hasTag ? 6f * scale + vg.textWidth(tag, NVGFonts.INTER_MEDIUM.getIdentifier(), tagFont) : 0f;
+                entries.add(new ArrayRow(m, hasTag ? tag : null,
+                        e.getValue().width > 0 ? e.getValue().width : nameW + tagW + 20f * scale, nameW, tagW));
+            }
+        } else if (!ARRAY_ANIMS.isEmpty()) {
+            ARRAY_ANIMS.clear();
+        }
+        if (entries.isEmpty()) return;
+
+        Comparator<ArrayRow> comparator = switch (sort == null ? "Length" : sort) {
+            case "Alphabet" -> Comparator.comparing(r -> r.module().moduleName, String.CASE_INSENSITIVE_ORDER);
+            case "Category" -> Comparator.comparingInt((ArrayRow r) ->
+                    r.module().moduleCategory == null ? 0 : r.module().moduleCategory.ordinal())
+                    .thenComparing(r -> r.module().moduleName, String.CASE_INSENSITIVE_ORDER);
+            default -> Comparator.comparingDouble(ArrayRow::rowW).reversed()
+                    .thenComparing(r -> r.module().moduleName, String.CASE_INSENSITIVE_ORDER);
+        };
+        entries.sort(comparator);
+
+        String style = ARRAY_STYLE.get();
+        float panelAlpha = Math.clamp(ARRAY_ALPHA.getFloat(), 0.05f, 1f);
         List<Row> rows = new ArrayList<>(entries.size());
+        List<ArrayAnim> anims = new ArrayList<>(entries.size());
         float maxW = 0f;
         for (int i = 0; i < entries.size(); i++) {
             ArrayRow e = entries.get(i);
-            maxW = Math.max(maxW, e.rowW());
-            // Contiguous rows: no vertical gaps, so corners merge into one stepped block.
-            rows.add(new Row(right - e.rowW(), startY + i * rowH, e.rowW(), rowH));
+            wsa.llwvm.hacks.Module m = e.module();
+            boolean on = m.tempEnabled && m.showOnArray;
+            ArrayAnim anim = ARRAY_ANIMS.computeIfAbsent(m.moduleName, ignored -> new ArrayAnim());
+            float visible = animateArrayRow(anim, on ? 1f : 0f, e.rowW(), dt);
+            anims.add(anim);
+            maxW = Math.max(maxW, anim.width);
+            rows.add(new Row(right - anim.width + (ARRAY_ANIMATE.get() ? (1f - visible) * 18f : 0f),
+                    startY + i * rowH, anim.width, rowH));
         }
         float totalH = rows.size() * rowH;
         float boxX = right - maxW;
-        if (effectsEnabled()) {
-            try {
-                vg.beginEffectBatch();
-                WsaTheme.renderConnectedEffects(vg, rows, WsaTheme.R_HUD_SAFE, 0.9f);
-                vg.flushEffectBatch();
-            } catch (Exception ignored) {
+        final float alpha = panelAlpha;
+        vg.globalAlpha(alpha, () -> {
+            boolean plain = !"Glass".equals(style);
+            if (!plain && effectsEnabled()) {
+                try {
+                    vg.beginEffectBatch();
+                    WsaTheme.renderConnectedEffects(vg, rows, WsaTheme.R_HUD_SAFE, 0.9f);
+                    vg.flushEffectBatch();
+                } catch (Exception ignored) {
+                }
             }
-        }
-        WsaTheme.renderConnected(vg, rows, WsaTheme.R_HUD_SAFE, 0.9f);
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = rows.get(i);
-            ArrayRow e = entries.get(i);
-            float centerY = r.y() + r.height() / 2f;
-            float nameX = right - 10f * scale - e.nameW() - e.tagW();
-            WsaTheme.text(vg, e.module().moduleName, nameX, centerY,
-                    TEXT, 240, font, false, Alignment.LEFT_MIDDLE);
-            if (e.tag() != null) {
-                WsaTheme.text(vg, e.tag(), nameX + e.nameW() + 6f * scale, centerY,
-                        MUTED, 200, tagFont, false, Alignment.LEFT_MIDDLE);
+            if (!plain) {
+                WsaTheme.renderConnected(vg, rows, WsaTheme.R_HUD_SAFE, 0.9f);
+            } else {
+                for (int i = 0; i < rows.size(); i++) {
+                    Row r = rows.get(i);
+                    ArrayAnim anim = anims.get(i);
+                    float radius = Math.min(7f * scale, r.height() * 0.34f);
+                    if ("Outline".equals(style)) {
+                        vg.roundedRectangle(r.x(), r.y(), r.width(), r.height(), radius,
+                                Theme.panel());
+                        vg.roundedRectangleBorder(r.x(), r.y(), r.width(), r.height(), radius,
+                                1f, Theme.outlineVariant(Math.round(150f * anim.visible)), Border.INSIDE);
+                    } else {
+                        vg.roundedRectangle(r.x(), r.y(), r.width(), r.height(), radius,
+                                Theme.surfaceContainerHigh());
+                    }
+                }
             }
-            int categoryIndex = e.module().moduleCategory == null ? 0 : e.module().moduleCategory.ordinal();
-            Color cat = Theme.categorical(categoryIndex);
-            float dotW = Math.max(2f, 2.2f * scale);
-            float dotH = 9f * scale;
-            vg.roundedRectangle(right - 5.4f * scale, centerY - dotH / 2f, dotW, dotH, dotW / 2f,
-                    new Color(cat.getRed(), cat.getGreen(), cat.getBlue(), 205));
-        }
-        WsaTheme.text(vg, active.size() + " ACTIVE", right - 6f, startY + totalH + 2f,
-                ACCENT, 185, 9.5f * scale, true, Alignment.RIGHT_TOP);
+            for (int i = 0; i < rows.size(); i++) {
+                Row r = rows.get(i);
+                ArrayRow e = entries.get(i);
+                ArrayAnim anim = anims.get(i);
+                float centerY = r.y() + r.height() / 2f;
+                float nameX = right - 10f * scale - e.nameW() - e.tagW();
+                wsa.llwvm.hacks.Module m = e.module();
+                Color nameColor = m.tempEnabled ? TEXT : MUTED;
+                WsaTheme.text(vg, m.moduleName, nameX, centerY,
+                        nameColor, 240, font, false, Alignment.LEFT_MIDDLE);
+                if (e.tag() != null) {
+                    WsaTheme.text(vg, e.tag(), nameX + e.nameW() + 6f * scale, centerY,
+                            MUTED, 205, tagFont, false, Alignment.LEFT_MIDDLE);
+                }
+                if (ARRAY_CATEGORY_BARS.get()) {
+                    int categoryIndex = m.moduleCategory == null ? 0 : m.moduleCategory.ordinal();
+                    Color cat = Theme.categorical(categoryIndex);
+                    float barW = Math.max(2f, 2.2f * scale);
+                    float barH = 9f * scale;
+                    vg.roundedRectangle(right - 5.4f * scale, centerY - barH / 2f, barW, barH, barW / 2f,
+                            new Color(cat.getRed(), cat.getGreen(), cat.getBlue(),
+                                    Math.round(205f * Math.max(0.15f, anim.visible))));
+                }
+            }
+            WsaTheme.text(vg, active.size() + " ACTIVE", right - 6f, startY + totalH + 2f,
+                    ACCENT, 185, 9.5f * scale, true, Alignment.RIGHT_TOP);
+        });
         RECTS.put("array", new float[]{boxX, startY, maxW, totalH});
     }
 

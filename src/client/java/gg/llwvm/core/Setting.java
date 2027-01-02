@@ -30,6 +30,31 @@ public abstract class Setting<T> {
         public void toggle() { value = !value; }
     }
 
+    public static final class Choice extends Setting<String> {
+        public final String[] options;
+
+        public Choice(String name, String defaultValue, String... options) {
+            super(name, defaultValue);
+            this.options = options;
+        }
+
+        @Override public String serialize() { return value; }
+
+        @Override public void deserialize(String raw) {
+            value = raw;
+        }
+
+        public void cycle(int direction) {
+            for (int i = 0; i < options.length; i++) {
+                if (options[i].equals(value)) {
+                    value = options[(i + direction + options.length) % options.length];
+                    return;
+                }
+            }
+            value = options.length == 0 ? defaultValue : options[0];
+        }
+    }
+
     public static final class Text extends Setting<String> {
         public Text(String name, String defaultValue) { super(name, defaultValue); }
         @Override public String serialize() { return value; }

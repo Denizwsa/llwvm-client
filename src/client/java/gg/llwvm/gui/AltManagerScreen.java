@@ -366,9 +366,21 @@ public final class AltManagerScreen extends Screen {
         GuiKit.icon(vg, MaterialIcon.SEARCH, fx + 17f, fy + fh / 2f, 13f,
                 filterFocused ? ACCENT : MUTED, 220, Alignment.CENTER_MIDDLE);
         String shownFilter = filter.isEmpty() ? "Search accounts" : filter + (filterFocused ? "_" : "");
-        WsaTheme.text(vg, GuiKit.fit(vg, shownFilter, NVGFonts.INTER.getIdentifier(), 10.8f, fw - 46f),
+        WsaTheme.text(vg, GuiKit.fit(vg, shownFilter, NVGFonts.INTER.getIdentifier(), 10.8f,
+                        filter.isEmpty() ? fw - 46f : fw - 66f),
                 fx + 34f, fy + fh / 2f, filter.isEmpty() ? MUTED : TEXT, 232, 10.8f, false,
                 Alignment.LEFT_MIDDLE);
+        if (!filter.isEmpty()) {
+            float clearX = fx + fw - 17f;
+            float clearY = fy + fh / 2f;
+            boolean clearHover = contains(clearX - 9f, clearY - 9f, 18f, 18f, lastMouseX, lastMouseY);
+            vg.roundedRectangle(clearX - 9f, clearY - 9f, 18f, 18f, 9f,
+                    clearHover ? Theme.onSurface(28) : Theme.onSurface(0));
+            GuiKit.icon(vg, MaterialIcon.CLOSE, clearX, clearY, 10f,
+                    clearHover ? TEXT : MUTED, 225, Alignment.CENTER_MIDDLE);
+            targets.add(new ClickTarget(clearX - 9f, fy + 2f, 18f, fh - 4f,
+                    () -> { filter = ""; setFilterFocused(false); }, null));
+        }
         targets.add(new ClickTarget(fx, fy, fw, fh,
                 () -> { setInputFocused(false); setFilterFocused(true); }, null));
 
