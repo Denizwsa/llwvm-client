@@ -1,6 +1,5 @@
 package wsa.llwvm.hacks.features.combat;
 
-import wsa.llwvm.utils.render.RenderColors;
 import wsa.llwvm.events.features.AttackEvent;
 import wsa.llwvm.events.features.ReceivedPacketEvent;
 import wsa.llwvm.events.features.Render3DEvent;
@@ -8,42 +7,50 @@ import wsa.llwvm.events.features.TickEvent;
 import wsa.llwvm.events.features.WorldEvent;
 import wsa.llwvm.hacks.Module;
 import wsa.llwvm.hacks.ModuleCategory;
+import wsa.llwvm.utils.entity.CombatTargets;
 import wsa.llwvm.utils.entity.FakePlayerEntity;
-import wsa.llwvm.utils.packet.PacketUtil;
+import wsa.llwvm.utils.packet.IncomingPacketQueue;
 import wsa.llwvm.utils.packet.ServerPositionTracker;
+import wsa.llwvm.utils.packet.TrackedEntityPosition;
 import wsa.llwvm.utils.render.BacktrackEsp;
 import wsa.llwvm.utils.render.PathLines;
+import wsa.llwvm.utils.render.RenderColors;
 import wsa.llwvm.utils.render.RenderUtil;
 import wsa.llwvm.utils.value.BooleanValue;
 import wsa.llwvm.utils.value.FloatValue;
 import wsa.llwvm.utils.value.IntValue;
+import wsa.llwvm.utils.value.ListValue;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
-import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
-import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
-import net.minecraft.network.protocol.game.VecDeltaCodec;
+import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
+import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.PositionMoveRotation;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import wsa.llwvm.utils.input.Keys;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.concurrent.ThreadLocalRandom;
 
+/**
+ * Holds back incoming packets for a short while so the client keeps seeing the
+ * target where it was a moment ago. The held packets are released once they are
+ * older than the current delay, or immediately when the target's real position
+ * becomes closer than the position shown on screen.
+ */
 public class Backtrack extends Module {
-    private static final int MAX_STORED_PACKETS = 512;
-    private static final double MIN_LINE_DISTANCE_SQUARED = 0.05D * 0.05D;
-    private static final Object TARGET_LINE = new Object();
-    private static final Object SELF_LINE = new Object();
-    private static final long COMBAT_WINDOW_MILLIS = 1_000L;
-    private static final long TRACKING_BUFFER_MILLIS = 500L;
     private static final double MIN_RANGE = 1.0D;
-    private static final double ESP_ECHO_MIN_DISTANCE_SQUARED = 0.08D * 0.08D;
-    private static final int MAX_ESP_ECHOES = 8;
+    private static final double MIN_LINE_DISTANCE_SQUARED = 0.05D * 0.05D;
+    private static final Object SELF_LINE = new Object();
 
     @Setting
     private final IntValue trackDelay = new IntValue("Track Delay", 150, 0, 2000, "ms");
@@ -52,34 +59,51 @@ public class Backtrack extends Module {
     private final FloatValue range = new FloatValue("Range", 3.0f, 0.5f, 6.0f, "m");
 
     @Setting
+    private final IntValue nextBacktrackDelay = new IntValue("Next Backtrack Delay", 10, 0, 2000, "ms");
+
+    @Setting
+    private final IntValue trackingBuffer = new IntValue("Tracking Buffer", 500, 0, 2000, "ms");
+
+    @Setting
+    private final FloatValue chance = new FloatValue("Chance", 50f, 0f, 100f, "%");
+
+    @Setting
+    private final ListValue targetMode = new ListValue("Target Mode", new String[]{"Attack", "Range"}, "Attack");
+
+    @Setting
+    private final IntValue lastAttackTime = new IntValue("Last Attack Time", 1000, 0, 5000, "ms");
+
+    @Setting
+    private final BooleanValue pauseOnHurtTime = new BooleanValue("Pause On Hurt Time", false);
+
+    @Setting
+    private final IntValue hurtTime = new IntValue("Hurt Time", 3, 0, 10);
+
+    @Setting
     private final BooleanValue esp = new BooleanValue("Backtrack ESP", true);
 
     @Setting
     private final BooleanValue lines = new BooleanValue("Lines", false);
 
-    private final ArrayDeque<EntityPacketLoc> storageEntityMove = new ArrayDeque<>();
-    private final Object storageLock = new Object();
-    private final VecDeltaCodec simulatedPositionCodec = new VecDeltaCodec();
+    private final IncomingPacketQueue incomingPackets = new IncomingPacketQueue();
+    private final TrackedEntityPosition position = new TrackedEntityPosition();
     private final ArrayList<Vec3> lineScratch = new ArrayList<>(1);
-    private final ArrayList<Vec3> espTrailScratch = new ArrayList<>(MAX_ESP_ECHOES);
 
-    private Entity lastAttackedEntity = null;
-    private int lastAttackedEntityId = -1;
-    private Vec3 simulatedPosition = null;
-    private Vec3 simulatedDeltaMovement = Vec3.ZERO;
-    private float simulatedYaw = 0.0F;
-    private float simulatedPitch = 0.0F;
+    private Entity target;
+    private long currentDelay;
+    private boolean chancePassed = true;
+    private boolean shouldPause;
+    private long nextBacktrackAt;
     private long lastAttackMillis;
     private long lastInRangeMillis;
-    private long currentDelayMillis;
-    private boolean targetAttacked;
 
     public Backtrack() {
         super("Backtrack", ModuleCategory.Combat, Keys.KEY_UNKNOWN, false, true);
+        rollDelay();
     }
 
     public boolean isBacktracking() {
-        return tempEnabled && isLagging();
+        return tempEnabled && !incomingPackets.isEmpty();
     }
 
     @Override
@@ -89,141 +113,73 @@ public class Backtrack extends Module {
 
     @Override
     public void onEnable() {
-        clearTracking();
+        clear(false);
         rollDelay();
     }
 
     @Override
     public void onDisable() {
-        stopBacktrack();
-        clearTracking();
+        clear(true);
         BacktrackEsp.hide(this);
-        PathLines.hide(this, TARGET_LINE);
         PathLines.hide(this, SELF_LINE);
-    }
-
-    @Override
-    public void onRender3D(Render3DEvent event) {
-        Entity target = lastAttackedEntity;
-        boolean tracking = target != null && targetAttacked
-                && target.isAlive() && !target.isRemoved();
-        if (mc.player == null || mc.level == null) {
-            BacktrackEsp.hide(this);
-            PathLines.hide(this, TARGET_LINE);
-            PathLines.hide(this, SELF_LINE);
-            return;
-        }
-
-        if (esp.get() && tracking) {
-            Vec3 serverPosition = getTrackedPosition(target);
-            if (serverPosition == null)
-                serverPosition = target.position();
-            collectEspTrail(target, serverPosition);
-            BacktrackEsp.show(this, makeBoundingBox(target, serverPosition), serverPosition, espTrailScratch);
-        } else {
-            BacktrackEsp.hide(this);
-        }
-
-        PathLines.hide(this, TARGET_LINE);
-        if (!lines.get()) {
-            PathLines.hide(this, SELF_LINE);
-            return;
-        }
-
-        Vec3 serverSelf = ServerPositionTracker.lastSentPosition();
-        if (serverSelf != null && serverSelf.distanceToSqr(mc.player.position()) > MIN_LINE_DISTANCE_SQUARED)
-            showLine(SELF_LINE, RenderUtil.INSTANCE.getLerpedPos(mc.player, event.partialTicks), serverSelf);
-        else
-            PathLines.hide(this, SELF_LINE);
-    }
-
-    private void collectEspTrail(Entity target, Vec3 latestPosition) {
-        espTrailScratch.clear();
-        synchronized (storageLock) {
-            Iterator<EntityPacketLoc> iterator = storageEntityMove.descendingIterator();
-            boolean skippedLatest = false;
-            while (iterator.hasNext() && espTrailScratch.size() < MAX_ESP_ECHOES) {
-                EntityPacketLoc loc = iterator.next();
-                if (loc.entity != target)
-                    continue;
-                if (!skippedLatest) {
-                    skippedLatest = true;
-                    continue;
-                }
-                Vec3 position = loc.position;
-                if (position == null || isTrailDuplicate(position, latestPosition))
-                    continue;
-                espTrailScratch.add(position);
-            }
-        }
-        for (int i = 0, j = espTrailScratch.size() - 1; i < j; i++, j--) {
-            Vec3 swap = espTrailScratch.get(i);
-            espTrailScratch.set(i, espTrailScratch.get(j));
-            espTrailScratch.set(j, swap);
-        }
-    }
-
-    private boolean isTrailDuplicate(Vec3 position, Vec3 latestPosition) {
-        if (latestPosition != null && latestPosition.distanceToSqr(position) <= ESP_ECHO_MIN_DISTANCE_SQUARED)
-            return true;
-        for (int i = 0; i < espTrailScratch.size(); i++) {
-            if (espTrailScratch.get(i).distanceToSqr(position) <= ESP_ECHO_MIN_DISTANCE_SQUARED)
-                return true;
-        }
-        return false;
-    }
-
-    private void showLine(Object key, Vec3 from, Vec3 to) {
-        lineScratch.clear();
-        lineScratch.add(to);
-        PathLines.show(this, key, from, lineScratch, key == SELF_LINE ? RenderColors.BACKTRACK_SELF : RenderColors.BACKTRACK_TARGET);
     }
 
     @Override
     public void onWorld(WorldEvent event) {
         ServerPositionTracker.reset();
-        clearTracking();
+        // Packets held for the previous world must not be replayed into the new one.
+        clearOnly();
         BacktrackEsp.hide(this);
     }
 
     @Override
     public void onAttack(AttackEvent event) {
-        Entity target = event.entity;
-        if (target != null && target != mc.player && !(target instanceof FakePlayerEntity)) {
-            setTarget(target);
-            long now = System.currentTimeMillis();
-            lastAttackMillis = now;
-            lastInRangeMillis = now;
-            targetAttacked = true;
-        }
+        if (event == null)
+            return;
+
+        lastAttackMillis = System.currentTimeMillis();
+        chancePassed = ThreadLocalRandom.current().nextFloat() * 100.0F < chance.get();
+
+        if (!targetMode.get().equalsIgnoreCase("Attack"))
+            return;
+
+        Entity enemy = event.entity;
+        if (enemy != null && enemy != mc.player && !(enemy instanceof FakePlayerEntity))
+            processTarget(enemy);
     }
 
     @Override
     public void onTick(TickEvent event) {
-        if (mc.player == null || mc.level == null)
+        if (mc.player == null || mc.level == null) {
+            clearOnly();
             return;
+        }
 
         try {
-            long now = System.currentTimeMillis();
+            boolean hadQueuedIncoming = !incomingPackets.isEmpty();
 
-            // Release everything that has been held back for longer than the current delay.
-            flushDuePackets(now);
-
-            if (!isLagging()) {
-                // The queue drained: roll a fresh randomised delay for the next lag window.
-                rollDelay();
-                if (targetAttacked && now - lastAttackMillis > COMBAT_WINDOW_MILLIS)
-                    targetAttacked = false;
-                return;
+            if (shouldCancelPackets()) {
+                long now = System.currentTimeMillis();
+                long delay = currentDelay;
+                incomingPackets.flushIf(snapshot -> snapshot.timestampMillis() <= now - delay);
+            } else if (hadQueuedIncoming) {
+                incomingPackets.flushAll();
+                clear(true);
             }
 
-            if (!validateTarget())
-                return;
+            if (incomingPackets.isEmpty())
+                currentDelay = rollDelay();
 
-            if (!canBacktrack(now))
-                stopBacktrack();
+            if (targetMode.get().equalsIgnoreCase("Range")) {
+                Entity enemy = findRangeTarget();
+                if (enemy == null) {
+                    clear(true);
+                } else {
+                    processTarget(enemy);
+                }
+            }
         } catch (Exception ignored) {
-            stopBacktrack();
+            clear(true);
         }
     }
 
@@ -231,287 +187,216 @@ public class Backtrack extends Module {
     public void onReceivedPacket(ReceivedPacketEvent event) {
         if (event == null || event.packet == null || mc.player == null || mc.level == null)
             return;
+        if (event.isCancelled())
+            return;
 
         try {
-            if (!validateTarget())
+            Packet<?> packet = event.packet;
+            boolean shouldCancel = shouldCancelPackets();
+            boolean hasQueuedIncoming = !incomingPackets.isEmpty();
+
+            if (!hasQueuedIncoming && !shouldCancel)
                 return;
 
-            Packet<?> packet = event.packet;
-            if (packet instanceof ClientboundMoveEntityPacket movePacket) {
-                handleEntityMovePacket(event, movePacket);
-            } else if (packet instanceof ClientboundTeleportEntityPacket teleportPacket) {
-                handleTeleportPacket(event, teleportPacket);
-            } else if (packet instanceof ClientboundEntityPositionSyncPacket positionSyncPacket) {
-                handlePositionSyncPacket(event, positionSyncPacket);
+            // Ignore message-related packets
+            if (packet instanceof ClientboundSystemChatPacket
+                    || packet instanceof ClientboundDisguisedChatPacket
+                    || packet instanceof ClientboundPlayerChatPacket)
+                return;
+
+            // Flush on teleport, respawn, login or disconnect
+            if (packet instanceof ClientboundPlayerPositionPacket
+                    || packet instanceof ClientboundDisconnectPacket
+                    || packet instanceof ClientboundRespawnPacket
+                    || packet instanceof ClientboundLoginPacket) {
+                clear(true);
+                return;
             }
+
+            // Ignore own hurt sounds
+            if (packet instanceof ClientboundSoundPacket soundPacket
+                    && soundPacket.getSound().value() == SoundEvents.PLAYER_HURT)
+                return;
+
+            // Flush on own death
+            if (packet instanceof ClientboundSetHealthPacket healthPacket && healthPacket.getHealth() <= 0.0F) {
+                clear(true);
+                return;
+            }
+
+            Entity trackedTarget = target;
+            if (trackedTarget == null)
+                return;
+
+            Vec3 trackedPosition = position.handlePacket(packet, mc.level, trackedTarget);
+            if (trackedPosition != null) {
+                // Is the target's actual position closer than the position shown on screen?
+                if (squareBoxedDistanceTo(trackedTarget, trackedPosition, mc.player)
+                        < squaredBoxedDistanceTo(trackedTarget, mc.player)) {
+                    // Release everything right now and let this packet apply normally:
+                    // we want to be able to hit the enemy, not the opposite.
+                    incomingPackets.flushAll();
+                    return;
+                }
+            }
+
+            event.cancel();
+            incomingPackets.add(packet);
         } catch (Exception ignored) {
-            stopBacktrack();
+            clear(true);
         }
     }
 
-    private void handleEntityMovePacket(ReceivedPacketEvent event, ClientboundMoveEntityPacket packet) {
-        Entity entity = packet.getEntity(mc.level);
-        if (!(entity instanceof Player) || !isTarget(entity))
+    @Override
+    public void onRender3D(Render3DEvent event) {
+        if (mc.player == null || mc.level == null) {
+            BacktrackEsp.hide(this);
+            PathLines.hide(this, SELF_LINE);
             return;
+        }
 
-        ensureSimulationInitialized(entity);
-        Vec3 realPosition = simulateMovePacket(entity, packet);
-        processMovement(event, packet, entity, realPosition);
+        Entity trackedTarget = target;
+        if (esp.get() && trackedTarget != null && trackedTarget.isAlive()) {
+            // The box marks where the target really is; the client itself still draws
+            // the target at the delayed position.
+            Vec3 realPosition = position.base();
+            BacktrackEsp.show(this, makeBoundingBox(trackedTarget, realPosition), realPosition, null);
+        } else {
+            BacktrackEsp.hide(this);
+        }
+
+        if (!lines.get()) {
+            PathLines.hide(this, SELF_LINE);
+            return;
+        }
+
+        Vec3 serverSelf = ServerPositionTracker.lastSentPosition();
+        if (serverSelf != null && serverSelf.distanceToSqr(mc.player.position()) > MIN_LINE_DISTANCE_SQUARED) {
+            lineScratch.clear();
+            lineScratch.add(serverSelf);
+            PathLines.show(this, SELF_LINE, RenderUtil.INSTANCE.getLerpedPos(mc.player, event.partialTicks),
+                    lineScratch, RenderColors.BACKTRACK_SELF);
+        } else {
+            PathLines.hide(this, SELF_LINE);
+        }
     }
 
-    private void handleTeleportPacket(ReceivedPacketEvent event, ClientboundTeleportEntityPacket packet) {
-        Entity entity = mc.level.getEntity(packet.id());
-        if (!(entity instanceof Player) || !isTarget(entity))
+    private void processTarget(Entity enemy) {
+        if (enemy == null)
             return;
 
-        ensureSimulationInitialized(entity);
-        PositionMoveRotation current = new PositionMoveRotation(simulatedPosition, simulatedDeltaMovement, simulatedYaw, simulatedPitch);
-        PositionMoveRotation next = PositionMoveRotation.calculateAbsolute(current, packet.change(), packet.relatives());
-        updateSimulation(next.position(), next.deltaMovement(), next.yRot(), next.xRot());
-        processMovement(event, packet, entity, next.position());
+        shouldPause = enemy instanceof LivingEntity living && living.hurtTime >= hurtTime.get();
+
+        if (!shouldBacktrack(enemy))
+            return;
+
+        if (enemy != target) {
+            clear(true, false, false);
+            // Instantly set the new position, so the box does not start with a delay.
+            position.setBaseFrom(enemy);
+        }
+
+        target = enemy;
     }
 
-    private void handlePositionSyncPacket(ReceivedPacketEvent event, ClientboundEntityPositionSyncPacket packet) {
-        Entity entity = mc.level.getEntity(packet.id());
-        if (!(entity instanceof Player) || !isTarget(entity))
-            return;
+    private boolean shouldBacktrack(Entity enemy) {
+        double boxedDistance = Math.sqrt(squaredBoxedDistanceTo(enemy, mc.player));
+        boolean inRange = boxedDistance >= MIN_RANGE && boxedDistance <= range.get();
 
-        ensureSimulationInitialized(entity);
-        // Position sync packets no longer carry a velocity since 26.3, so keep the simulated one.
-        Vec3 position = packet.position().endPosition();
-        updateSimulation(position, simulatedDeltaMovement, packet.yRot(), packet.xRot());
-        processMovement(event, packet, entity, position);
+        long now = System.currentTimeMillis();
+        if (inRange)
+            lastInRangeMillis = now;
+
+        return (inRange || now - lastInRangeMillis <= trackingBuffer.get())
+                && mc.player.tickCount > 10
+                && chancePassed
+                && now - lastAttackMillis <= lastAttackTime.get()
+                && !shouldPause()
+                && now >= nextBacktrackAt
+                && enemy.isAlive();
+    }
+
+    private boolean shouldPause() {
+        return pauseOnHurtTime.get() && shouldPause;
+    }
+
+    private boolean shouldCancelPackets() {
+        return target != null && target.isAlive() && shouldBacktrack(target);
+    }
+
+    private void clear(boolean handlePackets) {
+        clear(handlePackets, false, true);
+    }
+
+    private void clearOnly() {
+        clear(false, true, true);
     }
 
     /**
-     * Decides what happens to a target movement packet while backtracking is armed.
-     * The rules follow the well-known backtrack behaviour:
-     * - never lag behind a target that is closer than what the client shows,
-     * - only hold packets while the shown target box is inside reach,
-     * - otherwise let the packet through untouched and catch the client up.
+     * @param handlePackets    release held packets back to the client instead of dropping them
+     * @param clearOnly        drop held packets without handling them
+     * @param resetChronometer delay the next backtrack window by the next backtrack delay
      */
-    private void processMovement(ReceivedPacketEvent event, Packet<?> packet, Entity entity, Vec3 realPosition) {
-        long now = System.currentTimeMillis();
-
-        if (!canBacktrack(now)) {
-            stopBacktrack();
-            return;
+    private void clear(boolean handlePackets, boolean clearOnly, boolean resetChronometer) {
+        if (handlePackets && !clearOnly) {
+            incomingPackets.flushAll();
+        } else if (clearOnly) {
+            incomingPackets.clear();
         }
 
-        if (isRealCloserThanShown(entity, realPosition)) {
-            // The enemy is actually closer than the delayed position on screen.
-            // Catch up immediately and let this packet apply normally so the
-            // attack lands where the server really sees the target.
-            flushQueue();
-            return;
-        }
+        if (target != null && resetChronometer)
+            nextBacktrackAt = System.currentTimeMillis() + rollNextBacktrackDelay();
 
-        boolean overflow;
-        synchronized (storageLock) {
-            overflow = storageEntityMove.size() >= MAX_STORED_PACKETS;
-            if (!overflow) {
-                event.cancel();
-                storageEntityMove.addLast(new EntityPacketLoc(packet, entity, realPosition, now));
+        target = null;
+        position.setBase(Vec3.ZERO);
+    }
+
+    private Entity findRangeTarget() {
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null)
+            return null;
+
+        double maxRange = range.get();
+        Entity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (!CombatTargets.isEnemy(entity, true))
+                continue;
+
+            double boxedDistance = Math.sqrt(squaredBoxedDistanceTo(entity, player));
+            if (boxedDistance < MIN_RANGE || boxedDistance > maxRange)
+                continue;
+            if (boxedDistance < bestDistance) {
+                bestDistance = boxedDistance;
+                best = entity;
             }
         }
-
-        if (overflow)
-            flushQueue();
+        return best;
     }
 
-    private boolean isRealCloserThanShown(Entity entity, Vec3 realPosition) {
-        Vec3 eye = mc.player.getEyePosition();
-        AABB shownBox = entity.getBoundingBox();
-        AABB realBox = shownBox.move(realPosition.subtract(entity.position()));
-        return realBox.distanceToSqr(eye) < shownBox.distanceToSqr(eye);
-    }
-
-    private boolean canBacktrack(long now) {
-        Entity target = lastAttackedEntity;
-        if (!targetAttacked || target == null || mc.player == null)
-            return false;
-        if (trackDelay.get() <= 0)
-            return false;
-        if (now - lastAttackMillis > COMBAT_WINDOW_MILLIS)
-            return false;
-
-        double distance = Math.sqrt(target.getBoundingBox().distanceToSqr(mc.player.getEyePosition()));
-        if (distance >= MIN_RANGE && distance <= range.get()) {
-            lastInRangeMillis = now;
-            return true;
-        }
-
-        return now - lastInRangeMillis <= TRACKING_BUFFER_MILLIS;
-    }
-
-    private void rollDelay() {
+    private long rollDelay() {
         int delay = Math.clamp(trackDelay.get(), 0, 2000);
-        if (delay <= 0) {
-            currentDelayMillis = 0L;
-            return;
-        }
+        if (delay <= 0)
+            return 0L;
         // Randomised per lag window (3/4 of Track Delay .. Track Delay) so the
         // held-back stream does not become a fixed, machine-like pattern.
         int spread = Math.max(1, delay / 4);
-        currentDelayMillis = delay - ThreadLocalRandom.current().nextInt(spread + 1);
+        return delay - ThreadLocalRandom.current().nextInt(spread + 1);
     }
 
-    private void flushDuePackets(long now) {
-        long delay = currentDelayMillis;
-        ArrayList<Packet<?>> due = null;
-        synchronized (storageLock) {
-            while (!storageEntityMove.isEmpty()) {
-                EntityPacketLoc loc = storageEntityMove.peekFirst();
-                if (delay > 0 && now - loc.receivedAtMillis < delay)
-                    break;
-                if (due == null)
-                    due = new ArrayList<>();
-                due.add(storageEntityMove.removeFirst().packet);
-            }
-        }
-        if (due == null)
-            return;
-
-        for (Packet<?> packet : due)
-            PacketUtil.handlePacket(packet);
+    private int rollNextBacktrackDelay() {
+        int delay = Math.clamp(nextBacktrackDelay.get(), 0, 2000);
+        if (delay <= 0)
+            return 0;
+        return ThreadLocalRandom.current().nextInt(delay + 1);
     }
 
-    private void flushQueue() {
-        ArrayList<EntityPacketLoc> pendingPackets;
-        synchronized (storageLock) {
-            if (storageEntityMove.isEmpty())
-                return;
-            pendingPackets = new ArrayList<>(storageEntityMove);
-            storageEntityMove.clear();
-        }
-
-        for (EntityPacketLoc pending : pendingPackets)
-            PacketUtil.handlePacket(pending.packet);
+    private static double squaredBoxedDistanceTo(Entity entity, LocalPlayer player) {
+        return entity.getBoundingBox().distanceToSqr(player.getEyePosition());
     }
 
-    private void stopBacktrack() {
-        flushQueue();
-        targetAttacked = false;
-    }
-
-    private boolean isLagging() {
-        synchronized (storageLock) {
-            return !storageEntityMove.isEmpty();
-        }
-    }
-
-    private void clearTracking() {
-        synchronized (storageLock) {
-            storageEntityMove.clear();
-        }
-        resetTarget();
-        simulatedPosition = null;
-        simulatedDeltaMovement = Vec3.ZERO;
-        simulatedYaw = 0.0F;
-        simulatedPitch = 0.0F;
-        targetAttacked = false;
-        lastAttackMillis = 0L;
-        lastInRangeMillis = 0L;
-    }
-
-    private void setTarget(Entity target) {
-        boolean targetChanged = lastAttackedEntity != target;
-        if (lastAttackedEntityId != -1 && lastAttackedEntityId != target.getId())
-            flushQueue();
-
-        lastAttackedEntity = target;
-        lastAttackedEntityId = target.getId();
-        if (targetChanged || simulatedPosition == null) {
-            lastInRangeMillis = System.currentTimeMillis();
-            initializeSimulation(target);
-        }
-    }
-
-    private void resetTarget() {
-        lastAttackedEntity = null;
-        lastAttackedEntityId = -1;
-    }
-
-    private boolean isTarget(Entity entity) {
-        return entity != null && entity.getId() == lastAttackedEntityId && entity == lastAttackedEntity;
-    }
-
-    private boolean validateTarget() {
-        if (lastAttackedEntity == null || mc.player == null || mc.level == null) {
-            stopBacktrack();
-            resetTarget();
-            return false;
-        }
-
-        Entity worldEntity = mc.level.getEntity(lastAttackedEntityId);
-        if (worldEntity != lastAttackedEntity
-                || lastAttackedEntity.isRemoved()
-                || !lastAttackedEntity.isAlive()
-                || mc.player.distanceTo(lastAttackedEntity) > 10.0F) {
-            stopBacktrack();
-            resetTarget();
-            return false;
-        }
-
-        return true;
-    }
-
-    private Vec3 simulateMovePacket(Entity entity, ClientboundMoveEntityPacket packet) {
-        Vec3 position = simulatedPosition != null ? simulatedPosition : entity.position();
-
-        if (packet.hasPosition()) {
-            position = packet.getPositionDelta().decode(simulatedPositionCodec).endPosition();
-            simulatedPositionCodec.setBase(position);
-            simulatedPosition = position;
-        }
-
-        if (packet.hasRotation()) {
-            simulatedYaw = packet.getYRot();
-            simulatedPitch = packet.getXRot();
-        }
-
-        return position;
-    }
-
-    private void ensureSimulationInitialized(Entity entity) {
-        if (simulatedPosition == null)
-            initializeSimulation(entity);
-    }
-
-    private void initializeSimulation(Entity entity) {
-        Vec3 base = entity.getPositionCodec().getBase();
-        if (base == null)
-            base = entity.position();
-
-        simulatedPositionCodec.setBase(base);
-        simulatedPosition = entity.position();
-        simulatedDeltaMovement = entity.getDeltaMovement();
-        simulatedYaw = entity.getYRot();
-        simulatedPitch = entity.getXRot();
-    }
-
-    private void updateSimulation(Vec3 position, Vec3 deltaMovement, float yaw, float pitch) {
-        simulatedPosition = position;
-        simulatedDeltaMovement = deltaMovement;
-        simulatedYaw = yaw;
-        simulatedPitch = pitch;
-        simulatedPositionCodec.setBase(position);
-    }
-
-    private Vec3 getTrackedPosition(Entity entity) {
-        if (entity == null)
-            return null;
-
-        synchronized (storageLock) {
-            Iterator<EntityPacketLoc> iterator = storageEntityMove.descendingIterator();
-            while (iterator.hasNext()) {
-                EntityPacketLoc loc = iterator.next();
-                if (loc.entity == entity)
-                    return loc.position;
-            }
-        }
-
-        return simulatedPosition;
+    private static double squareBoxedDistanceTo(Entity entity, Vec3 position, LocalPlayer player) {
+        return entity.getBoundingBox().move(position.subtract(entity.position())).distanceToSqr(player.getEyePosition());
     }
 
     private AABB makeBoundingBox(Entity entity, Vec3 position) {
@@ -526,19 +411,5 @@ public class Backtrack extends Module {
                 maxY,
                 position.z + halfWidth
         );
-    }
-
-    private static class EntityPacketLoc {
-        final Packet<?> packet;
-        final Entity entity;
-        final Vec3 position;
-        final long receivedAtMillis;
-
-        EntityPacketLoc(Packet<?> packet, Entity entity, Vec3 position, long receivedAtMillis) {
-            this.packet = packet;
-            this.entity = entity;
-            this.position = position;
-            this.receivedAtMillis = receivedAtMillis;
-        }
     }
 }
