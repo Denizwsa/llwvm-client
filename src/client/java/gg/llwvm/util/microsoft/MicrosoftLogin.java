@@ -116,26 +116,71 @@ public class MicrosoftLogin {
       StringBuilder sb = new StringBuilder();
 
       for (MicrosoftLogin.Cookie cookie : cookies) {
-         sb.append(cookie.toString().trim()).append("; ");
+         if (sb.length() > 0) {
+            sb.append("; ");
+         }
+         sb.append(cookie.toString().trim());
       }
 
       return sb.toString();
    }
 
-   public static MicrosoftLogin.LoginData cookieLogIn(File cookieFile) throws Exception {
-      List<String> cookiesText = Files.readAllLines(cookieFile.toPath());
-      List<MicrosoftLogin.Cookie> cookies = new ArrayList<>();
-
-      for (String cookie : cookiesText) {
-         if (cookie.indexOf(9) != -1) {
-            String[] split = cookie.split("\t");
-            if (split.length >= 7) {
-               cookies.add(new MicrosoftLogin.Cookie(split[0], split[5], split[6]));
-            }
-         }
+   /**
+    * Reads Netscape cookies.txt exports. Handles UTF-8 BOM, CRLF, comments,
+    * {@code #HttpOnly_} prefixes, empty cookie values and multiple cookies.
+    */
+   static List<MicrosoftLogin.Cookie> parseCookieFile(File cookieFile) throws Exception {
+      if (cookieFile == null || !cookieFile.isFile()) {
+         throw new CookieLoginException("Cookie file not found");
       }
+      String text = new String(Files.readAllBytes(cookieFile.toPath()), StandardCharsets.UTF_8);
+      if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
+         text = text.substring(1);
+      }
+      List<MicrosoftLogin.Cookie> cookies = new ArrayList<>();
+      for (String rawLine : text.split("\\R")) {
+         String line = rawLine.endsWith("\r") ? rawLine.substring(0, rawLine.length() - 1) : rawLine;
+         if (line.isEmpty()) {
+            continue;
+         }
+         boolean httpOnly = line.startsWith("#HttpOnly_");
+         if (line.startsWith("#") && !httpOnly) {
+            continue;
+         }
+         if (httpOnly) {
+            line = line.substring("#HttpOnly_".length());
+         }
+         String[] parts = line.split("\t", 7);
+         if (parts.length < 7) {
+            continue;
+         }
+         String site = parts[0].trim();
+         String name = parts[5].trim();
+         String value = parts[6];
+         if (name.isEmpty() || !isLiveDomain(site)) {
+            continue;
+         }
+         cookies.add(new MicrosoftLogin.Cookie(site, name, value));
+      }
+      return cookies;
+   }
 
-      cookies.removeIf(cookie -> !cookie.site.contains("live"));
+   private static boolean isLiveDomain(String site) {
+      if (site == null) {
+         return false;
+      }
+      String domain = site.trim().toLowerCase(java.util.Locale.ROOT);
+      while (domain.startsWith(".")) {
+         domain = domain.substring(1);
+      }
+      return domain.equals("live.com") || domain.endsWith(".live.com");
+   }
+
+   public static MicrosoftLogin.LoginData cookieLogIn(File cookieFile) throws Exception {
+      List<MicrosoftLogin.Cookie> cookies = parseCookieFile(cookieFile);
+      if (cookies.isEmpty()) {
+         throw new CookieLoginException("No live.com cookies found in this file");
+      }
       String cookie = buildCookieHeader(cookies);
       HttpClient client = HttpClient.newBuilder().followRedirects(Redirect.NEVER).build();
       HttpRequest request = HttpRequest.newBuilder()
@@ -191,8 +236,21 @@ public class MicrosoftLogin {
          throw new CookieLoginException("habibi the code is no work");
       }
 
-      String accessToken = location2.split("accessToken=")[1];
-      String decodedAccessToken = new String(Base64.getDecoder().decode(accessToken));
+      String accessToken = location2.substring(location2.indexOf("accessToken=") + "accessToken=".length());
+      int tokenEnd = accessToken.indexOf('&');
+      if (tokenEnd >= 0) {
+         accessToken = accessToken.substring(0, tokenEnd);
+      }
+      if (accessToken.indexOf('%') >= 0) {
+         accessToken = java.net.URLDecoder.decode(accessToken.replace("+", "%2B"), StandardCharsets.UTF_8);
+      }
+      byte[] decodedToken;
+      try {
+         decodedToken = Base64.getDecoder().decode(accessToken);
+      } catch (IllegalArgumentException e) {
+         decodedToken = Base64.getUrlDecoder().decode(accessToken);
+      }
+      String decodedAccessToken = new String(decodedToken, StandardCharsets.UTF_8);
       JsonParser parser = new JsonParser();
 
       for (JsonElement datum : parser.parse(decodedAccessToken).getAsJsonArray()) {

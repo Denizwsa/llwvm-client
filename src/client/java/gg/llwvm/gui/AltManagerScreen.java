@@ -7,6 +7,9 @@ import gg.llwvm.feature.proxy.LlwvmProxies;
 import gg.llwvm.feature.proxy.ProxyEntry;
 import java.awt.Color;
 import java.io.File;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -90,6 +93,15 @@ public final class AltManagerScreen extends Screen {
     private float clipY;
     private float clipW;
     private float clipH;
+
+    private boolean cookieBrowserOpen;
+    private long cookieBrowserOpenedAt;
+    private Path cookieDir;
+    private List<Path> cookieEntries = new ArrayList<>();
+    private float cookieScroll;
+    private float cookieMaxScroll;
+    private int cookieTargetStart = -1;
+    private String cookieBrowserNotice = "";
 
     public AltManagerScreen() {
         super(Component.literal("Llwvm Alt Manager"));
@@ -218,6 +230,12 @@ public final class AltManagerScreen extends Screen {
         WsaTheme.backdrop(vg, guiW, guiH, 14f, Math.round(116f * openAlpha));
         final float openT = openAlpha;
         vg.globalAlpha(openT, () -> renderWindow(vg, openT));
+        if (cookieBrowserOpen) {
+            cookieTargetStart = targets.size();
+            renderCookieBrowser(vg);
+        } else {
+            cookieTargetStart = -1;
+        }
     }
 
     private void renderWindow(NVGU vg, float openT) {
@@ -719,7 +737,7 @@ public final class AltManagerScreen extends Screen {
         button(vg, fieldX, by, half, btnH, "Use Session", true, null, null,
                 () -> LlwvmAccounts.addSession(input));
         button(vg, fieldX + half + 8f, by, half, btnH, "Cookie File", false, null, null,
-                () -> LlwvmAccounts.addCookie(input.isEmpty() ? null : new File(input)));
+                this::chooseCookieFile);
 
         float cancelY = top + 129f;
         float cancelH = 26f;
@@ -837,6 +855,304 @@ public final class AltManagerScreen extends Screen {
         }
     }
 
+    private Path typedCookiePath() {
+        String raw = input.trim();
+        if (raw.isEmpty()) return null;
+        if (raw.length() >= 2 && ((raw.startsWith("\"") && raw.endsWith("\""))
+                || (raw.startsWith("'") && raw.endsWith("'")))) {
+            raw = raw.substring(1, raw.length() - 1);
+        }
+        if (raw.startsWith("~")) {
+            raw = System.getProperty("user.home", ".") + raw.substring(1);
+        }
+        try {
+            return raw.isEmpty() ? null : Path.of(raw).toAbsolutePath().normalize();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void chooseCookieFile() {
+        Path typed = typedCookiePath();
+        if (typed != null && Files.isRegularFile(typed)) {
+            cookieDir = typed.getParent();
+            LlwvmAccounts.addCookie(typed.toFile());
+            return;
+        }
+        openCookieBrowser(typed != null && Files.isDirectory(typed) ? typed : null);
+    }
+
+    private void openCookieBrowser(Path preferredStart) {
+        setInputFocused(false);
+        setOfflineFocused(false);
+        setFilterFocused(false);
+        Path start = preferredStart;
+        if (start == null || !Files.isDirectory(start)) start = cookieDir;
+        if (start == null || !Files.isDirectory(start)) {
+            start = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
+            if (!Files.isDirectory(start)) start = Path.of(".").toAbsolutePath();
+        }
+        cookieBrowserOpen = true;
+        cookieBrowserOpenedAt = System.currentTimeMillis();
+        cookieBrowserNotice = "";
+        cookieScroll = 0f;
+        cookieMaxScroll = 0f;
+        loadCookieDir(start);
+    }
+
+    private void closeCookieBrowser() {
+        cookieBrowserOpen = false;
+        cookieTargetStart = -1;
+    }
+
+    private void loadCookieDir(Path dir) {
+        if (dir == null) return;
+        try {
+            Path real = dir.toAbsolutePath().normalize();
+            if (!Files.isDirectory(real)) {
+                cookieBrowserNotice = "Not a folder · " + real.getFileName();
+                return;
+            }
+            List<Path> items = new ArrayList<>();
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(real)) {
+                for (Path entry : stream) {
+                    String name = entry.getFileName() == null ? "" : entry.getFileName().toString();
+                    if (name.isEmpty() || name.startsWith(".")) continue;
+                    if (Files.isDirectory(entry)) {
+                        items.add(entry);
+                    } else if (Files.isRegularFile(entry)) {
+                        try {
+                            if (Files.isReadable(entry) && Files.size(entry) <= 16L * 1024L * 1024L) {
+                                items.add(entry);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }
+            items.sort((a, b) -> {
+                boolean da = Files.isDirectory(a);
+                boolean db = Files.isDirectory(b);
+                if (da != db) return da ? -1 : 1;
+                String na = a.getFileName() == null ? "" : a.getFileName().toString();
+                String nb = b.getFileName() == null ? "" : b.getFileName().toString();
+                return na.compareToIgnoreCase(nb);
+            });
+            cookieDir = real;
+            cookieEntries = items;
+            cookieScroll = 0f;
+            cookieMaxScroll = 0f;
+            cookieBrowserNotice = "";
+        } catch (Exception error) {
+            cookieBrowserNotice = "Cannot open folder";
+        }
+    }
+
+    private static Path firstExistingDir(Path... candidates) {
+        for (Path candidate : candidates) {
+            if (candidate != null && Files.isDirectory(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static void addQuickDir(List<String> labels, List<Path> paths, String label, Path path) {
+        if (path != null && Files.isDirectory(path)) {
+            labels.add(label);
+            paths.add(path);
+        }
+    }
+
+    private static String humanSize(Path path) {
+        try {
+            long size = Files.size(path);
+            if (size < 1024L) return size + " B";
+            if (size < 1024L * 1024L) return String.format(Locale.ROOT, "%.1f KB", size / 1024.0);
+            return String.format(Locale.ROOT, "%.1f MB", size / (1024.0 * 1024.0));
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static String fitTail(NVGU vg, String text, String font, float size, float maxWidth) {
+        if (text == null || text.isEmpty() || maxWidth <= 0f) return "";
+        if (vg.textWidth(text, font, size) <= maxWidth) return text;
+        int start = 0;
+        while (start < text.length() - 1 && vg.textWidth("…" + text.substring(start + 1), font, size) > maxWidth) {
+            start++;
+        }
+        return "…" + text.substring(start + 1);
+    }
+
+    private void browserPill(NVGU vg, float x, float y, float w, float h, String label, Runnable action) {
+        boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
+        vg.roundedRectangle(x, y, w, h, h / 2f,
+                hover ? Theme.surfaceContainerHighest() : Theme.surfaceContainerHigh());
+        if (hover) {
+            vg.roundedRectangleBorder(x, y, w, h, h / 2f, 1f, Theme.outline(), Border.INSIDE);
+        }
+        WsaTheme.text(vg, GuiKit.fit(vg, label, NVGFonts.INTER_SEMIBOLD.getIdentifier(), 8.8f, w - 14f),
+                x + w / 2f, y + h / 2f, hover ? TEXT : MUTED, 230, 8.8f, true, Alignment.CENTER_MIDDLE);
+        targets.add(new ClickTarget(x, y, w, h, action, null));
+    }
+
+    private void renderCookieBrowser(NVGU vg) {
+        float t = Math.clamp(WsaTheme.easeEmphasizedDecelerate(
+                (System.currentTimeMillis() - cookieBrowserOpenedAt) / 240f), 0f, 1f);
+        WsaTheme.backdrop(vg, guiW, guiH, 12f, Math.round(170f * t));
+        float mw = Math.min(guiW - 40f, 720f);
+        float mh = Math.min(guiH - 48f, 520f);
+        float mx = (guiW - mw) * 0.5f;
+        float my = (guiH - mh) * 0.5f + (1f - t) * 14f;
+        final float bx = mx;
+        final float by = my;
+        final float bw = mw;
+        final float bh = mh;
+        vg.globalAlpha(t, () -> renderCookieBrowserBody(vg, bx, by, bw, bh));
+    }
+
+    private void renderCookieBrowserBody(NVGU vg, float mx, float my, float mw, float mh) {
+        GuiKit.glassPanel(vg, mx, my, mw, mh, 20f, 248);
+        WsaTheme.label(vg, "SELECT COOKIE FILE", mx + 18f, my + 14f, ACCENT, 235);
+        float closeCx = mx + mw - 26f;
+        float closeCy = my + 20f;
+        boolean closeHover = contains(closeCx - 14f, closeCy - 14f, 28f, 28f, lastMouseX, lastMouseY);
+        GuiKit.iconButton(vg, closeCx, closeCy, 28f, MaterialIcon.CLOSE, false, closeHover, false);
+        targets.add(new ClickTarget(closeCx - 14f, closeCy - 14f, 28f, 28f, this::closeCookieBrowser, null));
+
+        String pathText = cookieDir == null ? "" : cookieDir.toString();
+        WsaTheme.text(vg, fitTail(vg, pathText, NVGFonts.INTER.getIdentifier(), 10f, mw - 36f),
+                mx + 18f, my + 40f, MUTED, 220, 10f, false, Alignment.LEFT_MIDDLE);
+
+        float quickY = my + 54f;
+        float qx = mx + 16f;
+        Path home = Path.of(System.getProperty("user.home", ".")).toAbsolutePath();
+        List<String> quickLabels = new ArrayList<>();
+        List<Path> quickPaths = new ArrayList<>();
+        addQuickDir(quickLabels, quickPaths, "HOME", home);
+        addQuickDir(quickLabels, quickPaths, "DOCUMENTS",
+                firstExistingDir(home.resolve("Documents"), home.resolve("Belgeler")));
+        addQuickDir(quickLabels, quickPaths, "DOWNLOADS",
+                firstExistingDir(home.resolve("Downloads"), home.resolve("İndirilenler")));
+        addQuickDir(quickLabels, quickPaths, "DESKTOP",
+                firstExistingDir(home.resolve("Desktop"), home.resolve("Masaüstü")));
+        addQuickDir(quickLabels, quickPaths, "ROOT", Path.of("/"));
+        for (int i = 0; i < quickPaths.size(); i++) {
+            float qw = 88f;
+            if (qx + qw > mx + mw - 16f) break;
+            final Path quickPath = quickPaths.get(i);
+            browserPill(vg, qx, quickY, qw, 24f, quickLabels.get(i), () -> {
+                cookieScroll = 0f;
+                loadCookieDir(quickPath);
+            });
+            qx += qw + 6f;
+        }
+        vg.line(mx + 1f, my + 88f, mx + mw - 1f, my + 88f, 1f, GuiKit.a(LINE, 180));
+
+        float listX = mx + 12f;
+        float listY = my + 96f;
+        float listW = mw - 24f;
+        float listH = Math.max(40f, mh - 96f - 50f);
+        float rowH = 28f;
+        int rowCount = cookieEntries.size() + (cookieDir != null && cookieDir.getParent() != null ? 1 : 0);
+        float contentH = rowCount * rowH;
+        cookieMaxScroll = Math.max(0f, contentH - listH);
+        cookieScroll = Math.clamp(cookieScroll, 0f, cookieMaxScroll);
+        final float lx = listX;
+        final float ly = listY;
+        final float lw = listW;
+        final float lh = listH;
+        final float scrollOffset = cookieScroll;
+        vg.scissor(listX, listY, listW, listH, () -> {
+            float y = listY - scrollOffset;
+            if (cookieDir != null && cookieDir.getParent() != null) {
+                if (y + rowH > listY - 1f && y < listY + listH + 1f) {
+                    renderCookieRow(vg, lx, y, lw, rowH, ly, lh, null, true, "..");
+                }
+                y += rowH;
+            }
+            for (Path entry : cookieEntries) {
+                if (y + rowH > listY - 1f && y < listY + listH + 1f) {
+                    boolean directory = Files.isDirectory(entry);
+                    String name = entry.getFileName() == null ? "" : entry.getFileName().toString();
+                    renderCookieRow(vg, lx, y, lw, rowH, ly, lh, entry, directory, name);
+                }
+                y += rowH;
+            }
+            if (cookieEntries.isEmpty()) {
+                WsaTheme.text(vg, "No files in this folder", lx + lw * 0.5f, ly + lh * 0.5f + 14f,
+                        MUTED, 180, 10f, false, Alignment.CENTER_MIDDLE);
+            }
+        });
+
+        if (cookieMaxScroll > 1f) {
+            float trackX = lx + lw - 5f;
+            float trackY = ly + 2f;
+            float trackH = lh - 4f;
+            float thumbH = Math.max(26f, trackH * (lh / Math.max(lh, lh + cookieMaxScroll)));
+            float thumbY = trackY + (cookieScroll / cookieMaxScroll) * (trackH - thumbH);
+            vg.roundedRectangle(trackX, trackY, 4f, trackH, 2f, Theme.outlineVariant(80));
+            vg.roundedRectangle(trackX, thumbY, 4f, thumbH, 2f, Theme.muted(185));
+        }
+
+        browserPill(vg, mx + mw - 108f, my + mh - 40f, 94f, 28f, "CANCEL", this::closeCookieBrowser);
+        String footer = cookieBrowserNotice.isBlank()
+                ? "Netscape cookies.txt · folders open on click, files sign in"
+                : cookieBrowserNotice;
+        WsaTheme.text(vg, GuiKit.fit(vg, footer, NVGFonts.INTER.getIdentifier(), 9f, mw - 140f),
+                mx + 18f, my + mh - 26f,
+                cookieBrowserNotice.isBlank() ? MUTED : DANGER, 190, 9f, false, Alignment.LEFT_MIDDLE);
+    }
+
+    private void renderCookieRow(NVGU vg, float x, float y, float w, float h, float viewY, float viewH,
+                                 Path path, boolean directory, String name) {
+        boolean parentRow = path == null;
+        boolean hover = contains(x, viewY, w, viewH, lastMouseX, lastMouseY)
+                && contains(x, y, w, h, lastMouseX, lastMouseY);
+        vg.roundedRectangle(x + 2f, y + 2f, w - 4f, h - 4f, 8f,
+                hover ? GuiKit.a(Theme.primaryContainer(), 180) : GuiKit.a(Theme.surfaceContainerHigh(), 110));
+        if (hover) {
+            vg.roundedRectangleBorder(x + 2f, y + 2f, w - 4f, h - 4f, 8f, 1f,
+                    GuiKit.a(ACCENT, 140), Border.INSIDE);
+        }
+        float ix = x + 16f;
+        float iy = y + h / 2f;
+        if (directory) {
+            float fw = 14f;
+            float fh = 10f;
+            float fy = iy - fh * 0.5f + 1f;
+            vg.roundedRectangle(ix - fw * 0.5f, fy, fw, fh, 2f, GuiKit.a(ACCENT, hover ? 220 : 170));
+            vg.roundedRectangle(ix - fw * 0.5f, fy - 3f, 6.5f, 4f, 1.5f, GuiKit.a(ACCENT, hover ? 220 : 170));
+        } else {
+            GuiKit.icon(vg, MaterialIcon.FILE_OPEN, ix, iy, 12f, hover ? ACCENT : MUTED, 215,
+                    Alignment.CENTER_MIDDLE);
+        }
+        String label = directory && !parentRow && !name.endsWith("/") ? name + "/" : name;
+        WsaTheme.text(vg, GuiKit.fit(vg, label, NVGFonts.INTER.getIdentifier(), 10.3f, w - 84f),
+                x + 32f, iy, hover ? TEXT : MUTED, 235, 10.3f, false, Alignment.LEFT_MIDDLE);
+        if (!directory && !parentRow && path != null) {
+            WsaTheme.text(vg, humanSize(path), x + w - 16f, iy, MUTED, 160, 9f, false,
+                    Alignment.RIGHT_MIDDLE);
+        }
+        if (parentRow && (cookieDir == null || cookieDir.getParent() == null)) return;
+        float targetTop = Math.max(y, viewY);
+        float targetBottom = Math.min(y + h, viewY + viewH);
+        if (targetBottom <= targetTop) return;
+        final Path targetPath = path;
+        final boolean isDir = directory;
+        targets.add(new ClickTarget(x, targetTop, w, targetBottom - targetTop, () -> {
+            if (parentRow) {
+                loadCookieDir(cookieDir.getParent());
+            } else if (isDir) {
+                cookieScroll = 0f;
+                loadCookieDir(targetPath);
+            } else if (targetPath != null) {
+                cookieDir = targetPath.getParent();
+                closeCookieBrowser();
+                LlwvmAccounts.addCookie(targetPath.toFile());
+            }
+        }, null));
+    }
+
     private void button(NVGU vg, float x, float y, float w, float h, String label, boolean primary,
                         Color dangerTone, Runnable secondary, Runnable action) {
         boolean hover = contains(x, y, w, h, lastMouseX, lastMouseY);
@@ -869,8 +1185,11 @@ public final class AltManagerScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         float mx = NanoVGManager.toScaledMouseX(event.x());
         float my = NanoVGManager.toScaledMouseY(event.y());
+        lastMouseX = mx;
+        lastMouseY = my;
         boolean right = event.isRightMouse();
-        for (int i = targets.size() - 1; i >= 0; i--) {
+        int first = cookieBrowserOpen ? Math.max(0, cookieTargetStart) : 0;
+        for (int i = targets.size() - 1; i >= first; i--) {
             ClickTarget t = targets.get(i);
             if (hit(mx, my, t)) {
                 Runnable run = right && t.secondary() != null ? t.secondary() : t.action();
@@ -878,6 +1197,7 @@ public final class AltManagerScreen extends Screen {
                 return true;
             }
         }
+        if (cookieBrowserOpen) return true;
         setInputFocused(false);
         setOfflineFocused(false);
         setFilterFocused(false);
@@ -886,6 +1206,10 @@ public final class AltManagerScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (cookieBrowserOpen) {
+            cookieScroll = Math.clamp(cookieScroll - (float) verticalAmount * 30f, 0f, cookieMaxScroll);
+            return true;
+        }
         float mx = NanoVGManager.toScaledMouseX(mouseX);
         float my = NanoVGManager.toScaledMouseY(mouseY);
         if (mx >= listX && mx <= listX + listW && my >= listViewTop && my <= listViewTop + listViewH) {
@@ -901,6 +1225,10 @@ public final class AltManagerScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (cookieBrowserOpen) {
+            if (event.key() == InputConstants.KEY_ESCAPE) closeCookieBrowser();
+            return true;
+        }
         if (event.key() == InputConstants.KEY_ESCAPE) {
             if (offlineFocused) {
                 setOfflineFocused(false);
@@ -971,6 +1299,7 @@ public final class AltManagerScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        if (cookieBrowserOpen) return true;
         if (filterFocused) {
             int fc = event.codepoint();
             if (fc >= 32 && fc != 127 && filter.length() < 32) {
